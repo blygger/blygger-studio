@@ -281,6 +281,8 @@ export interface VersionRow {
   /** The working copy this version was published from, `[TK]` scopes included, where it differs from `content_md` (else NULL), and its provenance cache, always set since migration 0065 (studio#184; NULL marks an older version). Studio-private. */
   source_md?: string | null;
   source_provenance_json?: string | null;
+  /** JSON `author` frozen at publish (migration 0069); null for a version published before bylines were stored. */
+  author_json?: string | null;
   /** JSON `LinkEntry[]` (migration 0048, §10.3a): the plain internal links this version resolved; null for none. */
   links_json: string | null;
 }
