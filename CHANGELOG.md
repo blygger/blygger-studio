@@ -20,6 +20,38 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+**Private items, the rest of Phase 0** (blygger-spec `docs/sealed-content-build-plan.md` §1,
+0c–0e) **and the hopper fix** (studio#175). Private contract **7.0.0** (breaking for tokens:
+private access moves to a new scope). **Migrations:** `0061_search_private.sql`.
+
+- **`owner:private`, a new scope.** Private items and their private versions need it;
+  `owner:read` does not imply it. **A token minted before this change loses private access
+  until it is re-granted with the scope**; the owner's own session sees everything, as
+  before. Without the scope a private item answers 404 on every `/items/{id}` route (the
+  same answer as an unknown id), its media answers 404, and item lists, `/items/summary`,
+  search, the reader's `own` and `private` sources, hopper memberships and hopper counts
+  leave it out. Private publishing needs the scope too, whether asked for or the blyg's
+  default.
+- **[TK] on private sources (0c).** An own private item (its latest private version) can be
+  a generation source for a caller that may see it. A public publish is refused while any
+  scope's provenance names a private item; a private publish goes through.
+- **Owner search (0d).** Compose search (`include=drafts`) finds private items' working
+  copies, marked `private: true`. Migration 0061 recreates `search_source` to cover them
+  and backfills. The `[[` picker does not offer private items yet.
+- **Hoppers (studio#175).** The owner's hopper view lists the owner's own members, private
+  ones included and marked. `getItem` returns `hoppers: [{id, name, public}]`. Raising a
+  private item to public confirms in both modes and names the public hoppers it will join.
+  Public hopper pages and feeds still show public members only.
+
+## 0.72.0 — Private items and Notebook mode; setup covers the newer settings; what's new after an upgrade
+
+**Private items** (blygger-spec decision #94, `docs/sealed-content-build-plan.md` §1). An item
+that has never gone public can be published privately: real versions, numbered p1, p2, …,
+that appear on no public route. Raising it is an ordinary publish, and its first public
+version is v1. A blyg can run in **Notebook mode**, private by default, beside the familiar
+**Publish mode**. Owner-only: nothing private reaches the wire, and this is Phase 0 of the
+sealed-content build (RFC-6). Private contract **6.4.0**, SDK **0.26.0**.
+
 - **Private items** (blygger-spec `docs/sealed-content-build-plan.md` §1, 0a and 0b;
   decision #94). An item that has never gone public can be **published privately**:
   `POST /items/{id}/publish` with `visibility: "private"` keeps a private version
@@ -77,6 +109,8 @@ not have its own repo until session 26.
   (`/setup?new=1`). Nodes already past setup start at 0.71.0, so this release's additions
   are offered on upgrade. For release authors: `HIGHLIGHTS` and `SINCE` in
   `src/ui/whats-new.ts`. Migration `0060_setup_seen_version.sql`.
+
+**Migrations:** `0059_private_versions.sql`, `0060_setup_seen_version.sql`.
 
 ## 0.71.0 — Quotes read lines as the spec defines them; Reading rebuilds less; editor formatting fixes; picker sources
 
