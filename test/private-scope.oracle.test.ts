@@ -75,6 +75,14 @@ const UNKNOWN = 'zzzzzzzzzzzzzzzzzzzzzzzzzz';
 // not the path. Each is asked once with the hidden item and once with an id no item has.
 type RefCall = (target: string, ctx: { draft: string; shelfRevision: number }) => { method: string; path: string; body?: unknown };
 // Routes where the owner's answer for the item differs from an unknown id's: only these test law 1.
+// The other eight cannot, for any reachable state (session 90). A hidden item is at version 0 and
+// was never public: a published item cannot be made private (publishItem), and private versions
+// are kept apart from `versions` (decision #94). So the routes that read only public items or
+// `versions` (catch-up, frontPage, fork options, the thread preview's cycle check), or data only a
+// public item can gather (inbound mentions and their groups: the receiver accepts public or
+// withdrawn targets), hold nothing for it; no own item carries a thumb (signals join subscriptions,
+// and `~own` is not one); and a stub's citation is stored unresolved. Each stays in the history so a
+// change to one of those gates turns its precondition, and then the check, live.
 const OWNER_DISTINGUISHES: Record<'P' | 'TD', string[]> = { P: ['listItems id', 'putShelf entries', 'setReadingPlacement id'], TD: ['listItems id', 'putShelf entries'] };
 const REF_OPERATIONS: Record<string, RefCall> = {
   'listItems id': target => ({ method: 'GET', path: `/items?id=${target}` }),
@@ -85,7 +93,8 @@ const REF_OPERATIONS: Record<string, RefCall> = {
   'listThumbs remoteId': target => ({ method: 'GET', path: `/thumbs?remoteId=${target}` }),
   'listMentions targetItemId': target => ({ method: 'GET', path: `/mentions?targetItemId=${target}` }),
   'listMentionGroups targetItemId': target => ({ method: 'GET', path: `/mention-groups?targetItemId=${target}` }),
-  'preview itemId': target => ({ method: 'POST', path: '/preview', body: { contentMd: 'plain words', itemId: target } }),
+  // Only the thread preview reads itemId (its cycle check), so the call names a thread.
+  'preview itemId': target => ({ method: 'POST', path: '/preview', body: { contentMd: 'plain words', kind: 'thread', itemId: target } }),
   'setReadingPlacement id': target => ({ method: 'PUT', path: '/reading/placement', body: { source: 'own', sub: '', id: target, placement: 'background' } }),
   'getForkOptions id': target => ({ method: 'GET', path: `/fork-options?id=${target}` }),
 };
