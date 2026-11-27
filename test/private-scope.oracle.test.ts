@@ -23,8 +23,11 @@
  *
  * Law 1, private scope. For every restricted caller, every hidden item and
  * every operation that names an own item (by `/items/{id}`, by
- * `{sub}/{remoteId}` with sub `~own`, or in a batch), the answer equals the
- * answer for an id that does not exist, ids aside, and no write takes effect.
+ * `{sub}/{remoteId}` with sub `~own`, in a batch, or in a query, body or
+ * upload field), the answer equals the answer for an id that does not exist,
+ * ids aside, and no write takes effect. A route declares the fields outside
+ * its path that carry own-item ids; the inventory fails on an id-shaped field
+ * no route declares, or a declared one no history asks.
  *
  * Law 2, no leak. For every response to a restricted caller, no hidden item's
  * id or text appears, no hidden working copy's text appears, and no list or
@@ -73,7 +76,7 @@ const RESTRICTED = ['owner:read', 'owner:draft', 'owner:publish', 'owner:manage'
 const UNKNOWN = 'zzzzzzzzzzzzzzzzzzzzzzzzzz';
 // Law 1, widened (Venkat, session 89): operations that name an own item in a query or a body,
 // not the path. Each is asked once with the hidden item and once with an id no item has.
-type RefCall = (target: string, ctx: { draft: string; shelfRevision: number }) => { method: string; path: string; body?: unknown };
+type RefCall = (target: string, ctx: { draft: string; draftRevision: number; shelfRevision: number }) => { method: string; path: string; body?: unknown };
 // Routes where the owner's answer for the item differs from an unknown id's: only these test law 1.
 // The other eight cannot, for any reachable state (session 90). A hidden item is at version 0 and
 // was never public: a published item cannot be made private (publishItem), and private versions
@@ -83,21 +86,77 @@ type RefCall = (target: string, ctx: { draft: string; shelfRevision: number }) =
 // withdrawn targets), hold nothing for it; no own item carries a thumb (signals join subscriptions,
 // and `~own` is not one); and a stub's citation is stored unresolved. Each stays in the history so a
 // change to one of those gates turns its precondition, and then the check, live.
-const OWNER_DISTINGUISHES: Record<'P' | 'TD', string[]> = { P: ['listItems id', 'putShelf entries', 'setReadingPlacement id'], TD: ['listItems id', 'putShelf entries'] };
+const OWNER_DISTINGUISHES: Record<'P' | 'TD', string[]> = { P: ['listItems query:id', 'putShelf body:entries[].remoteId', 'setReadingPlacement body:id'], TD: ['listItems query:id', 'putShelf body:entries[].remoteId'] };
 const REF_OPERATIONS: Record<string, RefCall> = {
-  'listItems id': target => ({ method: 'GET', path: `/items?id=${target}` }),
-  'updateItem stubOf': (target, ctx) => ({ method: 'PATCH', path: `/items/${ctx.draft}`, body: { stubOf: { origin: 'https://example.com/blyg/', id: target, version: 1 } } }),
-  'updateSettings frontPage': target => ({ method: 'PATCH', path: '/settings', body: { frontPage: target } }),
-  'putShelf entries': (target, ctx) => ({ method: 'PUT', path: '/shelf', body: { entries: [{ sub: '~own', remoteId: target }], expectedRevision: ctx.shelfRevision } }),
-  'catchUp remoteId': target => ({ method: 'POST', path: '/helpers/catch-up', body: { sub: '~own', remoteId: target } }),
-  'listThumbs remoteId': target => ({ method: 'GET', path: `/thumbs?remoteId=${target}` }),
-  'listMentions targetItemId': target => ({ method: 'GET', path: `/mentions?targetItemId=${target}` }),
-  'listMentionGroups targetItemId': target => ({ method: 'GET', path: `/mention-groups?targetItemId=${target}` }),
+  'listItems query:id': target => ({ method: 'GET', path: `/items?id=${target}` }),
+  'updateItem body:stubOf.id': (target, ctx) => ({ method: 'PATCH', path: `/items/${ctx.draft}`, body: { stubOf: { origin: 'https://example.com/blyg/', id: target, version: 1 }, expectedRevision: ctx.draftRevision } }),
+  'updateSettings body:frontPage': target => ({ method: 'PATCH', path: '/settings', body: { frontPage: target } }),
+  'putShelf body:entries[].remoteId': (target, ctx) => ({ method: 'PUT', path: '/shelf', body: { entries: [{ sub: '~own', remoteId: target }], expectedRevision: ctx.shelfRevision } }),
+  'catchUp body:remoteId': target => ({ method: 'POST', path: '/helpers/catch-up', body: { sub: '~own', remoteId: target } }),
+  'listThumbs query:remoteId': target => ({ method: 'GET', path: `/thumbs?remoteId=${target}` }),
+  'listMentions query:targetItemId': target => ({ method: 'GET', path: `/mentions?targetItemId=${target}` }),
+  'listMentionGroups query:targetItemId': target => ({ method: 'GET', path: `/mention-groups?targetItemId=${target}` }),
   // Only the thread preview reads itemId (its cycle check), so the call names a thread.
-  'preview itemId': target => ({ method: 'POST', path: '/preview', body: { contentMd: 'plain words', kind: 'thread', itemId: target } }),
-  'setReadingPlacement id': target => ({ method: 'PUT', path: '/reading/placement', body: { source: 'own', sub: '', id: target, placement: 'background' } }),
-  'getForkOptions id': target => ({ method: 'GET', path: `/fork-options?id=${target}` }),
+  'preview body:itemId': target => ({ method: 'POST', path: '/preview', body: { contentMd: 'plain words', kind: 'thread', itemId: target } }),
+  'setReadingPlacement body:id': target => ({ method: 'PUT', path: '/reading/placement', body: { source: 'own', sub: '', id: target, placement: 'background' } }),
+  'getForkOptions query:id': target => ({ method: 'GET', path: `/fork-options?id=${target}` }),
+  // Found by the route inventory (session 90): further fields that name an own item.
+  'createItem body:stubOf.id': target => ({ method: 'POST', path: '/items', body: { contentMd: 'plain words', kind: 'thread', stubOf: { origin: `${BASE}/blyg/`, id: target, version: 1 } } }),
+  'createItem body:source.id': target => ({ method: 'POST', path: '/items', body: { mode: 'fork', source: { origin: `${BASE}/blyg/`, id: target, version: 1 } } }),
+  'createItem body:source.remoteId': target => ({ method: 'POST', path: '/items', body: { mode: 'response', source: { subscriptionId: '~own', remoteId: target } } }),
+  'summarizeChangelog body:itemId': target => ({ method: 'POST', path: '/changelog-summary', body: { itemId: target } }),
+  'summarizeCatchUp body:remoteId': target => ({ method: 'POST', path: '/helpers/catch-up-summary', body: { sub: '~own', remoteId: target } }),
+  'markReadBatch body:items[].remoteId': target => ({ method: 'POST', path: '/reading/read', body: { items: [{ sub: '~own', remoteId: target, version: 1 }] } }),
+  'markUnreadBatch body:items[].remoteId': target => ({ method: 'POST', path: '/reading/unread', body: { items: [{ sub: '~own', remoteId: target }] } }),
+  'extLineageGlyphGetLineage query:id': target => ({ method: 'GET', path: `/ext/lineage-glyph/lineage?id=${target}` }),
+  'logBrowse body:remoteId': target => ({ method: 'POST', path: '/browse', body: { trail: 'body-references', origin: `${BASE}/blyg/`, remoteId: target, via: 'start' } }),
 };
+// The route inventory: every id-shaped field outside the path is declared in its route's
+// itemReferences, or named here with what it holds instead, and every declared field is asked by
+// the body-reference history (REF_OPERATIONS, keyed by field) or named in ASKED_ELSEWHERE. Routes
+// that need owner:private are skipped: no restricted caller reaches them.
+const NOT_OWN_ITEMS: Record<string, string> = {
+  'summarizeChangelog body:subscriptionId': 'a subscription', 'summarizeChangelog body:remoteId': 'an imported item, beside its subscriptionId',
+  'createItem body:source.subscriptionId': 'a subscription', 'listThumbs query:subscriptionId': 'a subscription',
+  'updateSettings body:avatarMediaId': 'a medium (the handler hides a hidden item\'s media itself)',
+  'createContact body:ids': 'contact identities', 'updateContact body:ids': 'contact identities',
+  'listInteractions query:id': 'an interaction row', 'listMentions query:id': 'a mention receipt', 'listMentionGroups query:firstId': 'a mention receipt',
+  'listBrowse query:id': 'a browse step', 'logBrowse body:parentId': 'a browse step',
+};
+const ASKED_ELSEWHERE: Record<string, string> = {
+  'uploadMedia media:itemId': "the 'hidden' history uploads to the hidden item",
+  'extSpellcheckProofread query:id': "the 'references' history's proofread",
+  'peekItem query:id': 'it reads the public surface over the network, which never serves a hidden item, and the test runtime cannot reach it',
+};
+const ID_SHAPED = /^(id|ids|remoteId|frontPage)$|Ids?$/;
+/** Every field of a zod schema, dotted, with `[]` for array elements. */
+function schemaFields(schema: unknown, at = '', out = new Set<string>()): Set<string> {
+  const def = (schema as { _zod?: { def?: Record<string, any> } } | undefined)?._zod?.def;
+  if (!def) return out;
+  if (def.type === 'object') for (const [key, value] of Object.entries((schema as { shape: Record<string, unknown> }).shape)) { out.add(at + key); schemaFields(value, at + key + '.', out); }
+  else if (def.type === 'array') schemaFields(def.element, at.replace(/\.$/, '') + '[].', out);
+  else if (def.type === 'union') for (const option of def.options) schemaFields(option, at, out);
+  else if (['optional', 'nullable', 'default', 'readonly', 'catch'].includes(def.type)) schemaFields(def.innerType, at, out);
+  else if (def.type === 'pipe') schemaFields(def.in, at, out);
+  return out;
+}
+function referenceInventory() {
+  const undeclared: string[] = [], stale: string[] = [], unasked: string[] = [];
+  for (const [name, route] of Object.entries(routes) as [string, any][]) {
+    if (route.policy.scopes.includes('owner:private')) continue;
+    const content = route.request?.body?.content ?? {};
+    const fields = new Set([
+      ...[...schemaFields(route.request?.query)].map(field => 'query:' + field),
+      ...[...schemaFields(content['application/json']?.schema)].map(field => 'body:' + field),
+      ...[...schemaFields(content['multipart/form-data']?.schema)].map(field => 'media:' + field),
+    ]);
+    const declared = new Set<string>((route.policy.itemReferences ?? []).map((reference: { in: string; field: string }) => `${reference.in}:${reference.field}`));
+    for (const field of fields) if (ID_SHAPED.test(field.split(/[.:]/).at(-1)!) && !declared.has(field) && !(`${name} ${field}` in NOT_OWN_ITEMS)) undeclared.push(`${name} ${field}`);
+    for (const field of declared) if (!fields.has(field)) stale.push(`${name} ${field}`);
+    for (const field of declared) if (!(`${name} ${field}` in REF_OPERATIONS) && !(`${name} ${field}` in ASKED_ELSEWHERE)) unasked.push(`${name} ${field}`);
+  }
+  return { undeclared: undeclared.sort(), stale: stale.sort(), unasked: unasked.sort() };
+}
 // Words that exist only in private text (SOURCE) or text derived from it (DERIVED).
 const SOURCE = 'sourcemarkwords', DERIVED = 'derivedmarkwords', LIFECYCLE = 'lifecyclemarkwords';
 
@@ -267,6 +326,7 @@ const named = (json: unknown, fixture: Fixture) => { const ids = resultIds(json)
 async function drive(history: History, observe: (checkpoint: string, value: unknown) => void) {
   if (history.kind === 'inventory') {
     observe('item operation inventory', Object.entries(routes).filter(([, route]) => addressesItem(route.path)).map(([name]) => name).filter(name => !(name in ITEM_OPERATIONS)).sort());
+    observe('item reference inventory', referenceInventory());
     return;
   }
   const fixture = await seed();
@@ -363,10 +423,13 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
     }
     case 'body references': {
       const id = fixture[history.resource];
+      await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('extensions', '[\"lineage-glyph\"]') ON CONFLICT (key) DO UPDATE SET value = excluded.value").run();
+      // Only a thread can be a stub, so updateItem's stubOf is asked of a thread draft.
+      const thread = (await api('POST', '/items', { contentMd: 'thread words', kind: 'thread' })).json.id as string;
       const counters = async () => JSON.stringify(await env.DB.prepare('SELECT * FROM change_state WHERE id = 1').first());
       for (const [operation, call] of Object.entries(REF_OPERATIONS)) {
         const ask = async (target: string) => {
-          const ctx = { draft: fixture.D, shelfRevision: (await api('GET', '/shelf')).json?.revision as number };
+          const ctx = { draft: thread, draftRevision: await revision(fixture, thread), shelfRevision: (await api('GET', '/shelf')).json?.revision as number };
           const { method, path, body } = call(target, ctx);
           const before = await counters();
           const answer = await restricted(method, path, body);
@@ -374,12 +437,12 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
         };
         const hidden = await ask(id), unknown = await ask(UNKNOWN);
         // Revisions move with every replace, so asking twice gives two (Q3: revisions are not compared).
-        const text = (answer: { text: string }, target: string) => normalize(answer.text, [target]).replace(/"revision":\d+/g, '"revision":<n>');
+        const text = (answer: { text: string }, target: string) => normalize(answer.text, [target]).replace(/"revision":\d+/g, '"revision":<n>').replace(/\b[0-9a-z]{26}\b/g, '<new id>').replace(/"id":\d+/g, '"id":<n>').replace(/"\d{4}-\d\d-\d\dT[^"]*"/g, '"<time>"');
         // Precondition: the owner's own answer tells the item from an unknown id, else the check above is vacuous.
-        const asOwner = async (target: string) => { const { method, path, body } = call(target, { draft: fixture.D, shelfRevision: (await api('GET', '/shelf')).json?.revision as number }); const r = await api(method, path, body); return { status: r.status, text: JSON.stringify(r.json) }; };
+        const asOwner = async (target: string) => { const { method, path, body } = call(target, { draft: thread, draftRevision: await revision(fixture, thread), shelfRevision: (await api('GET', '/shelf')).json?.revision as number }); const r = await api(method, path, body); return { status: r.status, text: JSON.stringify(r.json) }; };
         const ownerSeen = await asOwner(id), ownerUnknown = await asOwner(UNKNOWN);
         observe('owner tells it apart', { operation, differs: ownerSeen.status !== ownerUnknown.status || text(ownerSeen, id) !== text(ownerUnknown, UNKNOWN) });
-        observe('private scope', { operation, same: hidden.status === unknown.status && hidden.status < 500 && text(hidden, id) === text(unknown, UNKNOWN), unchanged: hidden.moved === unknown.moved, hidden: hidden.status, unknown: unknown.status, body: normalize(hidden.text, [id]).slice(0, 160), unknownBody: normalize(unknown.text, [UNKNOWN]).slice(0, 160) });
+        observe('private scope', { operation, same: hidden.status === unknown.status && hidden.status < 500 && text(hidden, id) === text(unknown, UNKNOWN), unchanged: hidden.moved === unknown.moved, hidden: hidden.status, unknown: unknown.status, body: text(hidden, id).slice(0, 160), unknownBody: text(unknown, UNKNOWN).slice(0, 160) });
       }
       return;
     }
@@ -958,7 +1021,7 @@ function model(history: History): Expected {
   const out: Expected = [];
   const at = (checkpoint: string, value: unknown) => out.push({ checkpoint, value });
   switch (history.kind) {
-    case 'inventory': at('item operation inventory', []); break;
+    case 'inventory': at('item operation inventory', []); at('item reference inventory', { undeclared: [], stale: [], unasked: [] }); break;
     case 'hidden': for (const operation of [...Object.keys(ITEM_OPERATIONS), 'uploadMedia itemId', 'deleteMedia', 'media bytes', 'avatar']) at('private scope', { operation, same: true }); at('owner avatar', true); at('media answers', { unknownMedium: { status: 404, code: 'not-found', message: 'not found' }, missingAvatar: { status: 400, code: 'invalid-input', message: 'avatarMediaId names no such media' }, visibleRemoved: 200 }); at('private scope', { operation: 'batchRead getItem', same: true }); at('no write took effect', true); break;
     case 'default private':
       at('default private', { caller: 'restricted, no visibility', status: 403, code: 'forbidden', message: 'insufficient scope', item: { status: 'draft', version: 0 } });
@@ -1060,7 +1123,7 @@ const CLEARS: { action: Clear; target: 'TD' | 'TP' }[] = [
 ];
 const describe = (history: History) => {
   switch (history.kind) {
-    case 'inventory': return 'every item-addressed contract operation is walked';
+    case 'inventory': return 'every item-addressed contract operation is walked, and every own-item field outside the path is declared';
     case 'hidden': return `a restricted token learns nothing about ${history.resource === 'P' ? 'a private item' : 'a tainted draft'} on any item operation`;
     case 'default private': return 'in Notebook mode, a restricted token publishing with no visibility is refused and the draft stays a draft; naming public publishes; a token with owner:private keeps it privately';
     case 'mcp': return `a restricted MCP token learns nothing about ${history.resource === 'P' ? 'a private item' : 'a tainted draft'} on any item tool, in Notebook mode`;
@@ -1096,14 +1159,16 @@ const cursorHistories: History[] = [
   ...(['unrelated draft edit', 'unrelated public edit', 'member made private', 'member tainted', 'hidden member raised', 'private member keeps p2'] as const).map(event => ({ kind: 'cursor' as const, event, reader: 'restricted memberships' as const })),
   ...(['unrelated draft edit', 'member made private'] as const).map(event => ({ kind: 'cursor' as const, event, reader: 'owner hopper lens' as const })),
 ];
-const AUTHORITY = 'blygger-spec docs/sealed-content-build-plan.md §1 0f; decisions by Venkat Rao (GitHub vgururao): private scope and no leak (2026-11-23), private taint and "hidden is not gone" (2026-11-24, session 84), Q1 server-only taint, Q2 hide the working copy, Q3 change signals a stated limit (2026-11-24, session 85).';
-const LIMITS = 'One owner, one hopper, fragments and one thread draft, one restricted scope set (rest-permissions-notebook and mcp-notebook cross every subset). Revisions, ETags, dirty flags and cursor expiry are not compared (Q3). Catch-up is not judged here. An untainted draft\'s working copy is the owner\'s own text, so a hidden id written in it reaches a restricted caller with the copy (law 2\'s stated limit, Venkat, session 89); no burst fold is set up under the hopper lens.';
+const AUTHORITY = 'blygger-spec docs/sealed-content-build-plan.md §1 0f; decisions by Venkat Rao (GitHub vgururao): private scope and no leak (2026-11-23), private taint and "hidden is not gone" (2026-11-24, session 84), Q1 server-only taint, Q2 hide the working copy, Q3 change signals a stated limit (2026-11-24, session 85); law 1 covers ids in a query or a body (2026-11-26, session 89).';
+const LIMITS = 'One owner, one hopper, fragments and one thread draft, one restricted scope set (rest-permissions-notebook and mcp-notebook cross every subset). Revisions, ETags, dirty flags and cursor expiry are not compared (Q3). Catch-up is not judged here. An untainted draft\'s working copy is the owner\'s own text, so a hidden id written in it reaches a restricted caller with the copy (law 2\'s stated limit, Venkat, session 89); no burst fold is set up under the hopper lens. Each declared field is asked once with each hidden item; peekItem reads the public surface over the network and is not asked.';
 
 oracleProperty({
   id: 'private-scope-hidden-items', owns: ['src/operation-runner.ts#executeOperation', 'src/private-access.ts', 'src/transclusion.ts#resolveTarget', 'src/read-api.ts#getItemOperation', 'src/read-api.ts#listItemsOperation', 'src/read-api.ts#searchOperation', 'src/read-api.ts#project', 'src/read-api.ts#listHopperMembershipsOperation', 'src/model.ts#publishScoped', 'src/model.ts#publish', 'src/model.ts#publishPrivately', 'src/transclusion.ts#linkEntries', 'src/read-api.ts#getCapabilitiesOperation', 'src/api.ts#updateItemOperation', 'src/api.ts#createItemOperation', 'src/tk-generate.ts#runGenerateScope', 'src/read-api.ts#previewOperation', 'src/read-api.ts#threadPreview', 'src/read-api.ts#previewTangles', 'src/read-api.ts#getHopperOperation', 'src/read-api.ts#getItemSummaryOperation', 'src/read-api.ts#listReadingOperation', 'src/importer/api.ts#setReadingPlacementOperation', 'src/reading-data.ts#hopperEntries', 'src/reading-data.ts#draftHtml', 'src/read-api.ts#getReadingSummaryOperation', 'src/authoring.ts#scopeSummariesWithSources', 'src/tk-generate.ts#privateSource', 'src/transclusion.ts#resolveInternalLinks', 'src/transclusion.ts#previewInternalLinks', 'src/transclusion.ts#previewTransclusions', 'src/mcp.ts', 'src/agentic.ts#writeThread', 'src/api.ts#getAgenticOperation', 'src/api.ts#putAgenticOperation', 'src/api.ts#uploadMediaOperation', 'src/api.ts#deleteMediaOperation', 'src/api.ts#updateSettingsOperation', 'src/api.ts#publishItemOperation', 'src/api.ts#publishAndNotify', 'src/api.ts#publishTangled', 'src/api.ts#generateItemOperation', 'src/read-api.ts#listBrowseOperation'],
   law: { statement: 'For every restricted caller, every hidden item and every operation that names an own item, the answer equals the answer for an id that does not exist, ids aside, is not a server error, and no write takes effect.', authority: AUTHORITY, limits: LIMITS },
   histories: scopeHistories, label: describe, model, driver, check,
-  calibrations: [{ name: 'a private item answers 200 to getItem', law: 'private scope laws', history: { enumerated: 1 }, corrupt: trace => trace.map((entry, index) => index === 0 ? { ...entry, value: { ...(entry.value as object), same: false } } : entry) }],
+  calibrations: [{ name: 'a private item answers 200 to getItem', law: 'private scope laws', history: { enumerated: 1 }, corrupt: trace => trace.map((entry, index) => index === 0 ? { ...entry, value: { ...(entry.value as object), same: false } } : entry) },
+    { name: 'a route takes an own-item id in its body undeclared', law: 'private scope laws', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'item reference inventory' ? { ...entry, value: { undeclared: ['putShelf body:entries[].remoteId'], stale: [], unasked: [] } } : entry) },
+    { name: 'a declared own-item field no history asks', law: 'private scope laws', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'item reference inventory' ? { ...entry, value: { undeclared: [], stale: [], unasked: ['getForkOptions query:id'] } } : entry) }],
 });
 oracleProperty({
   id: 'private-scope-no-leak', owns: ['src/operation-runner.ts#executeOperation', 'src/private-access.ts', 'src/transclusion.ts#resolveTarget', 'src/read-api.ts#getItemOperation', 'src/read-api.ts#listItemsOperation', 'src/read-api.ts#searchOperation', 'src/read-api.ts#project', 'src/read-api.ts#listHopperMembershipsOperation', 'src/model.ts#publishScoped', 'src/model.ts#publish', 'src/model.ts#publishPrivately', 'src/transclusion.ts#linkEntries', 'src/read-api.ts#getCapabilitiesOperation', 'src/api.ts#updateItemOperation', 'src/api.ts#createItemOperation', 'src/tk-generate.ts#runGenerateScope', 'src/read-api.ts#previewOperation', 'src/read-api.ts#threadPreview', 'src/read-api.ts#previewTangles', 'src/read-api.ts#getHopperOperation', 'src/read-api.ts#getItemSummaryOperation', 'src/read-api.ts#listReadingOperation', 'src/importer/api.ts#setReadingPlacementOperation', 'src/reading-data.ts#hopperEntries', 'src/reading-data.ts#draftHtml', 'src/read-api.ts#getReadingSummaryOperation', 'src/authoring.ts#scopeSummariesWithSources', 'src/tk-generate.ts#privateSource', 'src/transclusion.ts#resolveInternalLinks', 'src/transclusion.ts#previewInternalLinks', 'src/transclusion.ts#previewTransclusions', 'src/mcp.ts', 'src/agentic.ts#writeThread', 'src/api.ts#getAgenticOperation', 'src/api.ts#putAgenticOperation', 'src/api.ts#uploadMediaOperation', 'src/api.ts#deleteMediaOperation', 'src/api.ts#updateSettingsOperation', 'src/api.ts#publishItemOperation', 'src/api.ts#publishAndNotify', 'src/api.ts#publishTangled', 'src/api.ts#generateItemOperation', 'src/read-api.ts#listBrowseOperation'],

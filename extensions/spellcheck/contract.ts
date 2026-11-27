@@ -31,5 +31,6 @@ export const routes = {
     "/proofread",
     z.object({ issues: z.array(IssueSchema), model: z.string(), truncated: z.boolean().describe("The draft was longer than one call reads; only its start was proofread.") }),
     z.object({ id: z.string().min(1) }),
+    [{ in: 'query', field: 'id' }],
   ),
 };

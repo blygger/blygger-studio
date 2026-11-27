@@ -26,6 +26,21 @@ export interface OperationPolicy {
    * first. Keeps a delegated getItem batch within its read budget (studio#178 R01).
    */
   itemVisibility?: 'in-statement';
+  /** The query, body or upload fields that name one of the owner's own items (law 1). */
+  itemReferences?: readonly ItemReference[];
+}
+/**
+ * A field outside the path that names an own item. `field` is dotted, `[]` stepping into each
+ * element of an array; `when` names a sibling that must hold `equals` for the field to name an
+ * own item (`sub: '~own'`). Nothing reads it at run time: each handler answers a hidden id as an
+ * unknown one itself. The declaration is the route inventory's (private-scope oracle), which
+ * fails on an id-shaped field no route declares, and on a declared field its body-reference
+ * history does not ask.
+ */
+export interface ItemReference {
+  in: 'query' | 'body' | 'media';
+  field: string;
+  when?: { key: string; equals: string };
 }
 
 function scoped(scope: OwnerScope, effects: OperationEffects, budget: WorkBudget, conditionalScopes?: ScopeCondition): OperationPolicy {

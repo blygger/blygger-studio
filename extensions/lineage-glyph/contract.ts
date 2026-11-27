@@ -16,7 +16,7 @@ export const routes = {
   // One hop of lineage around an item, for the hex view. `sub` names an
   // imported item's subscription ("own" or absent for ours); `origin`
   // re-centres on any node a lineage named, held here or not.
-  extLineageGlyphGetLineage: extensionRoute("lineage-glyph", "getLineage", "/lineage", LineageSchema, z.object({ id: z.string().min(1), sub: z.string().optional(), origin: z.string().optional() })),
+  extLineageGlyphGetLineage: extensionRoute("lineage-glyph", "getLineage", "/lineage", LineageSchema, z.object({ id: z.string().min(1), sub: z.string().optional(), origin: z.string().optional() }), [{ in: 'query', field: 'id' }]),
   // Glyph counts for a page of reading entries, by their `key` from GET
   // /api/reading. `keys` is a JSON array of those keys; unknown keys are omitted.
   extLineageGlyphListSummaries: extensionRoute("lineage-glyph", "listSummaries", "/summaries", z.object({ summaries: z.record(z.string(), LineageSummarySchema) }), z.object({ keys: z.string().min(2).describe(`A JSON array of up to ${MAX_SUMMARY_KEYS} reading entry keys.`) })),
