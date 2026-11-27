@@ -71,6 +71,24 @@ import { withOracleStorage } from './oracle-storage.ts';
 
 const RESTRICTED = ['owner:read', 'owner:draft', 'owner:publish', 'owner:manage', 'reading:state'];
 const UNKNOWN = 'zzzzzzzzzzzzzzzzzzzzzzzzzz';
+// Law 1, widened (Venkat, session 89): operations that name an own item in a query or a body,
+// not the path. Each is asked once with the hidden item and once with an id no item has.
+type RefCall = (target: string, ctx: { draft: string; shelfRevision: number }) => { method: string; path: string; body?: unknown };
+// Routes where the owner's answer for the item differs from an unknown id's: only these test law 1.
+const OWNER_DISTINGUISHES: Record<'P' | 'TD', string[]> = { P: ['listItems id', 'putShelf entries', 'setReadingPlacement id'], TD: ['listItems id', 'putShelf entries'] };
+const REF_OPERATIONS: Record<string, RefCall> = {
+  'listItems id': target => ({ method: 'GET', path: `/items?id=${target}` }),
+  'updateItem stubOf': (target, ctx) => ({ method: 'PATCH', path: `/items/${ctx.draft}`, body: { stubOf: { origin: 'https://example.com/blyg/', id: target, version: 1 } } }),
+  'updateSettings frontPage': target => ({ method: 'PATCH', path: '/settings', body: { frontPage: target } }),
+  'putShelf entries': (target, ctx) => ({ method: 'PUT', path: '/shelf', body: { entries: [{ sub: '~own', remoteId: target }], expectedRevision: ctx.shelfRevision } }),
+  'catchUp remoteId': target => ({ method: 'POST', path: '/helpers/catch-up', body: { sub: '~own', remoteId: target } }),
+  'listThumbs remoteId': target => ({ method: 'GET', path: `/thumbs?remoteId=${target}` }),
+  'listMentions targetItemId': target => ({ method: 'GET', path: `/mentions?targetItemId=${target}` }),
+  'listMentionGroups targetItemId': target => ({ method: 'GET', path: `/mention-groups?targetItemId=${target}` }),
+  'preview itemId': target => ({ method: 'POST', path: '/preview', body: { contentMd: 'plain words', itemId: target } }),
+  'setReadingPlacement id': target => ({ method: 'PUT', path: '/reading/placement', body: { source: 'own', sub: '', id: target, placement: 'background' } }),
+  'getForkOptions id': target => ({ method: 'GET', path: `/fork-options?id=${target}` }),
+};
 // Words that exist only in private text (SOURCE) or text derived from it (DERIVED).
 const SOURCE = 'sourcemarkwords', DERIVED = 'derivedmarkwords', LIFECYCLE = 'lifecyclemarkwords';
 
@@ -119,6 +137,7 @@ type History =
   | { kind: 'inventory' }
   | { kind: 'hidden'; resource: 'P' | 'TD' }
   | { kind: 'references'; resource: 'P' | 'TD' }
+  | { kind: 'body references'; resource: 'P' | 'TD' }
   | { kind: 'mcp'; resource: 'P' | 'TD' }
   | { kind: 'working copy'; withdrawn?: true }
   | { kind: 'lists' }
@@ -330,6 +349,28 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
         const hidden = await call(operation, args(id)), unknown = await call(operation, args(UNKNOWN));
         const same = hidden.status === unknown.status && hidden.status < 500 && hidden.challenge === unknown.challenge && normalize(hidden.text, [id]) === normalize(unknown.text, [UNKNOWN]);
         observe('private scope', { operation: `MCP ${operation}`, same, hidden: hidden.status, unknown: unknown.status, body: normalize(hidden.text, [id]).slice(0, 160), unknownBody: normalize(unknown.text, [UNKNOWN]).slice(0, 160) });
+      }
+      return;
+    }
+    case 'body references': {
+      const id = fixture[history.resource];
+      const counters = async () => JSON.stringify(await env.DB.prepare('SELECT * FROM change_state WHERE id = 1').first());
+      for (const [operation, call] of Object.entries(REF_OPERATIONS)) {
+        const ask = async (target: string) => {
+          const ctx = { draft: fixture.D, shelfRevision: (await api('GET', '/shelf')).json?.revision as number };
+          const { method, path, body } = call(target, ctx);
+          const before = await counters();
+          const answer = await restricted(method, path, body);
+          return { ...answer, moved: before !== await counters() };
+        };
+        const hidden = await ask(id), unknown = await ask(UNKNOWN);
+        // Revisions move with every replace, so asking twice gives two (Q3: revisions are not compared).
+        const text = (answer: { text: string }, target: string) => normalize(answer.text, [target]).replace(/"revision":\d+/g, '"revision":<n>');
+        // Precondition: the owner's own answer tells the item from an unknown id, else the check above is vacuous.
+        const asOwner = async (target: string) => { const { method, path, body } = call(target, { draft: fixture.D, shelfRevision: (await api('GET', '/shelf')).json?.revision as number }); const r = await api(method, path, body); return { status: r.status, text: JSON.stringify(r.json) }; };
+        const ownerSeen = await asOwner(id), ownerUnknown = await asOwner(UNKNOWN);
+        observe('owner tells it apart', { operation, differs: ownerSeen.status !== ownerUnknown.status || text(ownerSeen, id) !== text(ownerUnknown, UNKNOWN) });
+        observe('private scope', { operation, same: hidden.status === unknown.status && hidden.status < 500 && text(hidden, id) === text(unknown, UNKNOWN), unchanged: hidden.moved === unknown.moved, hidden: hidden.status, unknown: unknown.status, body: normalize(hidden.text, [id]).slice(0, 160), unknownBody: normalize(unknown.text, [UNKNOWN]).slice(0, 160) });
       }
       return;
     }
@@ -916,6 +957,7 @@ function model(history: History): Expected {
       at('default private', { caller: 'owner:private, no visibility', status: 200, item: { status: 'private', version: 0 } });
       break;
     case 'mcp': for (const [operation, route] of Object.entries(routes)) if (route.path.startsWith('/items/{id}')) at('private scope', { operation: `MCP ${operation}`, same: true }); break;
+    case 'body references': for (const operation of Object.keys(REF_OPERATIONS)) { at('owner tells it apart', { operation, differs: OWNER_DISTINGUISHES[history.resource].includes(operation) }); at('private scope', { operation, same: true, unchanged: true }); } break;
     case 'references': for (const operation of ['preview link', 'preview quote', 'preview TK source', 'publish link', 'publish link in generated block', 'publish tangle part', 'publish tangle thread', 'preview quote in generated text', 'word counts', 'proofread', 'preview tangle', 'generate reading a link', 'publish quote', 'generate TK source']) at('private scope', { operation, same: true });
       for (const caller of ['restricted', 'owner:private']) for (const placement of ['part', 'second part', 'thread']) at('tangle pre-flight', { caller, placement, refused: true, minted: 0, says: caller === 'restricted' ? 'unknown' : 'private' });
       at('tangle pre-flight', { caller: 'restricted', placement: 'clean', status: 200, version: 1, minted: 2 });
@@ -1013,6 +1055,7 @@ const describe = (history: History) => {
     case 'hidden': return `a restricted token learns nothing about ${history.resource === 'P' ? 'a private item' : 'a tainted draft'} on any item operation`;
     case 'default private': return 'in Notebook mode, a restricted token publishing with no visibility is refused and the draft stays a draft; naming public publishes; a token with owner:private keeps it privately';
     case 'mcp': return `a restricted MCP token learns nothing about ${history.resource === 'P' ? 'a private item' : 'a tainted draft'} on any item tool, in Notebook mode`;
+    case 'body references': return `a restricted token naming ${history.resource === 'P' ? 'a private item' : 'a tainted draft'} in a query or a body gets an unknown id's answer, and nothing changes`;
     case 'references': return `a restricted token's previews and publishes name ${history.resource === 'P' ? 'a private item' : 'a tainted draft'} as an unknown one`;
     case 'working copy': return history.withdrawn ? 'a withdrawn item with a tainted working copy shows its latest version to a restricted token' : 'a public item with a tainted working copy shows its public version to a restricted token';
     case 'lists': return 'no list, search, reader, hopper or count shows a restricted token a hidden item or working copy';
@@ -1030,7 +1073,7 @@ const describe = (history: History) => {
     case 'cursor': return `${history.reader === 'owner hopper lens' ? 'the owner\'s hopper lens cursor' : 'a restricted hopper cursor'} ${cursorExpires(history.event) ? 'expires on' : 'survives, exactly,'} ${history.event}`;
   }
 };
-const scopeHistories: History[] = [{ kind: 'inventory' }, { kind: 'hidden', resource: 'P' }, { kind: 'hidden', resource: 'TD' }, { kind: 'references', resource: 'P' }, { kind: 'references', resource: 'TD' }, { kind: 'mcp', resource: 'P' }, { kind: 'mcp', resource: 'TD' }, { kind: 'default private' }];
+const scopeHistories: History[] = [{ kind: 'inventory' }, { kind: 'hidden', resource: 'P' }, { kind: 'hidden', resource: 'TD' }, { kind: 'references', resource: 'P' }, { kind: 'references', resource: 'TD' }, { kind: 'mcp', resource: 'P' }, { kind: 'mcp', resource: 'TD' }, { kind: 'default private' }, { kind: 'body references', resource: 'P' }, { kind: 'body references', resource: 'TD' }];
 const leakHistories: History[] = [{ kind: 'agentic', writer: 'owner' }, { kind: 'agentic', writer: 'restricted' }, { kind: 'shelf' }, { kind: 'working copy' }, { kind: 'lists' }, { kind: 'owner lists', caller: 'session' }, { kind: 'owner lists', caller: 'token' }, { kind: 'search lifecycle', caller: 'session' }, { kind: 'search lifecycle', caller: 'restricted' }, ...MASKED_OPS.map(op => ({ kind: 'masked write' as const, op })), { kind: 'agentic', writer: 'owner', turnsPrivate: true }, { kind: 'agentic', writer: 'owner', turnsPrivate: true, by: 'generation' }, { kind: 'working copy', withdrawn: true }];
 const taintHistories: History[] = [...CLEARS.map(clear => ({ kind: 'clear' as const, ...clear })), { kind: 'forge' }];
 const blockHistories: History[] = [{ kind: 'refusal' }];
