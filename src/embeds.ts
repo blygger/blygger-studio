@@ -24,6 +24,8 @@
 // \d and \/), so nothing can be eaten by the template literal on the way out.
 // test/inline-scripts.test.ts compiles it.
 
+import { DATA_CARD_JS, DATA_CARD_MODEL_JS } from "./data-cards.ts";
+
 /**
  * `ytParse(href)` → `{ id, start }` or null. Kept as its own string so the
  * Worker suite can compile and exercise the exact code the page runs.
@@ -62,6 +64,8 @@ export const EMBED_SCRIPT = `
 (function () {
   if (!window.URL || !document.querySelector("article")) return;
 ${YT_PARSE_JS}
+${DATA_CARD_MODEL_JS}
+${DATA_CARD_JS}
   // Link text that is the URL itself, give or take the scheme linkify drops.
   function bare(text, href) {
     function norm(s) {
@@ -168,6 +172,10 @@ ${YT_PARSE_JS}
 
   function scan(root) {
     if (root.nodeType !== 1) return;
+    // Typed data blocks as cards (src/data-cards.ts).
+    if (root.tagName === "PRE") dataCard(root);
+    var pres = root.querySelectorAll("article pre");
+    for (var c = 0; c < pres.length; c++) dataCard(pres[c]);
     if (root.matches("article p")) facade(root);
     var ps = root.querySelectorAll("article p");
     for (var i = 0; i < ps.length; i++) facade(ps[i]);

@@ -76,5 +76,24 @@ describe("the embed script ships where item HTML renders publicly", () => {
     expect(css).toContain(".yt-facade .yt-play");
     expect(css).toContain("aspect-ratio: 16 / 9");
     expect(css).toContain(".img-fallback");
+    expect(css).toContain(".data-card .data-card-fields");
+  });
+
+  // Typed data blocks (src/data-cards.ts): the card is drawn on screen only.
+  it("a typed data block is served as published, a code block, everywhere", async () => {
+    const cookie = await login();
+    const md = 'A forecast.\n\n```claim\n{"claim": "The sun will rise tomorrow.", "probability": 0.99, "resolves_by": "2026-12-01"}\n```';
+    const id = await createAndPublish(cookie, md);
+    await apiJson(cookie, "PUT", `/blyg/api/items/${id}/versions/1/pin`);
+    for (const path of ["/blyg/", `/blyg/f/${id}/`, `/blyg/f/${id}/v1/`]) {
+      const html = (await (await getPublic(path)).text()).replace(EMBED_SCRIPT, "");
+      expect(html, path).toContain('<code class="language-claim">');
+      expect(html, path).not.toContain('<figure class="data-card"');
+    }
+    const doc = await (await getPublic(`/blyg/items/${id}.json`)).json() as { content_html: string };
+    expect(doc.content_html).toContain('<pre><code class="language-claim">');
+    expect(doc.content_html).not.toMatch(/data-card/);
+    const feed = await (await getPublic("/blyg/feed.xml")).text();
+    expect(feed).not.toMatch(/data-card/);
   });
 });

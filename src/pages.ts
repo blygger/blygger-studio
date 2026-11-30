@@ -25,6 +25,7 @@ import { httpsUrl, listSyndication, type SyndicationEntry } from "./syndication.
 import { escapeHtml, escapeHref, formatDateIn, unplacedMedia, visibleMedia } from "./util.ts";
 import { graphemePrefix } from "./text.ts";
 import { EMBED_CSS, EMBED_SCRIPT } from "./embeds.ts";
+import { DATA_CARD_CSS } from "./data-cards.ts";
 
 
 /**
@@ -493,6 +494,7 @@ article.fragment, article.thread, .thread-card { overflow-wrap: break-word; }
 .gen-pop a { color: var(--pencil); text-decoration: none; }
 .gen-pop a:hover { text-decoration: underline; }
 ${EMBED_CSS}
+${DATA_CARD_CSS}
 ${generatedHighlightRules(".gen-on")}`;
 
 /** Appended to style.css: the blyg-wide default, which an item's gen-off overrides. */
