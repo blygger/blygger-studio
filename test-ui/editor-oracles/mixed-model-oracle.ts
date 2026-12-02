@@ -658,6 +658,14 @@ for (const key of ['Enter', 'Shift+Enter'] as const) for (const scene of ['prose
 for (const activation of ['Enter', 'Space'] as const) mixedCases[`hard-break-selection-history-${activation}`] = {
   ...base, mobile: activation === 'Space', actions: [act('break', { at: 'range', a: 1, b: 4, activation }), act('undo'), act('redo'), act('type', { text: 'next' })],
 };
+// A collision-selected code block can be followed by either native newline.
+// Keep this combination constructed: an undeclared newlineAfterSelectedCode
+// in seed -405546639 was shrunk until the outer test budget hid the failure.
+for (const key of ['Enter', 'Shift+Enter'] as const) for (const native of [false, true]) {
+  mixedCases[`selected-code-newline-${key}-${native}`] = { ...base, scene: 'code', body: 'a', native, mobile: key === 'Shift+Enter', actions: [
+    act('code', { at: 'all' }), newline(key, { at: 'end' }), act('type', { text: 'next' }),
+  ] };
+}
 
 export function mixedStates(p: MixedPlan, trace?: readonly Observation[]) {
   const states = new Set([p.h.mobile ? 'mobile' : 'desktop', p.h.native ? 'native' : 'fallback', 'scene:' + p.h.scene]);
@@ -717,10 +725,11 @@ export function mixedStates(p: MixedPlan, trace?: readonly Observation[]) {
     }
     if (action.kind === 'redo' && discardedBranch && step.redoKnown && !step.redoCount) states.add('branchClearedRedoAttempted');
     if (freeCode) states.add(action.kind + 'AfterSelectedCode');
-    if (freeCode && key) {
+    if (freeCode && (key === 'Tab' || key === 'Shift+Tab')) {
       states.add(key === 'Tab' ? 'nativeTabAfterSelectedCode' : 'nativeOutdentAfterSelectedCode');
       if (step.changed) states.add(key === 'Tab' ? 'consumedNativeTabAfterSelectedCode' : 'consumedNativeOutdentAfterSelectedCode');
     }
+    if (freeCode && (key === 'Enter' || key === 'Shift+Enter')) states.add(key === 'Enter' ? 'nativeEnterAfterSelectedCode' : 'nativeShiftEnterAfterSelectedCode');
     if (step.allowed.some(rule => rule.kind === 'code')) {
       states.add('selectedCodeCollision'); freeCode = true; selectedCodeCount++;
       if (selectedCodeCount >= 9) states.add('deepSelectedCode');

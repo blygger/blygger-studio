@@ -6,7 +6,12 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { prepareFormattingBaselineRunner } from './formatting-baseline-runner.ts';
+import { requireFormattingCheckPurpose } from './formatting-baseline-evidence.ts';
 const args = process.argv.slice(2);
+const baseline = args.includes('--baseline-only');
+if (baseline && args.some(arg => /^--(?:only|sample|diff-base)(?:=|$)/.test(arg))) throw new Error('Publish baseline must run every registration without mutation selection');
+if (baseline && ['PROPERTY', 'PATH', 'UNIT', 'CALIBRATION', 'RUNS_MULTIPLIER', 'REPLAY_WITNESS', 'REPLAY_WITNESS_MODE'].some(name => process.env['BROWSER_ORACLE_' + name] !== undefined)) throw new Error('Complete publish baselines cannot inherit replay or calibration selections');
 function take(name: string) {
   const index = args.indexOf(name);
   if (index < 0) return undefined;
@@ -31,10 +36,11 @@ const controls = [
 const authored = join(output, 'authored'); mkdirSync(authored);
 for (const control of controls) writeFileSync(join(authored, `${control.id}.json`), JSON.stringify({ source: sources[0], ...control, author: 'studio#178 row 5 defects, session 86' }, null, 2));
 const only = take('--only') ?? controls.map(control => `authored:${control.id}`).join(',');
-const child = spawn(process.execPath, [resolve('node_modules/@tanstack/oracles/oracle-gaps/index.mjs'),
+const runner = baseline ? await prepareFormattingBaselineRunner() : resolve('node_modules/@tanstack/oracles');
+const child = spawn(process.execPath, [resolve(runner, 'oracle-gaps/index.mjs'),
   '--package', '.', '--source', sources.join(','), '--config', 'vitest.browser-publish-oracles.config.ts',
   '--env-prefix', 'BROWSER_ORACLE', '--seed', seed, '--mutants', authored,
-  '--only', only, '--contexts', '1', '--test-timeout', '1800000', '--mutant-limit', '1800000', '--out', output, ...args], {
+  ...(!baseline ? ['--only', only] : []), '--contexts', '1', '--test-timeout', '1800000', '--mutant-limit', '1800000', '--out', output, ...args], {
   stdio: 'inherit', env: { ORACLE_GAPS_BAIL: '1', ...process.env, WRANGLER_LOG_PATH: join(output, 'wrangler.log') },
 });
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => child.kill(signal));
@@ -46,6 +52,11 @@ child.on('exit', (code, signal) => {
       provisional: boolean; baseline: { failed: number }[]; nondeterministic: string[];
       results: { id: string; outcome: string }[];
     };
+    if (baseline) {
+      requireFormattingCheckPurpose(report, true, ['test-browser/publish.oracle.test.ts']);
+      if (report.provisional || report.baseline.some(file => file.failed) || report.nondeterministic.length) throw new Error('Publish baseline failed');
+      return;
+    }
     const wanted = only.split(',');
     if (report.provisional || report.baseline.some(file => file.failed) || report.nondeterministic.length ||
         report.results.length !== wanted.length || report.results.some(result => result.outcome !== 'killed')) {

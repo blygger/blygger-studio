@@ -58,6 +58,15 @@ for (const kind of ['clipboard', 'denied', 'paste', 'nativePaste'] as const) {
     workflowCases[`fragment-cleanup-${kind}-${fragment}`] = { ...base, operations: [op({ kind, raw: target, typed: target })] };
   }
 }
+// These paths never consume the generated URL as a link target: cancellation
+// and invalid submission force invalid clipboard text, files retain the native
+// default, and full/inspect only navigate or select. Keep tracker-shaped unused
+// data in the grammar and judge their ordinary no-link behavior.
+for (const kind of ['cancel', 'invalidTyped', 'files', 'full', 'inspect'] as const) {
+  workflowCases[`unused-tracker-${kind}`] = { ...base, operations: [op({ kind,
+    raw: url({ parameters: [{ key: 'ref', value: 'x' }], fragment: 'part?' }),
+  })] };
+}
 
 // Native paste replaces the selected range even when the clipboard is empty.
 // Keep selection/caret/full-range neighbors and continued editing on both hosts.
@@ -153,7 +162,10 @@ export function workflowStates(p: ReturnType<typeof workflowPlan>) {
     if (next.defaultAllowed) states.add('nativeDefaultAllowed');
     if (action.kind === 'nativePaste' && rawText(action.raw) === '') states.add(action.range[0] === action.range[1] ? 'emptyNativePaste-caret' : 'emptyNativePaste-selection');
     if (next.defaultAllowed === false) states.add('pasteIntercepted');
-    const target = action.kind === 'denied' ? rawText(action.typed) : rawText(action.raw);
+    // Classify link-capable receiving paths, not unused fields of other actions.
+    // A cancel's raw URL is replaced by invalid text before its sheet opens.
+    const target = action.kind === 'denied' ? rawText(action.typed)
+      : ['clipboard', 'paste', 'nativePaste'].includes(action.kind) ? rawText(action.raw) : '';
     const clean = cleaned(target);
     if (clean?.removed && target.includes('#') && /\?(?:#|$)/.test(target.slice(target.indexOf('#')))) states.add('trackerFragmentBoundary-' + action.kind);
     text = next.value;

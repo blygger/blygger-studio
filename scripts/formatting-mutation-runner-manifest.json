@@ -1,0 +1,11 @@
+{
+  "schema": "blygger-formatting-mutation-runner-v1",
+  "patchSha256": "fb4e837f4d2bd91a8a53c28c3bdefa6d29cb7831187988c200aac16eea1a454f",
+  "files": [
+    {
+      "path": "oracle-gaps/check.mjs",
+      "beforeSha256": "d2fce1610ab8bf4c61f6bd7bb1a567428cab062e48694cf44d63885256e2a247",
+      "afterSha256": "579d8cac00085ba9ba448fdf5bbdf093572387d42a202217e4bc33a73a95aa93"
+    }
+  ]
+}

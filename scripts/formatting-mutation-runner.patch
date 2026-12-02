@@ -1,0 +1,43 @@
+--- a/oracle-gaps/check.mjs
++++ b/oracle-gaps/check.mjs
+@@ -2212,8 +2212,30 @@
+       )
+       for (const file of oracleTargets) {
+         const selection = selectionOf(file, oracleKeys)
+-        if (selection)
+-          planned.set(selectionId(file, selection), { file, selection })
++        if (selection) {
++          const id = selectionId(file, selection)
++          const previous = planned.get(id)
++          planned.set(id, { file, selection, uses: (previous?.uses ?? 0) + 1 })
++        }
++      }
++    }
++    // Validating a suffix costs a complete replay. Prefer the full file
++    // when its extra prefix visits cost no more than validation can save.
++    // This changes scheduling only: full files keep the original prefix;
++    // suffixes still require reproduction, including observed work.
++    const fullFileSelections = new Set()
++    const testCounts = new Map()
++    for (const [key, row] of first.rows) {
++      if (!row.background) {
++        const file = fileOf(key)
++        testCounts.set(file, (testCounts.get(file) ?? 0) + 1)
++      }
++    }
++    for (const [id, item] of planned) {
++      const prefix = testCounts.get(item.file) - item.selection.length
++      if (prefix * item.uses <= item.selection.length) {
++        fullFileSelections.add(id)
++        planned.delete(id)
+       }
+     }
+     // Each context's share of the checks: contexts that run no second-pass
+@@ -2319,6 +2341,7 @@
+       const selection = selectionOf(file, keys)
+       if (!selection) return null
+       const id = selectionId(file, selection)
++      if (fullFileSelections.has(id)) return null
+       if (!selectionChecks.has(id))
+         selectionChecks.set(
+           id,

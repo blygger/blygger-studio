@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { requireColdFormattingCheck, startBrowserTopology, finishBrowserTopology } from './formatting-oracle-topology.ts';
 import { type BrowserServer } from '@playwright/test';
-import { prepareFormattingBaselineRunner } from './formatting-baseline-runner.ts';
+import { prepareFormattingBaselineRunner, prepareFormattingMutationRunner } from './formatting-baseline-runner.ts';
 import { formattingApplication } from './formatting-oracle-application.ts';
 import { formattingApplicationPool } from './formatting-oracle-application-pool.ts';
 import { requireExecutedFormattingOracles, requireFormattingCheckPurpose } from './formatting-baseline-evidence.ts';
@@ -50,7 +50,7 @@ const cliArgs = [
   '--config', 'vitest.oracle.config.ts', '--mutants', 'test-ui/editor-oracle-mutants',
   '--contexts', !selected || selected === 'workflows' ? '1' : '2', '--test-timeout', '60000', '--first-limit', '60000', ...args,
 ];
-const runner = baselineRequested ? await prepareFormattingBaselineRunner() : resolve('node_modules/@tanstack/oracles');
+const runner = baselineRequested ? await prepareFormattingBaselineRunner() : await prepareFormattingMutationRunner();
 const { parseArgs } = await import(pathToFileURL(resolve(runner, 'oracle-gaps/args.mjs')).href);
 // Choose entropy in this parent, before oracle-gaps installs deterministic randomness.
 // A partition reuses its plan's seed; explicit replay flags retain the pin's parser semantics.
@@ -70,7 +70,7 @@ const expectedFiles = options.baselineOnly ? baselineScope?.files ?? (await read
 
 if (baselineScope && (!options.baselineOnly || options.contexts !== 2 || engine !== 'chromium' || isolation !== 'process')) throw new Error('Formatting partitions require baseline-only, two contexts and isolated Chromium');
 const out = options.out;
-const topology = await startBrowserTopology({ root: process.cwd(), out, runnerRoot: runner, options, cliArgs, seedSelection, engine, isolation,
+const topology = await startBrowserTopology({ root: process.cwd(), out, runnerRoot: runner, runnerPurpose: baselineRequested ? 'baseline' : 'mutation', options, cliArgs, seedSelection, engine, isolation,
   launchOptions: browserLaunchOptions(), reportedExecutable: browserEngines[engine].executablePath() });
 let application: Awaited<ReturnType<typeof formattingApplication>> | undefined;
 let applications: Awaited<ReturnType<typeof formattingApplicationPool>> | undefined;
@@ -110,7 +110,7 @@ try {
       FORMATTING_ORACLE_BROWSER: browser?.wsEndpoint() ?? '',
       FORMATTING_ORACLE_APPLICATION_BROKER: applications?.endpoint ?? '',
       FORMATTING_ORACLE_APPLICATION_TOKEN: applications?.token ?? '',
-      // The pristine full-audit runner retains its existing singleton fixture.
+      // The full mutation runner retains its existing singleton fixture.
       // Baseline workers must consume their explicit per-unit provided host.
       FORMATTING_ORACLE_ORIGIN: application?.origin ?? '',
       FORMATTING_ORACLE_APP: application?.script ?? '', FORMATTING_ORACLE_COOKIE: application?.cookie ?? '',

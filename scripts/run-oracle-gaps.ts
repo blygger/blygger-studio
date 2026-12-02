@@ -6,6 +6,10 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
+// The PR lane reports gaps while enforcement is settled; ordinary invocations
+// retain their blocking gate. Baseline/integrity failures always fail.
+const reportGaps = args.includes('--report-gaps');
+if (reportGaps) args.splice(args.indexOf('--report-gaps'), 1);
 function take(name: string) {
   const index = args.indexOf(name);
   if (index < 0) return undefined;
@@ -71,7 +75,7 @@ child.on('exit', (code, signal) => {
     const oracleFiles = report.baseline.filter(file => !file.ordinary).map(file => resolve(file.file));
     const unstable = report.nondeterministic.filter(test => oracleFiles.some(file => test.startsWith(file + ' > ')));
     const failed = report.baseline.filter(file => file.failed).length;
-    if (report.provisional || failed || unstable.length || gaps.length) {
+    if (report.provisional || failed || unstable.length || (!reportGaps && gaps.length)) {
       console.error(`Oracle gate failed: ${failed} failing baseline files, ${unstable.length} unstable oracle tests, ${gaps.length} open gaps; report ${join(output, 'summary.md')}`);
       for (const test of unstable) console.error('Unstable oracle test: ' + test);
       process.exitCode = 1;

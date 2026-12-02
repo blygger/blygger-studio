@@ -29,7 +29,7 @@ export function requireExecutedFormattingOracles(report: unknown, selected?: str
 
 /** Bind CI's complete two-pass receipt to its requested check purpose. */
 export function requireFormattingCheckPurpose(report: any, baselineOnly: boolean, expectedFiles?: string[], selected?: string, requestedOptions?: any, shardTests?: string[]) {
-  // The unmodified pinned runner remains the full-audit default.
+  // The derived mutation runner retains the pinned full-audit report shape.
   if (!baselineOnly && report?.schemaVersion === undefined && report?.purpose === undefined && report?.status === undefined) return;
   if (report?.schemaVersion !== 1 || report.purpose !== (baselineOnly ? 'baseline-only' : 'mutation-audit') || report.status !== (baselineOnly ? 'baseline-completed' : 'completed') || report.options?.baselineOnly !== baselineOnly) throw new Error('Formatting oracle report purpose/schema/options do not match this invocation');
   if (!baselineOnly) return;

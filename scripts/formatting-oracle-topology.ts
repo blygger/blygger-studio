@@ -20,7 +20,7 @@ export function requireColdFormattingCheck(options: CheckOptions) {
 }
 
 export async function startBrowserTopology(input: Selection & {
-  root: string; out: string; runnerRoot?: string; options: CheckOptions; cliArgs: string[]; reportedExecutable: string;
+  root: string; out: string; runnerRoot?: string; runnerPurpose?: 'baseline' | 'mutation'; options: CheckOptions; cliArgs: string[]; reportedExecutable: string;
   seedSelection: { value: string; source: 'fresh' | 'explicit' | 'plan' };
 }): Promise<Topology> {
   requireColdFormattingCheck(input.options);
@@ -39,7 +39,12 @@ export async function startBrowserTopology(input: Selection & {
     'package.json', 'package-lock.json', 'vitest.oracle.config.ts',
     ...['args', 'index', 'check', 'capture-setup', 'evidence', 'daemon'].map(name => 'node_modules/@tanstack/oracles/oracle-gaps/' + name + '.mjs'),
   ];
-  if (input.runnerRoot && resolve(input.runnerRoot) !== resolve(input.root, 'node_modules/@tanstack/oracles')) files.push('scripts/formatting-baseline-runner.ts', 'scripts/formatting-baseline-runner.patch', 'scripts/formatting-baseline-runner-manifest.json');
+  if (input.runnerRoot && resolve(input.runnerRoot) !== resolve(input.root, 'node_modules/@tanstack/oracles')) {
+    if (!input.runnerPurpose) throw new Error('Derived formatting runner requires its explicit purpose');
+    files.push('scripts/formatting-baseline-runner.ts', 'scripts/formatting-baseline-runner-manifest.json',
+      `scripts/formatting-${input.runnerPurpose}-runner.patch`);
+    if (input.runnerPurpose === 'mutation') files.push('scripts/formatting-mutation-runner-manifest.json');
+  }
   const derivation = input.runnerRoot && resolve(input.runnerRoot) !== resolve(input.root, 'node_modules/@tanstack/oracles') ? { path: resolve(input.runnerRoot, '../derivation.json'), sha256: hash(await readFile(resolve(input.runnerRoot, '../derivation.json'))) } : null;
   const inputs = await Promise.all(files.map(async file => ({ path: file, sha256: hash(await readFile(resolve(input.root, file))) })));
   const manifest = JSON.parse(await readFile(resolve(input.root, 'package.json'), 'utf8'));

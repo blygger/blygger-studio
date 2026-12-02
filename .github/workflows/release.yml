@@ -152,6 +152,8 @@ jobs:
         run: npm run test:oracles:browser
       - if: needs.preflight.outputs.tested != 'true'
         run: npm run test:oracles:browser:search
+      - if: needs.preflight.outputs.tested != 'true'
+        run: npm run test:oracles:browser:publish -- --baseline-only
       - name: Check the original release deadline
         run: node -e 'if (Date.now() >= Number(process.env.RELEASE_DEADLINE)) process.exit(1)'
       - run: npm run release:build
