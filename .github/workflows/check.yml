@@ -55,7 +55,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
       - id: scope
         run: node scripts/ci-scope.ts "${{ github.event_name }}" "${{ github.base_ref }}"
   source-check:
@@ -67,7 +67,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run typecheck
@@ -108,7 +108,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: bash scripts/check-ram-tmp.sh npm --ignore-scripts test -- --config=vitest.ci-worker.config.ts --maxWorkers=2 --shard=3/3
@@ -126,7 +126,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - id: install
         run: npm ci --legacy-peer-deps
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: bash scripts/check-ram-tmp.sh npm run test:oracles:conditional:worker
@@ -221,7 +221,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - name: Dispatch baseline files to available Worker contexts
@@ -241,7 +241,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       # The native capture bridge accepts only the runner's temporary tree.
@@ -305,7 +305,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -344,7 +344,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -364,7 +364,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npx playwright install webkit
@@ -389,7 +389,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - name: Run the two Worker control shards
@@ -421,7 +421,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.23.5
           cache: npm
       - run: npm ci --legacy-peer-deps
       - if: env.MUTATION_SUITE == 'auth-security-browser'
