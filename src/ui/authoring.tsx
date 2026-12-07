@@ -7,6 +7,7 @@
  * optional on-device reader is ocr.tsx), ⧉ copy + link and share…
  * (plain-text.ts), list filters, and the published banner.
  */
+import { BLOCKER_LABEL, blockerClass } from '../blockers.ts';
 import { createHopper, createItem, addHopperItem, uploadMedia } from './server-mutations.ts';
 import { shrinkImage } from './image-shrink.ts';
 import { DISCARD_LABELS, discardOffer } from './discard-offer.ts';
@@ -3214,10 +3215,11 @@ function quoteState(q: Freshness['quotes'][number]): string {
     case 'behind':
       return `v${q.baked} → v${q.live} at its origin (imported on refresh)`;
     case 'retained':
-    case 'passage-missing':
       return q.reason ?? q.status;
+    // Editorial work, not a failure (quote-refresh-plan §9.2): named by its class.
+    case 'passage-missing':
     case 'unresolvable':
-      return `no longer resolves: ${q.reason ?? 'unknown'}`;
+      return BLOCKER_LABEL[blockerClass(q)];
   }
 }
 /**
@@ -3314,9 +3316,10 @@ function QuotedSnapshots({
         )
       ) : null}
       {report.blocking ? (
-        <p className="hint" role="status">
-          A republish would fail until the quotes marked above are edited or
-          removed in the working copy.
+        <p className="editorial-note" role="status">
+          {report.blocking === 1 ? 'One quote needs' : `${report.blocking} quotes need`} an editorial decision before
+          this thread can be republished: edit or remove {report.blocking === 1 ? 'it' : 'them'} here, or use the
+          standard actions on <Link to="/updates">Updates</Link> (replace with a notice, mark for editing, withdraw).
         </p>
       ) : null}
       <Failure error={action.error} />

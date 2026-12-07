@@ -215,6 +215,20 @@ export const zSettings = z.object({
         'daily',
         'weekly'
     ]),
+    quoteRefresh: z.enum([
+        'manual',
+        'hourly',
+        'every-6-hours',
+        'daily',
+        'weekly'
+    ]),
+    quoteRefreshLimit: z.union([
+        z.literal(10),
+        z.literal(25),
+        z.literal(50),
+        z.literal(100),
+        z.literal(250)
+    ]),
     agenticTitle: z.string(),
     readerMarkRead: z.enum([
         'seen',
@@ -908,6 +922,64 @@ export const zStaleSummary = z.object({
     affected: z.int().gte(0)
 });
 
+/**
+ * One run now, as the schedule would run it (quote-refresh-plan §3.2, §9).
+ */
+export const zRefreshRunRecord = z.object({
+    id: z.string(),
+    trigger: z.enum(['schedule', 'manual']),
+    started: z.string(),
+    finished: z.string(),
+    threads: z.int().gte(0),
+    quotes: z.int().gte(0),
+    flags: z.int().gte(0),
+    skipped: z.array(z.object({
+        thread: z.string(),
+        reason: z.enum(['unpublished edits', 'blocked']),
+        quotes: z.array(z.object({
+            id: z.string(),
+            origin: z.string().optional(),
+            class: z.enum([
+                'source-withdrawn',
+                'source-gone',
+                'passage-removed',
+                'ambiguous-source'
+            ])
+        })).optional()
+    })),
+    deferred: z.array(z.string()),
+    errors: z.array(z.object({
+        thread: z.string(),
+        error: z.string()
+    }))
+});
+
+export const zEditorialQueueEntry = z.object({
+    id: z.string(),
+    kind: z.enum(['flag', 'blocked']),
+    thread: z.string(),
+    title: z.string(),
+    runId: z.string().nullable(),
+    created: z.string(),
+    quote: z.object({
+        id: z.string(),
+        origin: z.string().optional(),
+        oldText: z.string(),
+        newText: z.string(),
+        label: z.string()
+    }).optional(),
+    blockers: z.array(z.object({
+        id: z.string(),
+        origin: z.string().optional(),
+        class: z.enum([
+            'source-withdrawn',
+            'source-gone',
+            'passage-removed',
+            'ambiguous-source'
+        ])
+    })).optional()
+});
+
 export const zLineageGlyphNode = z.object({
     origin: z.string().nullable(),
     id: z.string().nullable(),
@@ -1019,7 +1091,8 @@ export const zCreateAuthorizationBody = z.object({
         'owner:draft',
         'owner:publish',
         'owner:manage',
-        'reading:state'
+        'reading:state',
+        'owner:editorial'
     ])).min(1),
     resource: z.enum(['api', 'mcp'])
 }).strict();
@@ -1567,6 +1640,20 @@ export const zUpdateSettingsBody = z.object({
         'hourly',
         'daily',
         'weekly'
+    ]).optional(),
+    quoteRefresh: z.enum([
+        'manual',
+        'hourly',
+        'every-6-hours',
+        'daily',
+        'weekly'
+    ]).optional(),
+    quoteRefreshLimit: z.union([
+        z.literal(10),
+        z.literal(25),
+        z.literal(50),
+        z.literal(100),
+        z.literal(250)
     ]).optional(),
     agenticTitle: z.string().optional(),
     readerMarkRead: z.enum([
@@ -2847,6 +2934,68 @@ export const zRefreshItemResponse = z.object({
     refreshed: z.array(z.string()),
     resynced: z.int().gte(0),
     warning: z.string().optional()
+});
+
+/**
+ * Success
+ */
+export const zRunQuoteRefreshResponse = zRefreshRunRecord;
+
+export const zListRefreshRunsHeaders = z.object({
+    'if-none-match': z.string().optional()
+});
+
+/**
+ * Success
+ */
+export const zListRefreshRunsResponse = z.object({
+    runs: z.array(zRefreshRunRecord)
+});
+
+export const zListEditorialQueueHeaders = z.object({
+    'if-none-match': z.string().optional()
+});
+
+/**
+ * Success
+ */
+export const zListEditorialQueueResponse = z.object({
+    entries: z.array(zEditorialQueueEntry)
+});
+
+export const zDismissEditorialEntryPath = z.object({
+    id: z.string().min(1)
+});
+
+/**
+ * Success
+ */
+export const zDismissEditorialEntryResponse = z.object({
+    ok: z.boolean()
+});
+
+export const zEditorialActionBody = z.object({
+    action: z.enum([
+        'notice',
+        'mark',
+        'withdraw'
+    ]),
+    threads: z.array(z.string()).min(1).max(250)
+}).strict();
+
+/**
+ * Success
+ */
+export const zEditorialActionResponse = z.object({
+    results: z.array(z.union([z.object({
+            thread: z.string(),
+            ok: z.literal(true),
+            version: z.int().optional()
+        }), z.object({
+            thread: z.string(),
+            ok: z.literal(false),
+            error: z.string()
+        })]))
 });
 
 export const zGetForkOptionsHeaders = z.object({

@@ -76,6 +76,12 @@ export interface ThreadFreshness {
 
 /** Statuses a refresh changes. */
 export const STALE: ReadonlySet<QuoteStatus> = new Set(["refreshable", "behind"]);
+/**
+ * Quotes a refresh re-bakes from what is held: a newer version, or the pinned
+ * version a withdrawn source retained, which a republish bakes anyway (§10.2,
+ * blygger-spec quote-refresh-plan §8.7).
+ */
+export const REBAKED: ReadonlySet<QuoteStatus> = new Set(["refreshable", "retained"]);
 /** Statuses that make any republish fail until the author edits the thread. */
 export const BLOCKING: ReadonlySet<QuoteStatus> = new Set(["passage-missing", "unresolvable"]);
 

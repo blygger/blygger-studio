@@ -281,7 +281,7 @@ export interface VersionRow {
   /** The working copy this version was published from, `[TK]` scopes included, where it differs from `content_md` (else NULL), and its provenance cache, always set since migration 0065 (studio#184; NULL marks an older version). Studio-private. */
   source_md?: string | null;
   source_provenance_json?: string | null;
-  /** JSON `author` frozen at publish (migration 0069); null for a version published before bylines were stored. */
+  /** JSON `author` frozen at publish (migration 0071); null for a version published before bylines were stored. */
   author_json?: string | null;
   /** JSON `LinkEntry[]` (migration 0048, §10.3a): the plain internal links this version resolved; null for none. */
   links_json: string | null;
@@ -542,6 +542,10 @@ export interface Settings {
   agentic_frequency: "hourly" | "daily" | "weekly";
   /** The owner's name for the Agentic feed tab, also the heading of each edition's thread. */
   agentic_title: string;
+  /** How often the quote-refresh daemon runs (src/refresh-schedule.ts); manual is Run now only. */
+  quote_refresh: "manual" | "hourly" | "every-6-hours" | "daily" | "weekly";
+  /** Threads one quote-refresh run may republish (src/quote-refresh.ts REFRESH_LIMITS). */
+  quote_refresh_limit: 10 | 25 | 50 | 100 | 250;
   /**
    * Whether this blyg receives Webmentions (0.3 §15, which is **OPTIONAL at
    * every level**). When false the endpoint 404s, the manifest omits its

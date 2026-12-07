@@ -72,6 +72,8 @@ const fields = [
   "agenticDriver",
   "agenticHidden",
   "agenticFrequency",
+  "quoteRefresh",
+  "quoteRefreshLimit",
   "agenticTitle",
   "aiStylePrompt",
   "changelogDisplay",
@@ -1024,6 +1026,30 @@ function SettingsForm({ initial }: { initial: Settings }) {
         </div>
       </section>
       </section>
+      <section className="settings-section" id="housekeeping" aria-labelledby="housekeeping-h">
+      <h2 className="section-title" id="housekeeping-h">Housekeeping</h2>
+      <section className="card">
+        <h3 className="card-h">quote refresh</h3>
+        <p className="hint">
+          When a post you quoted gets a new version, quote refresh republishes your thread with the new words, as an
+          ordinary version with a generated note, and flags each change on the <Link to="/updates">Updates</Link> tab
+          for a second look. A thread with unpublished edits, or whose source was withdrawn, is left for you.
+        </p>
+        <div className="field">
+          <label htmlFor="quote_refresh">How often</label>
+          <select id="quote_refresh" value={form.quoteRefresh} onChange={(event) => change('quoteRefresh', event.target.value as Settings['quoteRefresh'])}>
+            {QUOTE_REFRESH_OPTIONS.map(([value, label, hint]) => <option key={value} value={value}>{label} ({hint})</option>)}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="quote_refresh_limit">Re-bakes per run</label>
+          <select id="quote_refresh_limit" value={form.quoteRefreshLimit} onChange={(event) => change('quoteRefreshLimit', Number(event.target.value) as Settings['quoteRefreshLimit'])}>
+            {[10, 25, 50, 100, 250].map((n) => <option key={n} value={n}>{n} threads</option>)}
+          </select>
+          <p className="hint">About 0.3 quotes a day go stale on a blyg of 330 threads; 25 re-bakes a day keeps up with that and clears a backlog of a few hundred within two weeks.</p>
+        </div>
+      </section>
+      </section>
       <section className="settings-section" id="network" aria-labelledby="network-h">
       <h2 className="section-title" id="network-h">Network</h2>
       <section className="card">
@@ -1217,6 +1243,7 @@ const SECTIONS = [
   ['links', 'Links'],
   ['ai', 'AI'],
   ['network', 'Network'],
+  ['housekeeping', 'Housekeeping'],
   ...(compiledExtensions.length ? [['extensions', 'Extensions'] as const] : []),
   ['contacts', 'Address book'],
   ['errors', 'Errors'],
@@ -1299,6 +1326,14 @@ export const CHANGELOG_DISPLAY_OPTIONS = [
   ['latest', 'The latest note', 'the note for the current version, as before'],
   ['history', 'The full history', 'every version\u2019s note, newest first'],
   ['summary', 'An AI summary', 'written from the notes by the change-notes model; uses tokens'],
+] as const;
+/** How often quote refresh runs (Settings → Housekeeping and the setup walk-through). */
+export const QUOTE_REFRESH_OPTIONS = [
+  ['manual', 'Only when I press Run now', 'stale quotes wait on the Updates tab'],
+  ['hourly', 'Every hour', 'on the hour, in your timezone'],
+  ['every-6-hours', 'Every 6 hours', 'at 01:00, 07:00, 13:00 and 19:00'],
+  ['daily', 'Daily', 'at 07:00 in your timezone'],
+  ['weekly', 'Weekly', 'Mondays at 07:00'],
 ] as const;
 export const READER_ORDER_OPTIONS = [
   ['newest', 'Newest first', 'by when each item or version arrived'],

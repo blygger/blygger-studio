@@ -1,4 +1,4 @@
-// Stored bylines (blygger-spec docs/multi-author-plan.md §4, M1; migration 0069). A version
+// Stored bylines (blygger-spec docs/multi-author-plan.md §4, M1; migration 0071). A version
 // keeps the `author` it was published with; a version from before keeps being served from
 // settings, so nothing anyone fetched changes the day this ships.
 import { env } from "cloudflare:test";

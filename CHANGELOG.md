@@ -20,7 +20,7 @@ not have its own repo until session 26.
 
 ## Unreleased
 
-## 0.79.0 — Replies say what they answer
+## 0.79.0 — Quote refresh, the editorial queue, and replies that say what they answer
 
 **In response to** (ROADMAP row 183). A stub (spec §10.6) names the one item
 it answers, and may quote none of it, so a one-line reply read in Reading
@@ -39,8 +39,54 @@ and `excerpt`.
 **Every entry has a full view.** The ⋯ sheet's first row is **open**, for a
 short post as for a long one; the byline date still opens it too.
 
-**Migrations:** none. Private contract 7.6.0 (`ReadingEntry.inResponseTo`),
-SDK 0.32.0.
+
+**Quote refresh** (ROADMAP row 170; blygger-spec `docs/quote-refresh-plan.md`
+§3, §9; decision #121). A housekeeping daemon re-bakes stale quotes: each run
+takes the public threads oldest live version first and republishes up to the
+per-run limit (default 25), each as an ordinary refresh with the generated note
+"Quotes refreshed: k". It never republishes a thread with unpublished edits or
+a blocked quote, and it holds back a thread that would send one origin more
+than 20 mentions in a run. Settings → Housekeeping: *How often* (Run now only,
+hourly, every 6 hours, daily at 07:00, Mondays at 07:00, in the owner's
+timezone) and *Re-bakes per run*. **New installs start daily** (setup lists it
+among what it turns on); **an upgraded node starts on Run now only** until the
+owner chooses, and the what's-new walk-through asks. Database-only: the
+importer keeps imports current, so a run never probes an origin.
+
+**The editorial queue** (§9.4). Every quote a run re-bakes leaves a flag with
+its text before and after (not judged yet: the decision model is the next
+step); every thread a run finds blocked goes on the editing backlog, at most
+once, and comes off by itself when the thread publishes or is withdrawn.
+Blocked quotes are named by class (source withdrawn, source gone, quoted
+passage removed, ambiguous source) and shown in the warn colour as editorial
+work, never as a failure. Three standard actions: **replace with a notice**
+(each blocked quote becomes one generated line saying a quotation stood there
+and why; the quoted words are dropped), **mark for editing**, and **withdraw**
+(one thread at a time). Notices and marks work in bulk.
+
+**The Updates page** adds quote refresh (schedule, Run now, the last 30 runs),
+the flags with a word diff, and per-row and bulk actions on blocked threads.
+
+**API**: `POST /quote-refresh/run`,
+`GET /quote-refresh/runs`, `GET /editorial-queue`,
+`POST /editorial-queue/{id}/dismiss`, `POST /editorial-queue/actions`; settings
+`quoteRefresh` and `quoteRefreshLimit`; a new scope **`owner:editorial`** for an
+agent that works the queue without `owner:manage` (`docs/client-access.md`). A
+blocked thread's refresh 409 names each quote's `class`.
+
+**Stored bylines** (multi-author M1, blygger-spec `docs/multi-author-plan.md`
+§4): each version keeps the `author` it was published with, so a settings
+change no longer rewrites the byline of published or pinned documents.
+Versions published before this release are served as before.
+
+Oracles: `refresh-run`, `refresh-schedule`, `blocker-notice`,
+`editorial-queue`.
+
+**Migrations:** `0071_stored_bylines` (`versions.author_json`,
+`private_versions.author_json`, `items.author_id`), `0072_quote_refresh`
+(`quote_refresh_runs`, `editorial_queue`). Private contract 7.6.0
+(`ReadingEntry.inResponseTo`, the quote-refresh and editorial-queue operations,
+scope `owner:editorial`), SDK 0.32.0.
 
 ## 0.78.1 — OAuth from another site while signed in
 

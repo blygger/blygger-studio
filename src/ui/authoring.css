@@ -289,7 +289,7 @@ html.focus-view { overflow: hidden; scrollbar-gutter: auto; }
 #snapshots code { font-size: .78rem; }
 #snapshots .q-source { color: var(--ink-soft); }
 #snapshots .q-refreshable .q-state, #snapshots .q-behind .q-state { font-weight: 600; }
-#snapshots .q-passage-missing .q-state, #snapshots .q-unresolvable .q-state { color: var(--alert); }
+#snapshots .q-passage-missing .q-state, #snapshots .q-unresolvable .q-state { color: var(--warn); font-weight: 600; }
 #snapshots .banner { margin: 10px 0 0; }
 .refresh-row { margin-top: 12px; }
 .editor .actionbar { padding-top: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
