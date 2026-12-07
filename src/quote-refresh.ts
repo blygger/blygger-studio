@@ -1,0 +1,143 @@
+// Quote refresh, the housekeeping daemon (blygger-spec docs/quote-refresh-plan.md
+// §3.2, §9; decision #121): each run re-bakes the stale quotes of up to N public
+// threads, oldest live version first, as ordinary republishes with a generated
+// note, and leaves every thread it cannot republish to the owner.
+//
+// Database-only: the importer keeps imports current on its own schedule, so a
+// run re-bakes what is held and never probes an origin (a quote whose origin is
+// ahead of our import is refreshed by the run after the next poll).
+
+import type { ItemRow } from "./types.ts";
+import { BLOCKING, REBAKED, staleCandidates, threadFreshness } from "./freshness.ts";
+import { bakedQuoteTexts } from "./background.ts";
+import { blockerClass } from "./blockers.ts";
+import { addFlag, markBlocked } from "./editorial-queue.ts";
+
+/** Threads republished per run (plan §8.3). */
+export const REFRESH_LIMITS = [10, 25, 50, 100, 250] as const;
+export type RefreshLimit = (typeof REFRESH_LIMITS)[number];
+/**
+ * Mentions one run may re-send to one origin (plan §3.4). Receivers limit a
+ * source host to 60 an hour (#28); an hourly run at this cap stays well under.
+ */
+export const MENTION_CAP_PER_ORIGIN = 20;
+
+export type RefreshTrigger = "schedule" | "manual";
+
+/** What republishing one thread did: the version it published, or why it did not. */
+export type RefreshOutcome = { ok: true; version: number } | { ok: false; error: string };
+/** Republishes `item` with `note` as a generated note: the manual refresh's own path. */
+export type Republish = (item: ItemRow, note: string) => Promise<RefreshOutcome>;
+
+export interface SkippedThread {
+  thread: string;
+  reason: "unpublished edits" | "blocked";
+  /** For a blocked thread: the quotes in the way. */
+  quotes?: { id: string; origin?: string; class: string }[];
+}
+
+export interface RefreshRun {
+  id: string;
+  trigger: RefreshTrigger;
+  started: string;
+  finished: string;
+  /** Threads republished, and the quotes they re-baked. */
+  threads: number;
+  quotes: number;
+  flags: number;
+  skipped: SkippedThread[];
+  /** Threads held back by the per-origin mention cap, for the next run. */
+  deferred: string[];
+  errors: { thread: string; error: string }[];
+}
+
+export interface RunOptions {
+  trigger: RefreshTrigger;
+  limit: number;
+  mentionCap: number;
+  now: () => Date;
+}
+
+/**
+ * The candidates in run order: oldest live version first, by when it was
+ * published, creation order breaking a tie (plan §9.1).
+ */
+async function inRunOrder(db: D1Database, items: ItemRow[]): Promise<ItemRow[]> {
+  if (!items.length) return [];
+  const rows = await db.prepare(
+    `SELECT i.id FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.version
+     WHERE i.id IN (SELECT value FROM json_each(?)) ORDER BY v.published_at, i.rowid`,
+  ).bind(JSON.stringify(items.map((i) => i.id))).all<{ id: string }>();
+  const byId = new Map(items.map((i) => [i.id, i]));
+  return rows.results.map((r) => byId.get(r.id)!);
+}
+
+/**
+ * One run: every stale or blocked public thread in order. A blocked thread and
+ * a stale thread with unpublished edits are skipped and recorded, and a
+ * blocked one is put on the editorial queue (plan §9.3 (c), the daemon's
+ * default). An eligible thread is republished while fewer than `limit` have
+ * been, unless it would re-send more than `mentionCap` mentions to an origin
+ * this run: then it waits, and so does every later thread for that origin.
+ * Each quote it re-bakes leaves a flag with its text before and after (§8.1).
+ */
+export async function runQuoteRefresh(db: D1Database, options: RunOptions, republish: Republish): Promise<RefreshRun> {
+  const run: Omit<RefreshRun, "finished"> = { id: crypto.randomUUID(), trigger: options.trigger, started: options.now().toISOString(), threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [] };
+  const sent = new Map<string, number>(), closed = new Set<string>();
+  for (const item of await inRunOrder(db, await staleCandidates(db))) {
+    const report = await threadFreshness(db, item);
+    const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
+    if (blocking.length) {
+      const quotes = blocking.map((q) => ({ id: q.id, ...(q.origin ? { origin: q.origin } : {}), class: blockerClass(q) }));
+      run.skipped.push({ thread: item.id, reason: "blocked", quotes });
+      await markBlocked(db, item.id, run.id, quotes, run.started);
+      continue;
+    }
+    // A candidate has a quote that would not re-bake at its baked version (staleCandidates), and with
+    // nothing blocked and no origin probed, that quote is refreshable or retained: there is always one.
+    const refreshed = report.quotes.filter((q) => REBAKED.has(q.status));
+    if (report.dirty) { run.skipped.push({ thread: item.id, reason: "unpublished edits" }); continue; }
+    if (run.threads >= options.limit) continue;
+    const want = new Map<string, number>();
+    for (const q of refreshed) if (q.origin) want.set(q.origin, (want.get(q.origin) ?? 0) + 1);
+    if ([...want].some(([origin, n]) => closed.has(origin) || (sent.get(origin) ?? 0) + n > options.mentionCap)) {
+      for (const origin of want.keys()) closed.add(origin);
+      run.deferred.push(item.id);
+      continue;
+    }
+    const before = bakedQuoteTexts(await liveHtml(db, item.id));
+    const outcome = await republish(item, `Quotes refreshed: ${refreshed.length}`);
+    if (!outcome.ok) { run.errors.push({ thread: item.id, error: outcome.error }); continue; }
+    for (const [origin, n] of want) sent.set(origin, (sent.get(origin) ?? 0) + n);
+    run.threads++;
+    run.quotes += refreshed.length;
+    const after = bakedQuoteTexts(await liveHtml(db, item.id));
+    for (const q of refreshed) {
+      await addFlag(db, { thread: item.id, runId: run.id, quote: q.id, origin: q.origin, oldText: before.get(q.id)!, newText: after.get(q.id)!, at: run.started });
+      run.flags++;
+    }
+  }
+  const record: RefreshRun = { ...run, finished: options.now().toISOString() };
+  await db.prepare(
+    `INSERT INTO quote_refresh_runs (id, trigger, started, finished, threads, quotes, flags, skipped_json, deferred_json, errors_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(record.id, record.trigger, record.started, record.finished, record.threads, record.quotes, record.flags, JSON.stringify(record.skipped), JSON.stringify(record.deferred), JSON.stringify(record.errors)).run();
+  return record;
+}
+
+/** The live version's published HTML, where the baked quotes are. */
+async function liveHtml(db: D1Database, id: string): Promise<string> {
+  // Every run candidate is a public thread with a live version (staleCandidates joins it).
+  return (await db.prepare("SELECT v.content_html FROM versions v JOIN items i ON i.id = v.item_id AND i.version = v.version WHERE i.id = ?").bind(id).first<{ content_html: string }>())!.content_html;
+}
+
+/** The latest runs, newest first: what the Updates page reports (plan §5). */
+export async function listRefreshRuns(db: D1Database, limit = 30): Promise<RefreshRun[]> {
+  const rows = await db.prepare("SELECT * FROM quote_refresh_runs ORDER BY started DESC, rowid DESC LIMIT ?").bind(limit).all<{
+    id: string; trigger: RefreshTrigger; started: string; finished: string; threads: number; quotes: number; flags: number; skipped_json: string; deferred_json: string; errors_json: string;
+  }>();
+  return rows.results.map((r) => ({
+    id: r.id, trigger: r.trigger, started: r.started, finished: r.finished, threads: r.threads, quotes: r.quotes, flags: r.flags,
+    skipped: JSON.parse(r.skipped_json), deferred: JSON.parse(r.deferred_json), errors: JSON.parse(r.errors_json),
+  }));
+}

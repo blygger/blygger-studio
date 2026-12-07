@@ -1,10 +1,10 @@
 import type { OwnerScope } from './auth-scopes.ts';
 
-export const API_CONTRACT_VERSION = '7.4.0';
+export const API_CONTRACT_VERSION = '7.5.0';
 export type WorkBudget = 'read' | 'write';
 export interface ScopeInput { body?: unknown }
 export interface OperationEffects {
-  writes: readonly ('items' | 'publication' | 'presentation' | 'media' | 'settings' | 'subscriptions' | 'imports' | 'hoppers' | 'signals' | 'mentions' | 'readingState' | 'browse' | 'shelf' | 'dictionary' | 'cache' | 'changeClass')[];
+  writes: readonly ('items' | 'publication' | 'presentation' | 'media' | 'settings' | 'subscriptions' | 'imports' | 'hoppers' | 'signals' | 'mentions' | 'readingState' | 'browse' | 'shelf' | 'dictionary' | 'cache' | 'changeClass' | 'editorial')[];
   destructive?: boolean;
   network?: boolean;
   background?: boolean;
@@ -54,6 +54,10 @@ export function publishOperation(effects: OperationEffects, conditionalScopes?: 
 export function manageOperation(effects: OperationEffects, conditionalScopes?: ScopeCondition): OperationPolicy {
   return scoped('owner:manage', effects, 'write', conditionalScopes);
 }
+/** The editorial queue (blygger-spec quote-refresh-plan §9.4): owner:editorial, which publishes nothing. */
+export function editorialOperation(effects: OperationEffects, budget: WorkBudget = 'write', conditionalScopes?: ScopeCondition): OperationPolicy {
+  return scoped('owner:editorial', effects, budget, conditionalScopes);
+}
 export function readingStateOperation(effects: OperationEffects): OperationPolicy {
   return scoped('reading:state', effects, 'write');
 }
@@ -80,6 +84,14 @@ export const privateVisibilityScopes: ScopeCondition = {
   description: 'Publishing with visibility private also requires owner:private, because the item becomes one the token could otherwise not see.',
   resolve(input) {
     return bodyRecord(input).visibility === 'private' ? ['owner:private'] : [];
+  },
+};
+
+export const editorialActionScopes: ScopeCondition = {
+  description: 'notice also requires owner:draft and owner:publish, because it rewrites the working copy and republishes; withdraw also requires owner:publish.',
+  resolve(input) {
+    const action = bodyRecord(input).action;
+    return action === 'notice' ? ['owner:draft', 'owner:publish'] : action === 'withdraw' ? ['owner:publish'] : [];
   },
 };
 

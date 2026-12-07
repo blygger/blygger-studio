@@ -536,6 +536,10 @@ export interface Settings {
   agentic_frequency: "hourly" | "daily" | "weekly";
   /** The owner's name for the Agentic feed tab, also the heading of each edition's thread. */
   agentic_title: string;
+  /** How often the quote-refresh daemon runs (src/refresh-schedule.ts); manual is Run now only. */
+  quote_refresh: "manual" | "hourly" | "every-6-hours" | "daily" | "weekly";
+  /** Threads one quote-refresh run may republish (src/quote-refresh.ts REFRESH_LIMITS). */
+  quote_refresh_limit: 10 | 25 | 50 | 100 | 250;
   /**
    * Whether this blyg receives Webmentions (0.3 §15, which is **OPTIONAL at
    * every level**). When false the endpoint 404s, the manifest omits its

@@ -208,6 +208,14 @@ export type Settings = {
      */
     agenticFrequency: 'hourly' | 'daily' | 'weekly';
     /**
+     * How often the quote-refresh daemon re-bakes stale quotes (blygger-spec docs/quote-refresh-plan.md): manual (Run now only), every hour, every 6 hours (01, 07, 13, 19), daily at 07:00, or Mondays at 07:00, in the owner's timezone. New installs start daily; a node that upgrades starts manual until the owner turns it on.
+     */
+    quoteRefresh: 'manual' | 'hourly' | 'every-6-hours' | 'daily' | 'weekly';
+    /**
+     * Threads one run may republish (default 25).
+     */
+    quoteRefreshLimit: 10 | 25 | 50 | 100 | 250;
+    /**
      * The owner's name for the Agentic feed tab ("Daily digest", "My briefing"), at most 40 characters; also the heading of each edition's thread. Empty restores "Agentic feed".
      */
     agenticTitle: string;
@@ -1147,6 +1155,84 @@ export type StaleSummary = {
     affected: number;
 };
 
+/**
+ * One run now, as the schedule would run it (quote-refresh-plan §3.2, §9).
+ */
+export type RefreshRunRecord = {
+    id: string;
+    trigger: 'schedule' | 'manual';
+    started: string;
+    finished: string;
+    /**
+     * Threads republished.
+     */
+    threads: number;
+    /**
+     * Quotes they re-baked.
+     */
+    quotes: number;
+    flags: number;
+    /**
+     * Threads the run would not republish.
+     */
+    skipped: Array<{
+        thread: string;
+        reason: 'unpublished edits' | 'blocked';
+        quotes?: Array<{
+            id: string;
+            origin?: string;
+            /**
+             * Why a quote blocks a republish (quote-refresh-plan §9.2).
+             */
+            class: 'source-withdrawn' | 'source-gone' | 'passage-removed' | 'ambiguous-source';
+        }>;
+    }>;
+    /**
+     * Threads held back by the per-origin mention cap, for the next run.
+     */
+    deferred: Array<string>;
+    errors: Array<{
+        thread: string;
+        error: string;
+    }>;
+};
+
+export type EditorialQueueEntry = {
+    id: string;
+    kind: 'flag' | 'blocked';
+    thread: string;
+    /**
+     * The thread as a link to it would be named.
+     */
+    title: string;
+    runId: string | null;
+    created: string;
+    /**
+     * A flag's quote, as baked before and after the refresh.
+     */
+    quote?: {
+        id: string;
+        origin?: string;
+        oldText: string;
+        newText: string;
+        /**
+         * not-judged, same-meaning, meaning-changed, reversed or error.
+         */
+        label: string;
+    };
+    /**
+     * A blocked thread's quotes in the way, when it was put on the queue.
+     */
+    blockers?: Array<{
+        id: string;
+        origin?: string;
+        /**
+         * Why a quote blocks a republish (quote-refresh-plan §9.2).
+         */
+        class: 'source-withdrawn' | 'source-gone' | 'passage-removed' | 'ambiguous-source';
+    }>;
+};
+
 export type LineageGlyphLineage = {
     node: {
         origin: string | null;
@@ -1372,7 +1458,7 @@ export type ListAuthorizationsResponse = ListAuthorizationsResponses[keyof ListA
 export type CreateAuthorizationData = {
     body: {
         name: string;
-        scope: Array<'owner:read' | 'owner:private' | 'owner:draft' | 'owner:publish' | 'owner:manage' | 'reading:state'>;
+        scope: Array<'owner:read' | 'owner:private' | 'owner:draft' | 'owner:publish' | 'owner:manage' | 'reading:state' | 'owner:editorial'>;
         resource: 'api' | 'mcp';
     };
     path?: never;
@@ -3268,6 +3354,14 @@ export type UpdateSettingsData = {
          * How often the built-in digest is written: on the hour, daily at 07:00, or Mondays at 07:00, in the owner's timezone.
          */
         agenticFrequency?: 'hourly' | 'daily' | 'weekly';
+        /**
+         * How often the quote-refresh daemon re-bakes stale quotes (blygger-spec docs/quote-refresh-plan.md): manual (Run now only), every hour, every 6 hours (01, 07, 13, 19), daily at 07:00, or Mondays at 07:00, in the owner's timezone. New installs start daily; a node that upgrades starts manual until the owner turns it on.
+         */
+        quoteRefresh?: 'manual' | 'hourly' | 'every-6-hours' | 'daily' | 'weekly';
+        /**
+         * Threads one run may republish (default 25).
+         */
+        quoteRefreshLimit?: 10 | 25 | 50 | 100 | 250;
         /**
          * The owner's name for the Agentic feed tab ("Daily digest", "My briefing"), at most 40 characters; also the heading of each edition's thread. Empty restores "Agentic feed".
          */
@@ -9154,6 +9248,396 @@ export type RefreshItemResponses = {
 };
 
 export type RefreshItemResponse = RefreshItemResponses[keyof RefreshItemResponses];
+
+export type RunQuoteRefreshData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/quote-refresh/run';
+};
+
+export type RunQuoteRefreshErrors = {
+    /**
+     * Request failed
+     */
+    400: ApiError;
+    /**
+     * Request failed
+     */
+    401: ApiError;
+    /**
+     * Request failed
+     */
+    403: ApiError;
+    /**
+     * Request failed
+     */
+    404: ApiError;
+    /**
+     * Request failed
+     */
+    405: ApiError;
+    /**
+     * Request failed
+     */
+    409: ApiError;
+    /**
+     * Request failed
+     */
+    413: ApiError;
+    /**
+     * Request failed
+     */
+    415: ApiError;
+    /**
+     * Request failed
+     */
+    422: ApiError;
+    /**
+     * Request failed
+     */
+    429: ApiError;
+    /**
+     * Request failed
+     */
+    500: ApiError;
+    /**
+     * Request failed
+     */
+    502: ApiError;
+};
+
+export type RunQuoteRefreshError = RunQuoteRefreshErrors[keyof RunQuoteRefreshErrors];
+
+export type RunQuoteRefreshResponses = {
+    /**
+     * Success
+     */
+    200: RefreshRunRecord;
+};
+
+export type RunQuoteRefreshResponse = RunQuoteRefreshResponses[keyof RunQuoteRefreshResponses];
+
+export type ListRefreshRunsData = {
+    body?: never;
+    headers?: {
+        /**
+         * Previously accepted ETag for this exact resource and request context.
+         */
+        'if-none-match'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/quote-refresh/runs';
+};
+
+export type ListRefreshRunsErrors = {
+    /**
+     * Request failed
+     */
+    400: ApiError;
+    /**
+     * Request failed
+     */
+    401: ApiError;
+    /**
+     * Request failed
+     */
+    403: ApiError;
+    /**
+     * Request failed
+     */
+    404: ApiError;
+    /**
+     * Request failed
+     */
+    405: ApiError;
+    /**
+     * Request failed
+     */
+    409: ApiError;
+    /**
+     * Request failed
+     */
+    413: ApiError;
+    /**
+     * Request failed
+     */
+    415: ApiError;
+    /**
+     * Request failed
+     */
+    422: ApiError;
+    /**
+     * Request failed
+     */
+    429: ApiError;
+    /**
+     * Request failed
+     */
+    500: ApiError;
+    /**
+     * Request failed
+     */
+    502: ApiError;
+};
+
+export type ListRefreshRunsError = ListRefreshRunsErrors[keyof ListRefreshRunsErrors];
+
+export type ListRefreshRunsResponses = {
+    /**
+     * Success
+     */
+    200: {
+        /**
+         * The last 30, newest first.
+         */
+        runs: Array<RefreshRunRecord>;
+    };
+};
+
+export type ListRefreshRunsResponse = ListRefreshRunsResponses[keyof ListRefreshRunsResponses];
+
+export type ListEditorialQueueData = {
+    body?: never;
+    headers?: {
+        /**
+         * Previously accepted ETag for this exact resource and request context.
+         */
+        'if-none-match'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/editorial-queue';
+};
+
+export type ListEditorialQueueErrors = {
+    /**
+     * Request failed
+     */
+    400: ApiError;
+    /**
+     * Request failed
+     */
+    401: ApiError;
+    /**
+     * Request failed
+     */
+    403: ApiError;
+    /**
+     * Request failed
+     */
+    404: ApiError;
+    /**
+     * Request failed
+     */
+    405: ApiError;
+    /**
+     * Request failed
+     */
+    409: ApiError;
+    /**
+     * Request failed
+     */
+    413: ApiError;
+    /**
+     * Request failed
+     */
+    415: ApiError;
+    /**
+     * Request failed
+     */
+    422: ApiError;
+    /**
+     * Request failed
+     */
+    429: ApiError;
+    /**
+     * Request failed
+     */
+    500: ApiError;
+    /**
+     * Request failed
+     */
+    502: ApiError;
+};
+
+export type ListEditorialQueueError = ListEditorialQueueErrors[keyof ListEditorialQueueErrors];
+
+export type ListEditorialQueueResponses = {
+    /**
+     * Success
+     */
+    200: {
+        /**
+         * Open entries, newest first.
+         */
+        entries: Array<EditorialQueueEntry>;
+    };
+};
+
+export type ListEditorialQueueResponse = ListEditorialQueueResponses[keyof ListEditorialQueueResponses];
+
+export type DismissEditorialEntryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/editorial-queue/{id}/dismiss';
+};
+
+export type DismissEditorialEntryErrors = {
+    /**
+     * Request failed
+     */
+    400: ApiError;
+    /**
+     * Request failed
+     */
+    401: ApiError;
+    /**
+     * Request failed
+     */
+    403: ApiError;
+    /**
+     * Request failed
+     */
+    404: ApiError;
+    /**
+     * Request failed
+     */
+    405: ApiError;
+    /**
+     * Request failed
+     */
+    409: ApiError;
+    /**
+     * Request failed
+     */
+    413: ApiError;
+    /**
+     * Request failed
+     */
+    415: ApiError;
+    /**
+     * Request failed
+     */
+    422: ApiError;
+    /**
+     * Request failed
+     */
+    429: ApiError;
+    /**
+     * Request failed
+     */
+    500: ApiError;
+    /**
+     * Request failed
+     */
+    502: ApiError;
+};
+
+export type DismissEditorialEntryError = DismissEditorialEntryErrors[keyof DismissEditorialEntryErrors];
+
+export type DismissEditorialEntryResponses = {
+    /**
+     * Success
+     */
+    200: {
+        ok: boolean;
+    };
+};
+
+export type DismissEditorialEntryResponse = DismissEditorialEntryResponses[keyof DismissEditorialEntryResponses];
+
+export type EditorialActionData = {
+    body: {
+        /**
+         * notice: replace each blocked quote with a standard notice and republish; mark: put the thread on the editing backlog; withdraw: one thread only, permanent.
+         */
+        action: 'notice' | 'mark' | 'withdraw';
+        threads: Array<string>;
+    };
+    path?: never;
+    query?: never;
+    url: '/editorial-queue/actions';
+};
+
+export type EditorialActionErrors = {
+    /**
+     * Request failed
+     */
+    400: ApiError;
+    /**
+     * Request failed
+     */
+    401: ApiError;
+    /**
+     * Request failed
+     */
+    403: ApiError;
+    /**
+     * Request failed
+     */
+    404: ApiError;
+    /**
+     * Request failed
+     */
+    405: ApiError;
+    /**
+     * Request failed
+     */
+    409: ApiError;
+    /**
+     * Request failed
+     */
+    413: ApiError;
+    /**
+     * Request failed
+     */
+    415: ApiError;
+    /**
+     * Request failed
+     */
+    422: ApiError;
+    /**
+     * Request failed
+     */
+    429: ApiError;
+    /**
+     * Request failed
+     */
+    500: ApiError;
+    /**
+     * Request failed
+     */
+    502: ApiError;
+};
+
+export type EditorialActionError = EditorialActionErrors[keyof EditorialActionErrors];
+
+export type EditorialActionResponses = {
+    /**
+     * Success
+     */
+    200: {
+        /**
+         * One per thread, in order: what the thread would get alone.
+         */
+        results: Array<{
+            thread: string;
+            ok: true;
+            version?: number;
+        } | {
+            thread: string;
+            ok: false;
+            error: string;
+        }>;
+    };
+};
+
+export type EditorialActionResponse = EditorialActionResponses[keyof EditorialActionResponses];
 
 export type GetForkOptionsData = {
     body?: never;

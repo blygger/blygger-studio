@@ -129,6 +129,27 @@ a { color: var(--pencil); }
 .view-sub { margin: 0 2px 14px; color: var(--page-ink-soft); font-size: .86rem; }
 .updates-summary { margin: 0 2px 16px; font-size: .92rem; color: var(--page-ink); }
 .updates-h { margin: 18px 2px 6px; font-size: 1.05rem; color: var(--page-ink); }
+/* Quote refresh and the editorial queue (0.78.0). Blocked quotes are editorial
+   work, not failures: the warn colour, never --alert or the failure banner. */
+.updates-actions { margin: 4px 2px 8px; }
+.updates-runs { margin: 4px 2px 12px; font-size: .86rem; color: var(--page-ink-soft); }
+.updates-runs ul { margin: 6px 0 0; padding-left: 18px; }
+.updates-bulk { display: flex; gap: 8px; align-items: center; margin: 4px 2px 8px; font-size: .86rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.chip { display: inline-block; font-size: .74rem; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--rule); color: var(--page-ink-soft); background: var(--card); }
+.chip-editorial { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--rule)); background: var(--warn-bg); }
+.editorial-note { margin: 4px 2px 8px; padding: 8px 10px; border-left: 3px solid var(--warn); background: var(--warn-bg); color: var(--page-ink); font-size: .86rem; border-radius: 4px; }
+.blocked-list li.blocked { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.blocked-list li.blocked .ml { flex: 1; min-width: 0; }
+.blocked-list .row-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.flag-list { list-style: none; margin: 0; padding: 0; }
+.flag { background: var(--card); border: 1px solid var(--rule); border-left: 3px solid var(--warn); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 8px; }
+.flag-head { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; }
+.quote-diff { font-size: .9rem; margin: 6px 0; color: var(--page-ink); }
+.quote-diff del { color: var(--alert); text-decoration: line-through; }
+.quote-diff ins { color: var(--ok); text-decoration: none; background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.flag-actions { display: flex; gap: 6px; margin: 0; }
+@media (max-width: 640px) { .blocked-list li.blocked { flex-wrap: wrap; } }
 .section-h { font-weight: 600; font-size: 1.05rem; color: var(--page-ink); margin: 22px 2px 10px; display: flex; align-items: baseline; gap: 8px; }
 .section-h .muted { font-weight: 400; font-size: .8rem; color: var(--page-ink-soft); }
 .list-h { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--page-ink-soft); margin: 18px 4px 6px; display: flex; justify-content: space-between; }

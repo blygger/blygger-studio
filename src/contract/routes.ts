@@ -1,4 +1,4 @@
-import { readOperation, draftOperation, publishOperation, manageOperation, readingStateOperation, authenticatedOperation, presentationScopes, avatarScopes, privateReadOperation, notebookManageOperation, privateVisibilityScopes } from '../operation-policy.ts';
+import { readOperation, draftOperation, publishOperation, manageOperation, readingStateOperation, editorialOperation, editorialActionScopes, authenticatedOperation, presentationScopes, avatarScopes, privateReadOperation, notebookManageOperation, privateVisibilityScopes } from '../operation-policy.ts';
 import { ItemSchema, VersionSchema, PrivateVersionSchema, MediaSchema, SubscriptionSchema, HopperSchema, ImportedItemSchema, MentionSchema, MentionGroupSchema, VersionReferenceSchema, StubSchema, TransclusionSchema } from "./resources.ts";
 import { createRoute, z } from "@hono/zod-openapi";
 import { ErrorSchema, route } from "./route.ts";
@@ -80,6 +80,21 @@ const subscribed = SubscriptionSchema;
 const confirmation = z.object({ needsConfirm: z.literal(true), kind: z.enum(["blyg", "rss", "hopper"]), origin: z.string().optional(), feedUrl: z.string().optional(), title: z.string(), siteMismatch: z.object({ asserted: z.string(), actual: z.string() }).optional(), hopper: z.object({ title: z.string(), page: z.string(), feedUrl: z.string() }).optional().describe("kind hopper: the public hopper the URL matched in the blyg's manifest (spec 0.4 §16.12 rule 4, §12.1 step 7), page and feedUrl resolved to absolute URLs."), blygTitle: z.string().optional().describe("kind hopper: the whole blyg's title, for the subscribe-to-the-whole-blyg-instead choice.") });
 const quoteFreshness = z.object({ id: z.string(), origin: z.string().optional(), baked: z.number().int(), held: z.number().int().nullable(), live: z.number().int().nullable(), partial: z.boolean(), status: z.enum(["current", "refreshable", "behind", "passage-missing", "unresolvable", "retained"]), reason: z.string().optional() }).openapi("QuoteFreshness");
 export const ThreadFreshnessSchema = z.object({ id: z.string(), version: z.number().int(), dirty: z.boolean(), quotes: z.array(quoteFreshness), stale: z.number().int().nonnegative(), blocking: z.number().int().nonnegative(), behind: z.number().int().nonnegative() }).openapi("ThreadFreshness");
+const blockerClassSchema = z.enum(["source-withdrawn", "source-gone", "passage-removed", "ambiguous-source"]).describe("Why a quote blocks a republish (quote-refresh-plan §9.2).");
+const blockingQuote = z.object({ id: z.string(), origin: z.string().optional(), class: blockerClassSchema });
+export const RefreshRunSchema = z.object({
+  id: z.string(), trigger: z.enum(["schedule", "manual"]), started: z.string(), finished: z.string(),
+  threads: z.number().int().nonnegative().describe("Threads republished."), quotes: z.number().int().nonnegative().describe("Quotes they re-baked."), flags: z.number().int().nonnegative(),
+  skipped: z.array(z.object({ thread: z.string(), reason: z.enum(["unpublished edits", "blocked"]), quotes: z.array(blockingQuote).optional() })).describe("Threads the run would not republish."),
+  deferred: z.array(z.string()).describe("Threads held back by the per-origin mention cap, for the next run."),
+  errors: z.array(z.object({ thread: z.string(), error: z.string() })),
+}).openapi("RefreshRunRecord");
+export const EditorialQueueEntrySchema = z.object({
+  id: z.string(), kind: z.enum(["flag", "blocked"]), thread: z.string(), title: z.string().describe("The thread as a link to it would be named."), runId: z.string().nullable(), created: z.string(),
+  quote: z.object({ id: z.string(), origin: z.string().optional(), oldText: z.string(), newText: z.string(), label: z.string().describe("not-judged, same-meaning, meaning-changed, reversed or error.") }).optional().describe("A flag's quote, as baked before and after the refresh."),
+  blockers: z.array(blockingQuote).optional().describe("A blocked thread's quotes in the way, when it was put on the queue."),
+}).openapi("EditorialQueueEntry");
+const actionResult = z.union([z.object({ thread: z.string(), ok: z.literal(true), version: z.number().int().optional() }), z.object({ thread: z.string(), ok: z.literal(false), error: z.string() })]);
 export const StaleSummarySchema = z.object({ threads: z.number().int().nonnegative(), quotes: z.number().int().nonnegative(), current: z.number().int().nonnegative(), refreshable: z.number().int().nonnegative(), retained: z.number().int().nonnegative(), passageMissing: z.number().int().nonnegative(), unresolvable: z.number().int().nonnegative(), affected: z.number().int().nonnegative().describe("Threads on the list: with a stale or blocking quote.") }).describe("Every quote in a public thread's live version, by status. Database only, so no quote is `behind`.").openapi("StaleSummary");
 const interactionKind = z.enum(["thumb_up", "thumb_down", "thumb_clear", "hopper_add", "hopper_remove", "stub", "fork", "quote"]);
 /** The owner's private interaction log (0.25.0). Never on the wire. */
@@ -238,6 +253,11 @@ export const routes = {
   listStaleThreads: route("listStaleThreads", readOperation(), "get", "/freshness", z.object({ items: z.array(ThreadFreshnessSchema), summary: StaleSummarySchema })),
   getItemFreshness: route("getItemFreshness", readOperation({"writes":[],"network":true}), "get", "/items/{id}/freshness", ThreadFreshnessSchema, undefined, 200, z.object({ probe: z.enum(["true", "false"]).optional() })),
   refreshItem: route("refreshItem", publishOperation({"writes":["items","publication","subscriptions","imports","mentions"],"destructive":true,"network":true,"background":true}), "post", "/items/{id}/refresh", ok.extend({ revision: ItemRevisionSchema, version: z.number(), refreshed: z.array(z.string()), resynced: z.number().int().nonnegative(), warning: z.string().optional() }), note, 200),
+  runQuoteRefresh: route("runQuoteRefresh", publishOperation({"writes":["items","publication","mentions","editorial"],"destructive":true,"background":true}), "post", "/quote-refresh/run", RefreshRunSchema.describe("One run now, as the schedule would run it (quote-refresh-plan §3.2, §9).")),
+  listRefreshRuns: route("listRefreshRuns", readOperation(), "get", "/quote-refresh/runs", z.object({ runs: z.array(RefreshRunSchema).describe("The last 30, newest first.") })),
+  listEditorialQueue: route("listEditorialQueue", editorialOperation({"writes":[]}, 'read'), "get", "/editorial-queue", z.object({ entries: z.array(EditorialQueueEntrySchema).describe("Open entries, newest first.") })),
+  dismissEditorialEntry: route("dismissEditorialEntry", editorialOperation({"writes":["editorial"]}), "post", "/editorial-queue/{id}/dismiss", ok),
+  editorialAction: route("editorialAction", editorialOperation({"writes":["items","publication","mentions","editorial"],"destructive":true}, 'write', editorialActionScopes), "post", "/editorial-queue/actions", z.object({ results: z.array(actionResult).describe("One per thread, in order: what the thread would get alone.") }), z.object({ action: z.enum(["notice", "mark", "withdraw"]).describe("notice: replace each blocked quote with a standard notice and republish; mark: put the thread on the editing backlog; withdraw: one thread only, permanent."), threads: z.array(z.string()).min(1).max(250) })),
   getForkOptions: route("getForkOptions", readOperation({"writes":[],"network":true}), "get", "/fork-options", z.object({ origin: z.string(), ourOrigin: z.string(), versions: z.array(z.object({ version: z.number(), at: z.string(), note: z.string().nullable() })), error: z.string().optional() }), undefined, 200, z.object({ id: z.string(), sub: z.string().optional(), origin: z.string().optional() })),
   // Read routes contributed by the extensions in this repository (extensions/catalog.ts).
   ...extensionRoutes,

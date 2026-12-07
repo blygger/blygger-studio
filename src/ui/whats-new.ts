@@ -23,12 +23,22 @@ export const SINCE: Record<string, string> = {
   aiModelClassify: '0.72.0',
   changeCategoryInNote: '0.72.0',
   hopperFeeds: '0.72.0',
+  quoteRefresh: '0.78.0',
   // The step after Review that opens Discover.
   read: '0.72.0',
 };
 
 /** Per release, newest first: what changed for the owner, in a line each. */
 export const HIGHLIGHTS: { version: string; items: string[] }[] = [
+  {
+    version: '0.78.0',
+    items: [
+      'Quote refresh: the studio can re-bake stale quotes for you, a few threads a run, as ordinary republishes with a generated note. It is off on an upgraded blyg until you choose how often in Settings → Housekeeping; the Updates tab shows how many quotes are waiting.',
+      'Every quote a run re-bakes is flagged on the Updates tab with its old and new words, so you (or an agent with the new owner:editorial scope) can rewrite around it.',
+      'Threads blocked by a withdrawn or changed source are shown as editorial work, each with its reason and three standard actions: replace the quote with a notice, mark for editing, or withdraw.',
+      'Bylines are now stored with each version, so changing your name in Settings no longer rewrites what you published before.',
+    ],
+  },
   {
     version: '0.77.0',
     items: [

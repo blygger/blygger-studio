@@ -31,6 +31,10 @@ import { repairImportedUrls, runScheduledPoll } from "./importer/schedule.ts";
 import { getHopperBySlug, listBlogrollSubscriptions } from "./importer/store.ts";
 import { resolveFrontPage } from "./front-page.ts";
 import { authoredKind, getItem, getMedia, getSettings, getVersion, listPublic } from "./model.ts";
+import { refreshRepublisher } from "./api.ts";
+import { MENTION_CAP_PER_ORIGIN, runQuoteRefresh } from "./quote-refresh.ts";
+import { refreshDue } from "./refresh-schedule.ts";
+import type { OperationContext } from "./operation-types.ts";
 import { servedPublicly, servedPubliclySql } from "./served-publicly.ts";
 import { archivePage, feedPage, generatedHighlightCss, permalinkPage, pinnedVersionPage, STYLE_CSS, themeCss, threadPage } from "./pages.ts";
 import { buildArchiveIndex, buildItemJson, buildManifest, buildPinnedVersionJson, siteOrigin } from "./protocol.ts";
@@ -448,6 +452,14 @@ export class PublicHtml extends WorkerEntrypoint<Env> {
   }
 }
 
+/** A scheduled quote-refresh run when the owner's setting and clock say it is due, publishing as the owner. */
+async function runScheduledRefresh(env: Env, at: Date, ctx: ExecutionContext): Promise<void> {
+  const settings = await getSettings(env.DB);
+  if (!refreshDue(settings.quote_refresh, at, settings.timezone || "UTC")) return;
+  const context: OperationContext = { env, url: siteOrigin(settings, "https://unknown.invalid/", normalizeMount(env.MOUNT)), access: null, extensions: [], defer: (work) => ctx.waitUntil(work) };
+  await runQuoteRefresh(env.DB, { trigger: "schedule", limit: settings.quote_refresh_limit, mentionCap: MENTION_CAP_PER_ORIGIN, now: () => new Date() }, refreshRepublisher(context));
+}
+
 export default {
   fetch(req: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> {
     if (publicHtmlRequest(req, normalizeMount(env.MOUNT))) {
@@ -498,6 +510,10 @@ export default {
     // Background 4b: imported changes queued by earlier polls, judged a few at a
     // time under the AI budget. Not on the minute tick, which promises an
     // unchanged tick only two small D1 reads (test/polling-cache.oracle.test.ts).
+    // Quote refresh (blygger-spec docs/quote-refresh-plan.md §3.2): due by the owner's clock, like the digest.
+    ctx.waitUntil(runScheduledRefresh(env, at, ctx).catch(() => {
+      console.warn('Scheduled quote refresh failed');
+    }));
     ctx.waitUntil(drainImportedChanges(env).catch(() => {
       console.warn('Imported change classification failed');
     }));

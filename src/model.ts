@@ -166,6 +166,10 @@ export function settingsFromMap(map: Record<string, string>): Settings {
     agentic_frequency: map.agentic_frequency === "hourly" || map.agentic_frequency === "weekly" ? map.agentic_frequency : "daily",
     // The owner may call the tab anything: "Daily digest", "My briefing" (Venkat, session 77).
     agentic_title: map.agentic_title?.trim() || "Agentic feed",
+    // Unset is manual: a node that upgrades keeps its threads as they are until the owner turns refresh on;
+    // setup writes "daily" for a new install (blygger-spec docs/quote-refresh-plan.md §8.6).
+    quote_refresh: (["hourly", "every-6-hours", "daily", "weekly"] as const).find((f) => f === map.quote_refresh) ?? "manual",
+    quote_refresh_limit: ([10, 25, 50, 100, 250] as const).find((n) => String(n) === map.quote_refresh_limit) ?? 25,
     // Default on: an existing deployment's behaviour must not change under it.
     accept_mentions: map.accept_mentions !== "off",
     // On by default (Venkat, session 28). The argument for off was that a
@@ -552,12 +556,21 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
     // keeps citing the older version and differs from what it just published.
     db.prepare("UPDATE items SET status = 'public', kind = ?, version = ?, dirty = 0, updated = ?, stub_of = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
       .bind(kind, version, now, stubJson, item.id, item.revision),
+    // A publish needs every quote to resolve, so a thread waiting on the editorial
+    // queue as blocked is settled by publishing (blygger-spec quote-refresh-plan §9.4).
+    closeBlockedEntry(db, item.id, version, now),
   ]);
   if (!committed[2].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);
   // The owner's private interaction log (src/interactions.ts): stubs, forks and
   // quotes of other blygs' items that this version newly makes.
   await recordPublishInteractions(db, item.id, version, normalizedOrigin(origin));
   return version;
+}
+
+/** Closes a thread's open blocked entry, in the same batch as the write that reached `version`, and only if that write landed. */
+function closeBlockedEntry(db: D1Database, id: string, version: number, now: string): D1PreparedStatement {
+  return db.prepare("UPDATE editorial_queue SET status = 'closed', resolved = ? WHERE kind = 'blocked' AND status = 'open' AND thread_id = ? AND EXISTS (SELECT 1 FROM items WHERE id = ? AND version = ?)")
+    .bind(now, id, id, version);
 }
 
 /** Origins are compared and built as strings everywhere; an empty site_url leaves us with no absolute base to offer. */
@@ -584,6 +597,8 @@ export async function withdraw(db: D1Database, item: ItemRow, note: string | nul
       .bind(item.id, version, hash, now, note, item.id, item.revision),
     db.prepare("UPDATE items SET status = 'withdrawn', kind = 'withdrawn', version = ?, dirty = 1, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
       .bind(version, now, item.id, item.revision),
+    // Nobody republishes a withdrawn thread, so nothing on the editorial queue waits for it.
+    closeBlockedEntry(db, item.id, version, now),
   ]);
   if (!committed[1].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);
   return version;
