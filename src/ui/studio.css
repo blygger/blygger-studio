@@ -152,6 +152,11 @@ li.task > .task-box:first-child { display: inline-block; width: 1.4em; margin-le
 .quote-diff del { color: var(--alert); text-decoration: line-through; }
 .quote-diff ins { color: var(--ok); text-decoration: none; background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .flag-actions { display: flex; gap: 6px; margin: 0; }
+/* Row actions in the Stale Refs lists are small bordered buttons, not the
+   nav list's full-width rows (.nav-list button). */
+.nav-list .row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.nav-list .row-actions .btn { width: auto; padding: 5px 10px; font-size: .84rem; border: 1px solid var(--rule); border-radius: 8px; border-top: 1px solid var(--rule); }
+.nav-list .row-actions .btn:hover:not(:disabled) { border-color: var(--rule-strong); }
 /* The latest row refresh's report, kept after its row leaves the list. */
 .updates-outcome { margin: 4px 2px 10px; font-size: .86rem; }
 /* A Stale Refs row: the thread's link, and its own refresh (row 184). */
