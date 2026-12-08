@@ -3319,7 +3319,7 @@ function QuotedSnapshots({
         <p className="editorial-note" role="status">
           {report.blocking === 1 ? 'One quote needs' : `${report.blocking} quotes need`} an editorial decision before
           this thread can be republished: edit or remove {report.blocking === 1 ? 'it' : 'them'} here, or use the
-          standard actions on <Link to="/updates">Updates</Link> (replace with a notice, mark for editing, withdraw).
+          standard actions on <Link to="/updates">Stale Refs</Link> (replace with a notice, mark for editing, withdraw).
         </p>
       ) : null}
       <Failure error={action.error} />

@@ -32,14 +32,17 @@ import { withOracleStorage } from './oracle-storage.ts';
 // No route classifier, verb rule, or production permission helper supplies them.
 const permissionGroups = {
   authenticated: ['getCapabilities'],
-  'owner:read': ['getDictionary','getSyndication','listHelpers','catchUp','getShelf','listContacts','batchRead','getItemSummary','listItemVersions','listHopperMemberships','getReadingSummary','getSignalSummary','listItems','getItem','getSettings','listSubscriptions','getSubscription','listSubscriptionTrash','listHoppers','getHopper','listSignals','listMentions','listMentionGroups','getMentionSummary','search','getVersion','listReading','listImportedReading','getImportedItem','getImportedHistory','getImportedVersion','getUpdateState','getMentionSource','listStaleThreads','getItemFreshness','getForkOptions','listInteractions','listThumbs','getAiModels','peekItem','classifyLinks','listBrowse','extLineageGlyphGetLineage','extLineageGlyphListSummaries','extSpellcheckGetWords','extSpellcheckProofread','extWordCountListCounts'],
+  'owner:read': ['listRefreshRuns','getDictionary','getSyndication','listHelpers','catchUp','getShelf','listContacts','batchRead','getItemSummary','listItemVersions','listHopperMemberships','getReadingSummary','getSignalSummary','listItems','getItem','getSettings','listSubscriptions','getSubscription','listSubscriptionTrash','listHoppers','getHopper','listSignals','listMentions','listMentionGroups','getMentionSummary','search','getVersion','listReading','listImportedReading','getImportedItem','getImportedHistory','getImportedVersion','getUpdateState','getMentionSource','listStaleThreads','getItemFreshness','getForkOptions','listInteractions','listThumbs','getAiModels','peekItem','classifyLinks','listBrowse','extLineageGlyphGetLineage','extLineageGlyphListSummaries','extSpellcheckGetWords','extSpellcheckProofread','extWordCountListCounts'],
   // The notebook (sealed-content-build-plan §1 0d): owner:read does not imply it.
   'owner:private': ['listPrivateVersions','listAgenticFeeds','getAgentic'],
   // A conjunction: the Agentic feed may name any own item, so writing it is notebook access too
   // (Venkat, session 88). Denied unless the subset holds every scope named in the key.
   'owner:manage+owner:private': ['putAgentic', 'regenerateAgentic'],
   'owner:draft': ['createItem','updateItem','deleteItem','restoreItem','uploadMedia','generateItem','draftNote','summarizeChangelog','summarizeCatchUp','classifyChange','preview'],
-  'owner:publish': ['publishItem','withdrawItem','pinItem','putSyndication','refreshItem','deleteMedia'],
+  'owner:publish': ['publishItem','withdrawItem','pinItem','putSyndication','refreshItem','deleteMedia','runQuoteRefresh'],
+  // The editorial queue (quote-refresh-plan §9.5): an agent works it without owner:manage. editorialAction's notice and withdraw
+  // also need draft/publish (editorialActionScopes); with no action in the body only owner:editorial is asked.
+  'owner:editorial': ['listEditorialQueue','dismissEditorialEntry','editorialAction'],
   'owner:manage': ['setReadingPlacement','putDictionarySource','putShelf','createContact','updateContact','resolveContact','deleteContact','updateSettings','createSubscription','updateSubscription','resyncSubscription','pollAllSubscriptions','deleteSubscription','restoreSubscription','purgeSubscriptionTrash','createHopper','updateHopper','deleteHopper','addHopperItem','removeHopperItem','setSignal','deleteSignal','updateMention'],
   'reading:state': ['markRead','markReadBatch','markUnread','markUnreadBatch','logBrowse','clearBrowse'],
 };

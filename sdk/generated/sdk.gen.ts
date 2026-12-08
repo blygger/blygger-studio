@@ -1163,7 +1163,11 @@ export const runQuoteRefresh = <ThrowOnError extends boolean = false>(options?: 
             type: 'apiKey'
         }, { scheme: 'bearer', type: 'http' }],
     url: '/quote-refresh/run',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options?.headers
+    }
 });
 
 export const listRefreshRuns = <ThrowOnError extends boolean = false>(options?: Options<ListRefreshRunsData, ThrowOnError>): RequestResult<ListRefreshRunsResponses, ListRefreshRunsErrors, ThrowOnError> => (options?.client ?? client).get<ListRefreshRunsResponses, ListRefreshRunsErrors, ThrowOnError>({

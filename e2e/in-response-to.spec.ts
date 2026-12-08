@@ -28,7 +28,8 @@ test('a stub says what it answers, with the opening when it quotes nothing', asy
   const keys: string[] = [];
   const peeks: string[] = [];
   await page.route(/\/api\/reading(\?|$)/, async (route) => {
-    if (route.request().method() !== 'GET') return route.continue();
+    // Only the raw view's pages: another lens's first entries may not be on the raw page the test opens.
+    if (route.request().method() !== 'GET' || !route.request().url().includes('raw=true')) return route.continue();
     const response = await route.fetch();
     const body = await response.json();
     for (const e of (body.items ?? []) as { key: string; source: string; withdrawn: boolean; inResponseTo?: unknown }[]) {
@@ -47,7 +48,7 @@ test('a stub says what it answers, with the opening when it quotes nothing', asy
     return route.fulfill({ json: { origin: 'https://florian.example/', id: UNHELD, kind: 'thread', version: 3, contentHtml: '<h1>Florian heading</h1><p>Opening words from the origin.</p>', page: null, url: 'https://florian.example/t/x/', stubOf: null, forkedFrom: null, subscriptionId: null } });
   });
   await login(page);
-  await page.goto('/studio/reading?view=raw');
+  await page.goto('/studio/reading?lens=raw');
   await expect.poll(() => keys.length).toBe(3);
   const card = (i: number) => page.locator(`.reading-entry[data-key="${keys[i].replace(/"/g, '\\"')}"]`);
 
@@ -65,7 +66,7 @@ test('a stub says what it answers, with the opening when it quotes nothing', asy
   expect(new Set(peeks)).toEqual(new Set([UNHELD]));
 
   await card(0).getByRole('button', { name: 'more actions' }).click();
-  await page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: /^open/ }).click();
+  await page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: /^⤢?\s*open\b/ }).click();
   await expect(page).toHaveURL(/\/studio\/reading\/[^/]+\/[^/?]+$/);
   await expect(page.locator('.reading-article [data-in-response-to]')).toContainText('in response to Team editorial life');
   await expect(page.locator('.reading-article [data-irt-excerpt]')).toHaveText('The long post, opening.');
@@ -73,5 +74,5 @@ test('a stub says what it answers, with the opening when it quotes nothing', asy
   await page.locator('.reading-article').getByRole('button', { name: 'more actions' }).click();
   const sheet = page.getByRole('dialog', { name: 'actions' });
   await expect(sheet.getByRole('button', { name: /^copy \[\[id\]\]/ })).toBeVisible();
-  await expect(sheet.getByRole('button', { name: /^open/ })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: /^⤢?\s*open\b/ })).toHaveCount(0);
 });

@@ -645,7 +645,7 @@ function useEntryActions({
           key: 'open-article',
           icon: '⤢',
           label: 'open',
-          description: 'the full view: the whole post, what it answers, its history',
+          description: 'the whole post on a page of its own',
           onSelect: openArticle,
         },
         canLink(entry) && {

@@ -94,14 +94,14 @@ test('an extension page can ask for the main menu, above compose, and leaves whe
   await login(page);
   const zone = await timezone(page);
   const labels = () => page.locator('nav.tabbar .tl').allTextContents();
-  const reference = ['reading', 'compose', 'hoppers', 'responses', 'updates', 'more'];
+  const reference = ['reading', 'compose', 'hoppers', 'responses', 'stale refs', 'more'];
   try {
     await page.goto('/studio/reading');
     await expect.poll(labels).toEqual(reference);
 
     await patchSettings(page, { extensions: ['example', 'menu-example'], timezone: zone });
     await page.goto('/studio/reading');
-    await expect.poll(labels).toEqual(['reading', 'menu example', 'compose', 'hoppers', 'responses', 'updates', 'more']);
+    await expect.poll(labels).toEqual(['reading', 'menu example', 'compose', 'hoppers', 'responses', 'stale refs', 'more']);
 
     // The tab opens the page and is the current one there; the page has no way back to More.
     const tab = page.locator('nav.tabbar').getByRole('link', { name: 'menu example' });
@@ -147,7 +147,7 @@ test('menu zones: a page that asks for the top sits above reading, beside one in
   try {
     await patchSettings(page, { extensions: ['example', 'menu-example', 'menu-top-example'], timezone: zone });
     await page.goto('/studio/reading');
-    await expect.poll(labels).toEqual(['top example', 'reading', 'menu example', 'compose', 'hoppers', 'responses', 'updates', 'more']);
+    await expect.poll(labels).toEqual(['top example', 'reading', 'menu example', 'compose', 'hoppers', 'responses', 'stale refs', 'more']);
 
     // The page is told where it was placed, and has no way back to More.
     await page.locator('nav.tabbar').getByRole('link', { name: 'top example' }).click();
@@ -168,7 +168,7 @@ test('menu zones: a page that asks for the top sits above reading, beside one in
     // Alone, the top page stays at the top: an empty visible zone does not pull it down.
     await patchSettings(page, { extensions: ['menu-top-example'], timezone: zone });
     await page.goto('/studio/reading');
-    await expect.poll(labels).toEqual(['top example', 'reading', 'compose', 'hoppers', 'responses', 'updates', 'more']);
+    await expect.poll(labels).toEqual(['top example', 'reading', 'compose', 'hoppers', 'responses', 'stale refs', 'more']);
   } finally {
     await patchSettings(page, { extensions: [], timezone: zone });
   }

@@ -375,7 +375,7 @@ function Wizard({ initial, onlyNew }: { initial: Settings; onlyNew: boolean }) {
         {check("showResponsesDefault", 'Each post can override this in its editor.')}
         {check("updateCheck", 'Reads the release feed once a day; nothing about your blyg is sent.')}
         {check('hopperFeeds', 'Each public collection gets a feed at h/<slug>/feed.xml. Off by default; subscribing to someone else\'s collection works either way.')}
-        {choices('quoteRefresh', 'When a post you quoted changes, quote refresh republishes your thread with the new words and flags each change on the Updates tab for a second look. A few threads a run, as ordinary new versions with a generated note.')}
+        {choices('quoteRefresh', 'When a post you quoted changes, quote refresh republishes your thread with the new words and flags each change on the Stale Refs tab for a second look. A few threads a run, as ordinary new versions with a generated note.')}
       </>
     ),
   };

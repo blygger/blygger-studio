@@ -778,7 +778,7 @@ edits or a blocked quote, and it holds back a thread that would send one origin
 more than 20 mentions in the run (and every later thread for that origin) until
 the next run.
 
-- `POST /quote-refresh/run` (`owner:publish`) runs once now and returns the run.
+- `POST /quote-refresh/run` (`owner:publish`) runs once now and returns the run. With no body it runs as the schedule would, up to the per-run limit; `{"all": true}` (Refresh All) and `{"threads": [id, …]}` (at most 50; a Stale Refs row) lift the limit, and the per-origin mention cap still defers the excess.
 - `GET /quote-refresh/runs` (`owner:read`) lists the last 30 runs, newest
   first: `threads` and `quotes` re-baked, `flags` left, `skipped` (each thread
   with `reason` `blocked` or `unpublished edits`, and a blocked thread's

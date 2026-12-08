@@ -1,4 +1,4 @@
-// The updates tab (blygger-spec docs/quote-refresh-plan.md §5, §9): counts
+// The Stale Refs tab (was "updates"; blygger-spec docs/quote-refresh-plan.md §5, §8.4, §9): counts
 // first, then the quote-refresh daemon (its schedule, Run now, its runs), the
 // editorial queue's flags, the threads that need the owner, and what is stale
 // now. The daemon does the routine re-baking; this page is for what it leaves
@@ -25,7 +25,35 @@ import { Failure, useChrome, useSettings } from './components.tsx';
 import { confirm, toast } from './sheets.tsx';
 
 export const UPDATES_NOTE =
-  'Stale quotes are re-baked by quote refresh (Settings → Housekeeping). What it cannot settle waits here, for you or an agent you have given a token.';
+  'Quotes in your threads whose sources have changed since you published. Quote refresh re-bakes them (Settings → Housekeeping), or press Refresh All or a row\'s refresh. What needs your judgment waits here, for you or an agent you have given a token.';
+
+/** What one Stale Refs row's refresh did, in a sentence (ROADMAP row 184). */
+export function rowOutcome(run: RefreshRunRecord): { text: string; judgment: boolean } {
+  if (run.threads) return { text: `Refreshed: ${plural(run.quotes, 'quote')} re-baked and republished, flagged below for a second look.`, judgment: false };
+  const skipped = run.skipped[0];
+  if (skipped?.reason === 'blocked') return { text: 'Needs your judgment: a quoted source is gone or changed under it. Moved to your queue.', judgment: true };
+  if (skipped?.reason === 'unpublished edits') return { text: 'Needs your judgment: it has unpublished edits. Publish or discard them, then refresh.', judgment: true };
+  if (run.deferred.length) return { text: 'Held back: it would notify a blyg more than this run allows. Try again later.', judgment: false };
+  if (run.errors.length) return { text: `Could not refresh: ${run.errors[0].error}`, judgment: false };
+  return { text: 'Nothing to refresh: its quotes are current now.', judgment: false };
+}
+
+/** The confirmation Refresh All asks for: what will happen, from the counts on the page. */
+export function refreshAllPrompt(rows: { stale: number; dirty: boolean; blocking: number }[]): { title: string; body: string } {
+  const ready = rows.filter((r) => !r.blocking && !r.dirty);
+  const quotes = ready.reduce((n, r) => n + r.stale, 0);
+  const edited = rows.filter((r) => !r.blocking && r.dirty).length;
+  const blocked = rows.filter((r) => r.blocking).length;
+  return {
+    title: `Refresh ${plural(ready.length, 'thread')}?`,
+    body: [
+      `${plural(ready.length, 'thread')} ${ready.length === 1 ? 'is' : 'are'} ready to republish, re-baking ${plural(quotes, 'stale quote')}.`,
+      blocked ? `${plural(blocked, 'thread')} ${blocked === 1 ? 'needs' : 'need'} your judgment and ${blocked === 1 ? 'goes' : 'go'} to your queue.` : '',
+      edited ? `${plural(edited, 'thread')} with unpublished edits ${edited === 1 ? 'is' : 'are'} left alone.` : '',
+      'Each thread becomes a new version with a generated note and notifies the blygs it quotes. This can take a while: a second or two per thread. A blyg quoted more than 20 times waits for the next run.',
+    ].filter(Boolean).join(' '),
+  };
+}
 
 const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
@@ -101,7 +129,7 @@ function runLine(run: RefreshRunRecord, timeZone: string): string {
   ].filter(Boolean).join(' · ');
 }
 
-function RefreshPanel({ runs, reload }: { runs?: RefreshRunRecord[]; reload: () => Promise<void> }) {
+function RefreshPanel({ runs, reload, rows }: { runs?: RefreshRunRecord[]; reload: () => Promise<void>; rows: ThreadFreshness[] }) {
   const settings = useSettings();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -112,6 +140,21 @@ function RefreshPanel({ runs, reload }: { runs?: RefreshRunRecord[]; reload: () 
       .then((run) => { toast(run.threads ? `Re-baked ${plural(run.threads, 'thread')}.` : 'Nothing to re-bake.'); return reload(); }, setError)
       .finally(() => setBusy(false));
   };
+  const refreshAll = async () => {
+    const prompt = refreshAllPrompt(rows);
+    if (!(await confirm({ title: prompt.title, body: prompt.body, ok: 'refresh all' }))) return;
+    setBusy(true); setError(undefined);
+    try {
+      const run = await unwrap(BlyggerApi.runQuoteRefresh({ client, body: { all: true } }));
+      toast([
+        `Re-baked ${plural(run.quotes, 'quote')} in ${plural(run.threads, 'thread')}.`,
+        run.skipped.length ? `${run.skipped.length} need your judgment.` : '',
+        run.deferred.length ? `${run.deferred.length} wait for the next run.` : '',
+        run.errors.length ? `${plural(run.errors.length, 'error')}.` : '',
+      ].filter(Boolean).join(' '));
+      await reload();
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  };
   return (
     <section className="updates-refresh">
       <h3 className="updates-h">quote refresh</h3>
@@ -119,7 +162,8 @@ function RefreshPanel({ runs, reload }: { runs?: RefreshRunRecord[]; reload: () 
         {FREQUENCY_LABEL[settings?.quoteRefresh ?? 'manual']}, up to {settings?.quoteRefreshLimit ?? 25} threads a run. <Link to="/settings" hash="housekeeping">Change</Link>
       </p>
       <p className="updates-actions">
-        <button type="button" className="btn" onClick={runNow} disabled={busy}>{busy ? 'Running…' : 'Run now'}</button>
+        <button type="button" className="btn" data-action="refresh-all" onClick={() => void refreshAll()} disabled={busy || !rows.some((r) => !r.blocking)}>{busy ? 'Refreshing…' : 'Refresh All'}</button>
+        <button type="button" className="btn" onClick={runNow} disabled={busy}>Run now</button>
       </p>
       <Failure error={error} />
       {runs && runs.length > 0 && (
@@ -180,8 +224,9 @@ function Flags({ entries, reload }: { entries: EditorialQueueEntry[]; reload: ()
 
 type Row = { id: string; title: string; classes: BlockerClass[]; marked: boolean };
 
-function NeedsYou({ rows, reload }: { rows: Row[]; reload: () => Promise<void> }) {
+function NeedsYou({ rows, reload, report }: { rows: Row[]; reload: () => Promise<void>; report: (said: Outcome) => void }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const act = async (action: 'notice' | 'mark' | 'withdraw', threads: string[]) => {
@@ -193,6 +238,16 @@ function NeedsYou({ rows, reload }: { rows: Row[]; reload: () => Promise<void> }
       const failed = results.filter((r) => !r.ok);
       if (failed.length) setError(new Error(failed.map((r) => ('error' in r ? r.error : '')).join(' ')));
       setSelected(new Set());
+      await reload();
+    } catch (e) { setError(e); } finally { setBusy(false); }
+  };
+  // A blocked thread's refresh says so and puts it on the queue: the run marks it (§9.3 (c)).
+  const refreshOne = async (id: string) => {
+    setBusy(true); setError(undefined);
+    try {
+      const said = rowOutcome(await unwrap(BlyggerApi.runQuoteRefresh({ client, body: { threads: [id] } })));
+      setOutcomes((o) => ({ ...o, [id]: said.text }));
+      report({ ...said, title: rows.find((r) => r.id === id)?.title ?? id.slice(0, 8) });
       await reload();
     } catch (e) { setError(e); } finally { setBusy(false); }
   };
@@ -221,8 +276,10 @@ function NeedsYou({ rows, reload }: { rows: Row[]; reload: () => Promise<void> }
                 {row.classes.map((c, i) => <span key={i} className="chip chip-editorial">{CLASS_LABEL[c]}</span>)}
                 {row.marked && <span className="chip">on the editing backlog</span>}
               </span>
+              {outcomes[row.id] ? <span className="row-outcome editorial-note" role="status" data-row-outcome>{outcomes[row.id]}</span> : null}
             </span>
             <span className="row-actions">
+              <button type="button" className="btn small" data-action="refresh-row" disabled={busy} onClick={() => void refreshOne(row.id)}>refresh</button>
               <button type="button" className="btn small" disabled={busy} onClick={() => void act('notice', [row.id])}>Notice</button>
               {!row.marked && <button type="button" className="btn small" disabled={busy} onClick={() => void act('mark', [row.id])}>Mark</button>}
               <button type="button" className="btn small" disabled={busy} onClick={() => void act('withdraw', [row.id])}>Withdraw…</button>
@@ -234,11 +291,47 @@ function NeedsYou({ rows, reload }: { rows: Row[]; reload: () => Promise<void> }
   );
 }
 
+type Outcome = { text: string; judgment: boolean; title?: string };
+
+/** One stale thread: open it, or refresh it here and say what happened (ROADMAP row 184). */
+function StaleRow({ t, title, reload, report }: { t: ThreadFreshness; title: string; reload: () => Promise<void>; report: (said: Outcome) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<Outcome>();
+  const refresh = async () => {
+    setBusy(true); setOutcome(undefined);
+    try {
+      const run = await unwrap(BlyggerApi.runQuoteRefresh({ client, body: { threads: [t.id] } }));
+      const said = rowOutcome(run);
+      setOutcome(said);
+      // A refreshed row leaves the list on reload: the page keeps the report.
+      report({ ...said, title });
+      await reload();
+    } catch (e) {
+      setOutcome({ text: e instanceof Error ? e.message : String(e), judgment: false });
+    } finally { setBusy(false); }
+  };
+  return (
+    <li data-behind={t.behind} data-stale-row={t.id}>
+      <Link to="/edit/$id" params={{ id: t.id }} hash="snapshots">
+        <span className="ml">
+          {title}
+          <span className="md">{stalenessLine(t)}</span>
+          {outcome ? <span className={`row-outcome${outcome.judgment ? ' editorial-note' : ''}`} role="status" data-row-outcome>{outcome.text}</span> : null}
+        </span>
+      </Link>
+      <span className="row-actions">
+        <button type="button" className="btn small" data-action="refresh-row" disabled={busy} onClick={() => void refresh()}>{busy ? 'refreshing…' : 'refresh'}</button>
+      </span>
+    </li>
+  );
+}
+
 export function UpdatesPage() {
   useChrome({ framed: false });
   const result = useLiveQuery(staleThreadItemsView);
   const summary = useSyncExternalStore(staleSummaryStore.subscribe, staleSummaryStore.get);
   const { queue, runs, error: housekeepingError, reload } = useHousekeeping();
+  const [lastOutcome, setLastOutcome] = useState<Outcome>();
   const { needsYou, staleNow } = splitStale((result.data ?? []).map((row) => ({ ...row, blocking: row.freshness.blocking })));
   const error = result.isLoadingError || result.isCrashed || result.isSyncError
     ? new Error('Could not check quoted snapshots.') : housekeepingError;
@@ -253,7 +346,7 @@ export function UpdatesPage() {
   const blockedRows: Row[] = needsYou.map((row) => ({ id: row.freshness.id, title: label(row), classes: blockerClasses(row.freshness), marked: marked.has(row.freshness.id) }));
   return (
     <>
-      <h2 className="view-h">updates</h2>
+      <h2 className="view-h">stale refs</h2>
       <p className="view-sub updates-note">{UPDATES_NOTE}</p>
       <Failure error={error} />
       {summary && (
@@ -261,32 +354,24 @@ export function UpdatesPage() {
           {summaryLine(summary)}
         </p>
       )}
-      <RefreshPanel runs={runs} reload={reload} />
+      <RefreshPanel runs={runs} reload={reload} rows={(result.data ?? []).map((row) => row.freshness)} />
+      {lastOutcome ? (
+        <p className={`updates-outcome${lastOutcome.judgment ? ' editorial-note' : ''}`} role="status" data-page-outcome>
+          <strong>{lastOutcome.title}</strong>: {lastOutcome.text}
+        </p>
+      ) : null}
       <Flags entries={(queue ?? []).filter((e) => e.kind === 'flag')} reload={reload} />
       {result.isLoading ? (
         <p className="h-hint">Checking quotes…</p>
       ) : result.data?.length ? (
         <>
-          <NeedsYou rows={blockedRows} reload={reload} />
+          <NeedsYou rows={blockedRows} reload={reload} report={setLastOutcome} />
           {staleNow.length > 0 && (
             <section className="updates-stale-now">
               <h3 className="updates-h">stale now</h3>
               <p className="h-hint">The next run re-bakes these, oldest first.</p>
               <ul className="nav-list updates-list">
-                {staleNow.map((row) => {
-                  const t = row.freshness;
-                  return (
-                    <li key={t.id} data-behind={t.behind}>
-                      <Link to="/edit/$id" params={{ id: t.id }} hash="snapshots">
-                        <span className="ml">
-                          {label(row)}
-                          <span className="md">{stalenessLine(t)}</span>
-                        </span>
-                        <span className="chev" aria-hidden="true">›</span>
-                      </Link>
-                    </li>
-                  );
-                })}
+                {staleNow.map((row) => <StaleRow key={row.freshness.id} t={row.freshness} title={label(row)} reload={reload} report={setLastOutcome} />)}
               </ul>
             </section>
           )}

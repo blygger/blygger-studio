@@ -649,9 +649,16 @@ export function noticeRepublisher(context: OperationContext): RepublishEdited {
 
 // --- Quote refresh and the editorial queue (blygger-spec docs/quote-refresh-plan.md §9) ---
 
-const runQuoteRefreshOperation = async (context: OperationContext) => {
+/**
+ * Run now: as the schedule would (the per-run limit), or Refresh All (no limit:
+ * every eligible thread, still under the per-origin mention cap), or one
+ * thread (a Stale Refs row). The same path either way, flags included.
+ */
+const runQuoteRefreshOperation = async (context: OperationContext, input: OperationInput) => {
+  const body = (input.body ?? {}) as { all?: boolean; threads?: string[] };
   const settings = await getSettings(context.env.DB);
-  return success(await runQuoteRefresh(context.env.DB, { trigger: "manual", limit: settings.quote_refresh_limit, mentionCap: MENTION_CAP_PER_ORIGIN, now: () => new Date() }, refreshRepublisher(context)));
+  const limit = body.all || body.threads ? Number.MAX_SAFE_INTEGER : settings.quote_refresh_limit;
+  return success(await runQuoteRefresh(context.env.DB, { trigger: "manual", limit, mentionCap: MENTION_CAP_PER_ORIGIN, now: () => new Date(), ...(body.threads ? { threads: body.threads } : {}) }, refreshRepublisher(context)));
 };
 const listRefreshRunsOperation = async (context: OperationContext) => success({ runs: await listRefreshRuns(context.env.DB) });
 

@@ -56,6 +56,8 @@ export interface RunOptions {
   limit: number;
   mentionCap: number;
   now: () => Date;
+  /** Only these threads (a Stale Refs row's refresh); every candidate when absent. */
+  threads?: readonly string[];
 }
 
 /**
@@ -84,7 +86,9 @@ async function inRunOrder(db: D1Database, items: ItemRow[]): Promise<ItemRow[]> 
 export async function runQuoteRefresh(db: D1Database, options: RunOptions, republish: Republish): Promise<RefreshRun> {
   const run: Omit<RefreshRun, "finished"> = { id: crypto.randomUUID(), trigger: options.trigger, started: options.now().toISOString(), threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [] };
   const sent = new Map<string, number>(), closed = new Set<string>();
-  for (const item of await inRunOrder(db, await staleCandidates(db))) {
+  const only = options.threads ? new Set(options.threads) : null;
+  const candidates = (await staleCandidates(db)).filter((item) => !only || only.has(item.id));
+  for (const item of await inRunOrder(db, candidates)) {
     const report = await threadFreshness(db, item);
     const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
     if (blocking.length) {

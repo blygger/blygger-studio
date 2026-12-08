@@ -1032,7 +1032,7 @@ function SettingsForm({ initial }: { initial: Settings }) {
         <h3 className="card-h">quote refresh</h3>
         <p className="hint">
           When a post you quoted gets a new version, quote refresh republishes your thread with the new words, as an
-          ordinary version with a generated note, and flags each change on the <Link to="/updates">Updates</Link> tab
+          ordinary version with a generated note, and flags each change on the <Link to="/updates">Stale Refs</Link> tab
           for a second look. A thread with unpublished edits, or whose source was withdrawn, is left for you.
         </p>
         <div className="field">
@@ -1329,7 +1329,7 @@ export const CHANGELOG_DISPLAY_OPTIONS = [
 ] as const;
 /** How often quote refresh runs (Settings → Housekeeping and the setup walk-through). */
 export const QUOTE_REFRESH_OPTIONS = [
-  ['manual', 'Only when I press Run now', 'stale quotes wait on the Updates tab'],
+  ['manual', 'Only when I press Run now', 'stale quotes wait on the Stale Refs tab'],
   ['hourly', 'Every hour', 'on the hour, in your timezone'],
   ['every-6-hours', 'Every 6 hours', 'at 01:00, 07:00, 13:00 and 19:00'],
   ['daily', 'Daily', 'at 07:00 in your timezone'],

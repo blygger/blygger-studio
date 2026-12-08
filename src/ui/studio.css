@@ -152,6 +152,14 @@ li.task > .task-box:first-child { display: inline-block; width: 1.4em; margin-le
 .quote-diff del { color: var(--alert); text-decoration: line-through; }
 .quote-diff ins { color: var(--ok); text-decoration: none; background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .flag-actions { display: flex; gap: 6px; margin: 0; }
+/* The latest row refresh's report, kept after its row leaves the list. */
+.updates-outcome { margin: 4px 2px 10px; font-size: .86rem; }
+/* A Stale Refs row: the thread's link, and its own refresh (row 184). */
+.updates-list li[data-stale-row] { display: flex; align-items: center; gap: 8px; }
+.updates-list li[data-stale-row] > a { flex: 1; min-width: 0; }
+.updates-list li[data-stale-row] .row-actions { padding-right: 10px; }
+.updates-list .row-outcome, .blocked-list .row-outcome { display: block; margin: 4px 0 0; font-size: .82rem; color: var(--page-ink-soft); }
+.updates-list .row-outcome.editorial-note, .blocked-list .row-outcome { color: var(--page-ink); }
 @media (max-width: 640px) { .blocked-list li.blocked { flex-wrap: wrap; } }
 .section-h { font-weight: 600; font-size: 1.05rem; color: var(--page-ink); margin: 22px 2px 10px; display: flex; align-items: baseline; gap: 8px; }
 .section-h .muted { font-weight: 400; font-size: .8rem; color: var(--page-ink-soft); }

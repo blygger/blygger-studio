@@ -35,10 +35,11 @@ export const HIGHLIGHTS: { version: string; items: string[] }[] = [
     items: [
       'A reply now says what it answers: "in response to" leads its card and its full view in Reading, with the opening lines of that post when the reply quotes none of it.',
       'Every post in Reading opens in full from its ⋯ menu, however short.',
-      'Quote refresh: the studio can re-bake stale quotes for you, a few threads a run, as ordinary republishes with a generated note. It is off on an upgraded blyg until you choose how often in Settings → Housekeeping; the Updates tab shows how many quotes are waiting.',
-      'Every quote a run re-bakes is flagged on the Updates tab with its old and new words, so you (or an agent with the new owner:editorial scope) can rewrite around it.',
+      'Quote refresh: the studio can re-bake stale quotes for you, a few threads a run, as ordinary republishes with a generated note. It is off on an upgraded blyg until you choose how often in Settings → Housekeeping; the Stale Refs tab shows how many quotes are waiting.',
+      'Every quote a run re-bakes is flagged on the Stale Refs tab with its old and new words, so you (or an agent with the new owner:editorial scope) can rewrite around it.',
       'Threads blocked by a withdrawn or changed source are shown as editorial work, each with its reason and three standard actions: replace the quote with a notice, mark for editing, or withdraw.',
       'Bylines are now stored with each version, so changing your name in Settings no longer rewrites what you published before.',
+      'Updates is now Stale Refs. Refresh All tells you what it will do and asks first, and every row has its own refresh, which either does it or tells you it needs your judgment.',
     ],
   },
   {

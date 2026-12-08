@@ -20,7 +20,7 @@ not have its own repo until session 26.
 
 ## Unreleased
 
-## 0.79.0 — Quote refresh, the editorial queue, and replies that say what they answer
+## 0.79.0 — Stale Refs and quote refresh, and replies that say what they answer
 
 **In response to** (ROADMAP row 183). A stub (spec §10.6) names the one item
 it answers, and may quote none of it, so a one-line reply read in Reading
@@ -64,10 +64,19 @@ work, never as a failure. Three standard actions: **replace with a notice**
 and why; the quoted words are dropped), **mark for editing**, and **withdraw**
 (one thread at a time). Notices and marks work in bulk.
 
-**The Updates page** adds quote refresh (schedule, Run now, the last 30 runs),
-the flags with a word diff, and per-row and bulk actions on blocked threads.
+**Stale Refs** (was *Updates*; ROADMAP row 184, plan §8.4). The tab is renamed
+for what it lists: quotes whose sources changed after you published. It adds
+quote refresh (schedule, Run now, the last 30 runs), the flags with a word
+diff, and per-row and bulk actions on blocked threads. **Refresh All** first
+says what it will do (threads ready, the stale quotes they re-bake, threads
+that need your judgment, threads with unpublished edits left alone) and that
+it may take a while, and asks; then it runs once with no per-run limit, under
+the same per-blyg mention cap. **Every row has its own refresh**: it
+republishes that thread and says so, or says it needs your judgment (a blocked
+quote moves the thread to your queue; unpublished edits leave it alone). The
+latest outcome stays at the top of the page. The address stays `/updates`.
 
-**API**: `POST /quote-refresh/run`,
+**API**: `POST /quote-refresh/run` (optional body `{all}` for Refresh All, `{threads}` for one row),
 `GET /quote-refresh/runs`, `GET /editorial-queue`,
 `POST /editorial-queue/{id}/dismiss`, `POST /editorial-queue/actions`; settings
 `quoteRefresh` and `quoteRefreshLimit`; a new scope **`owner:editorial`** for an

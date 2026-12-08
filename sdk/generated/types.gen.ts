@@ -9545,7 +9545,16 @@ export type RefreshItemResponses = {
 export type RefreshItemResponse = RefreshItemResponses[keyof RefreshItemResponses];
 
 export type RunQuoteRefreshData = {
-    body?: never;
+    body?: {
+        /**
+         * Refresh All: no per-run limit; the per-origin mention cap still defers the excess.
+         */
+        all?: boolean;
+        /**
+         * Only these threads, with no per-run limit: a Stale Refs row's refresh.
+         */
+        threads?: Array<string>;
+    };
     path?: never;
     query?: never;
     url: '/quote-refresh/run';

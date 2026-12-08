@@ -2936,6 +2936,11 @@ export const zRefreshItemResponse = z.object({
     warning: z.string().optional()
 });
 
+export const zRunQuoteRefreshBody = z.object({
+    all: z.boolean().optional(),
+    threads: z.array(z.string()).max(50).optional()
+}).strict();
+
 /**
  * Success
  */
