@@ -65,7 +65,7 @@ import { SourceName } from './source-name.tsx';
 import { AgenticFeed } from './agentic.tsx';
 import { hasQuotes, openCatchUp } from './catch-up.tsx';
 import { displayUrl, sourceTitleAndUrl } from '../importer/util.ts';
-import { ReaderBody, TrailBar, ownOrigin, useEndTrail, useSubscriptionRows } from './reader-links.tsx';
+import { ReaderBody, ReaderLink, TrailBar, ownOrigin, useEndTrail, useSubscriptionRows } from './reader-links.tsx';
 import { currentTrail, visit } from './browse.ts';
 import { formatDateIn } from '../dates.ts';
 import { AddFeedForm } from './catalog.tsx';
@@ -432,6 +432,47 @@ function useOpenArticle(entry: Reading) {
   };
 }
 
+/* ---------------- what a stub answers (card and full view) ---------------- */
+
+/**
+ * "in response to …" (ROADMAP row 183). A stub (§10.6) may quote nothing of
+ * what it answers, so without this line a one-line reply reads as a non
+ * sequitur. The label comes from this node's copy of the target; an unheld
+ * one is named by its blyg and opens on the peek page, read from its origin.
+ */
+function InResponseTo({ entry }: { entry: Reading }) {
+  const target = entry.inResponseTo;
+  if (!target) return null;
+  if (target.url) {
+    return (
+      <p className="in-response-to" data-in-response-to>
+        <span className="irt-mark" aria-hidden="true">↩</span> in response to{' '}
+        <a href={target.url} target="_blank" rel="noreferrer">{displayUrl(target.url)} ↗</a>
+      </p>
+    );
+  }
+  if (!target.id) return null;
+  const origin = target.origin ?? ownOrigin();
+  const host = target.sub === '~own' || !target.origin ? 'your blyg' : hostOf(target.origin);
+  return (
+    <p className="in-response-to" data-in-response-to>
+      <span className="irt-mark" aria-hidden="true">↩</span> in response to{' '}
+      <ReaderLink origin={origin} id={target.id} via="stub" data-action="open-stub-target">
+        {target.label ?? `${target.id.slice(0, 8)}…`}
+      </ReaderLink>
+      <span className="irt-src"> · {host}</span>
+    </p>
+  );
+}
+
+const hostOf = (origin: string) => {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return origin;
+  }
+};
+
 /* ---------------- an entry's actions (card and full view) ---------------- */
 
 function useEntryActions({
@@ -440,6 +481,7 @@ function useEntryActions({
   votes,
   buckets,
   opened,
+  openArticle,
 }: {
   entry: Reading;
   actions: Actions;
@@ -447,6 +489,8 @@ function useEntryActions({
   buckets: Hopper[];
   /** The owner followed the entry to its origin. */
   opened: () => void;
+  /** Open the entry's full view; absent on the full view itself (row 183: every entry has one). */
+  openArticle?: () => void;
 }) {
   const { run, openDraft, navigate } = actions;
   const settings = useSettings();
@@ -556,6 +600,13 @@ function useEntryActions({
   const openMenu = async () => {
     await menu({
       rows: [
+        !!openArticle && {
+          key: 'open-article',
+          icon: '⤢',
+          label: 'open',
+          description: 'the full view: the whole post, what it answers, its history',
+          onSelect: openArticle,
+        },
         canLink(entry) && {
           icon: '⇢',
           label: 'link post ↗',
@@ -881,9 +932,9 @@ function Entry({
   const opened = () => {
     if (entry.imported) readUi.opened(entry);
   };
-  const a = useEntryActions({ entry, actions, votes, buckets, opened });
-  const { imported, id, url, signal } = a;
   const openArticle = useOpenArticle(entry);
+  const a = useEntryActions({ entry, actions, votes, buckets, opened, openArticle });
+  const { imported, id, url, signal } = a;
   const swipe = useSwipe<HTMLDivElement>(
     imported
       ? {
@@ -943,6 +994,7 @@ function Entry({
             ) : null}
           </Byline>
           <Tomb entry={entry} />
+          <InResponseTo entry={entry} />
           <ChangeLead entry={entry} />
           <Body html={entry.contentHtml} url={url} l0={entry.l0} onMore={openArticle} />
           <SourceLink url={url} />
@@ -1294,6 +1346,7 @@ function Article({ entry, actions, origin }: { entry: Reading; actions: Actions;
       ) : null}
       <div className="entry-in article-main">
         <Tomb entry={entry} />
+        <InResponseTo entry={entry} />
         <ChangeLead entry={entry} opened />
         <EntryTitle title={content.title} url={a.url} as="h2" className="entry-title article-title" />
         <ReaderBody html={content.html} origin={origin} className="content entry-body article-body" />

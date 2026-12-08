@@ -424,3 +424,8 @@
 .catch-up-body > :first-child { margin-top: 0; }
 .catch-up-summary { margin: 8px 0 0; }
 .catch-up-summary .assistant-said { padding: 4px 6px; margin: 0 0 4px; }
+
+/* What a stub answers (row 183), above its body on the card and in the full view. */
+.in-response-to { margin: 0 0 var(--s2); font-size: .84rem; color: var(--page-ink-soft); overflow-wrap: anywhere; }
+.in-response-to .link-btn, .in-response-to a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.in-response-to .irt-mark { margin-right: 2px; }

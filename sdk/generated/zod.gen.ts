@@ -384,6 +384,18 @@ export const zEntryBackground = z.object({
 });
 
 /**
+ * What this entry answers when it is a stub (§10.6 `stub_of`), labelled from this node's copy (ROADMAP row 183). Absent when the entry is not a stub.
+ */
+export const zInResponseTo = z.object({
+    origin: z.string().nullable(),
+    id: z.string().nullable(),
+    version: z.int().nullable(),
+    url: z.string().nullable(),
+    label: z.string().nullable(),
+    sub: z.string().nullable()
+});
+
+/**
  * For sub and remoteId: the reading entry the reference resolves to, as GET /reading returns it.
  */
 export const zReadingEntry = z.object({
@@ -420,6 +432,7 @@ export const zReadingEntry = z.object({
         syndication: z.array(zSyndicationEntry).optional()
     }).optional(),
     background: zEntryBackground,
+    inResponseTo: zInResponseTo.optional(),
     parts: z.array(z.object({
         sub: z.string(),
         id: z.string(),

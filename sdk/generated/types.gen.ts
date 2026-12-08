@@ -626,6 +626,7 @@ export type ReadingEntry = {
         syndication?: Array<SyndicationEntry>;
     };
     background: EntryBackground;
+    inResponseTo?: InResponseTo;
     /**
      * A thread's burst (spec §13.7's fold): the items of its blyg it was first to name, published with it, now in Background as `burst`. Present only on a thread that has them, while the burst rule is on.
      */
@@ -661,6 +662,30 @@ export type EntryBackground = {
     detail?: {
         [key: string]: unknown;
     };
+};
+
+/**
+ * What this entry answers when it is a stub (§10.6 `stub_of`), labelled from this node's copy (ROADMAP row 183). Absent when the entry is not a stub.
+ */
+export type InResponseTo = {
+    /**
+     * The target's origin; null for a stub of this blyg's own item (§5.9) or of a web page.
+     */
+    origin: string | null;
+    id: string | null;
+    version: number | null;
+    /**
+     * A cited web page, when the stub answers one instead of an item.
+     */
+    url: string | null;
+    /**
+     * The target's heading, else a quoted excerpt, from the copy this node holds; null when it holds none.
+     */
+    label: string | null;
+    /**
+     * Where the held copy reads here: a subscription id, or "~own"; null when not held.
+     */
+    sub: string | null;
 };
 
 export type AgenticEntry = {

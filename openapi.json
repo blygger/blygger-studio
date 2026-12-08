@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Blygger Studio API",
-    "version": "7.5.0",
+    "version": "7.6.0",
     "description": "Private authoring and reading API. Protocol files remain a separate public interface."
   },
   "servers": [
@@ -1872,6 +1872,9 @@
           "background": {
             "$ref": "#/components/schemas/EntryBackground"
           },
+          "inResponseTo": {
+            "$ref": "#/components/schemas/InResponseTo"
+          },
           "parts": {
             "type": "array",
             "items": {
@@ -1947,6 +1950,60 @@
           "blyg"
         ],
         "description": "Why the entry is in Background or not (blygger-spec docs/background-plan.md). Reader-only: never published, never marks anything read."
+      },
+      "InResponseTo": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The target's origin; null for a stub of this blyg's own item (§5.9) or of a web page."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A cited web page, when the stub answers one instead of an item."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The target's heading, else a quoted excerpt, from the copy this node holds; null when it holds none."
+          },
+          "sub": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the held copy reads here: a subscription id, or \"~own\"; null when not held."
+          }
+        },
+        "required": [
+          "origin",
+          "id",
+          "version",
+          "url",
+          "label",
+          "sub"
+        ],
+        "description": "What this entry answers when it is a stub (§10.6 `stub_of`), labelled from this node's copy (ROADMAP row 183). Absent when the entry is not a stub."
       },
       "AgenticEntry": {
         "type": "object",

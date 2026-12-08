@@ -20,6 +20,23 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+## 0.79.0 — Replies say what they answer
+
+**In response to** (ROADMAP row 183). A stub (spec §10.6) names the one item
+it answers, and may quote none of it, so a one-line reply read in Reading
+looked like a non sequitur. Its card and its full view now lead with
+"↩ in response to …": the target's heading, or a quoted excerpt, when this node
+holds a copy (another subscription's item, or one of yours), and otherwise its
+id and blyg, opening on the peek page, read from its own origin. A reply to a
+web page names the page. Nothing new is fetched to label it. Reading entries
+carry the target as `inResponseTo`.
+
+**Every entry has a full view.** The ⋯ sheet's first row is **open**, for a
+short post as for a long one; the byline date still opens it too.
+
+**Migrations:** none. Private contract 7.6.0 (`ReadingEntry.inResponseTo`),
+SDK 0.32.0.
+
 ## 0.78.1 — OAuth from another site while signed in
 
 **A signed-in owner sent to authorize by a client on another site got a 500.**

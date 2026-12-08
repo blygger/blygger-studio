@@ -30,6 +30,13 @@ export const SINCE: Record<string, string> = {
 /** Per release, newest first: what changed for the owner, in a line each. */
 export const HIGHLIGHTS: { version: string; items: string[] }[] = [
   {
+    version: '0.79.0',
+    items: [
+      'A reply now says what it answers: "in response to" leads its card and its full view in Reading.',
+      'Every post in Reading opens in full from its ⋯ menu, however short.',
+    ],
+  },
+  {
     version: '0.78.0',
     items: [
       'The editor\'s Aa button opens a row of formatting: bold, italic, link, strike, superscript, subscript, highlight, task lists, tables and image size.',
