@@ -32,7 +32,7 @@ export const HIGHLIGHTS: { version: string; items: string[] }[] = [
   {
     version: '0.79.0',
     items: [
-      'A reply now says what it answers: "in response to" leads its card and its full view in Reading.',
+      'A reply now says what it answers: "in response to" leads its card and its full view in Reading, with the opening lines of that post when the reply quotes none of it.',
       'Every post in Reading opens in full from its ⋯ menu, however short.',
     ],
   },

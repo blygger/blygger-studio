@@ -679,13 +679,21 @@ export type InResponseTo = {
      */
     url: string | null;
     /**
-     * The target's heading, else a quoted excerpt, from the copy this node holds; null when it holds none.
+     * The target's heading, else a quoted excerpt (beside an excerpt, "a thread" or "a fragment"), from the copy this node holds; null when it holds none.
      */
     label: string | null;
     /**
      * Where the held copy reads here: a subscription id, or "~own"; null when not held.
      */
     sub: string | null;
+    /**
+     * The reply quotes its target (a transclusion of it, or a blockquote): the link is enough.
+     */
+    quoted: boolean;
+    /**
+     * The target's opening text (up to 200 characters) from the copy held here, given only when the reply quotes nothing; null otherwise. For an unheld target the reader may read it with peekItem.
+     */
+    excerpt: string | null;
 };
 
 export type AgenticEntry = {

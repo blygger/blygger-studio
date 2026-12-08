@@ -1985,7 +1985,7 @@
               "string",
               "null"
             ],
-            "description": "The target's heading, else a quoted excerpt, from the copy this node holds; null when it holds none."
+            "description": "The target's heading, else a quoted excerpt (beside an excerpt, \"a thread\" or \"a fragment\"), from the copy this node holds; null when it holds none."
           },
           "sub": {
             "type": [
@@ -1993,6 +1993,17 @@
               "null"
             ],
             "description": "Where the held copy reads here: a subscription id, or \"~own\"; null when not held."
+          },
+          "quoted": {
+            "type": "boolean",
+            "description": "The reply quotes its target (a transclusion of it, or a blockquote): the link is enough."
+          },
+          "excerpt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The target's opening text (up to 200 characters) from the copy held here, given only when the reply quotes nothing; null otherwise. For an unheld target the reader may read it with peekItem."
           }
         },
         "required": [
@@ -2001,7 +2012,9 @@
           "version",
           "url",
           "label",
-          "sub"
+          "sub",
+          "quoted",
+          "excerpt"
         ],
         "description": "What this entry answers when it is a stub (§10.6 `stub_of`), labelled from this node's copy (ROADMAP row 183). Absent when the entry is not a stub."
       },

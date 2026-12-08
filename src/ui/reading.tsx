@@ -69,6 +69,7 @@ import { ReaderBody, ReaderLink, TrailBar, ownOrigin, useEndTrail, useSubscripti
 import { currentTrail, visit } from './browse.ts';
 import { formatDateIn } from '../dates.ts';
 import { AddFeedForm } from './catalog.tsx';
+import { loadPeek } from './peek.tsx';
 import { OpmlImportSheet } from './opml-import.tsx';
 import { DiscoverSheet } from './discover.tsx';
 import { diffText, type DiffOp } from '../word-diff.ts';
@@ -445,24 +446,64 @@ function InResponseTo({ entry }: { entry: Reading }) {
   if (!target) return null;
   if (target.url) {
     return (
-      <p className="in-response-to" data-in-response-to>
-        <span className="irt-mark" aria-hidden="true">↩</span> in response to{' '}
-        <a href={target.url} target="_blank" rel="noreferrer">{displayUrl(target.url)} ↗</a>
-      </p>
+      <div className="in-response-to" data-in-response-to>
+        <p className="irt-line">
+          <span className="irt-mark" aria-hidden="true">↩</span> in response to{' '}
+          <a href={target.url} target="_blank" rel="noreferrer">{displayUrl(target.url)} ↗</a>
+        </p>
+      </div>
     );
   }
   if (!target.id) return null;
   const origin = target.origin ?? ownOrigin();
   const host = target.sub === '~own' || !target.origin ? 'your blyg' : hostOf(target.origin);
   return (
-    <p className="in-response-to" data-in-response-to>
-      <span className="irt-mark" aria-hidden="true">↩</span> in response to{' '}
-      <ReaderLink origin={origin} id={target.id} via="stub" data-action="open-stub-target">
-        {target.label ?? `${target.id.slice(0, 8)}…`}
-      </ReaderLink>
-      <span className="irt-src"> · {host}</span>
-    </p>
+    <div className="in-response-to" data-in-response-to>
+      <p className="irt-line">
+        <span className="irt-mark" aria-hidden="true">↩</span> in response to{' '}
+        <ReaderLink origin={origin} id={target.id} via="stub" data-action="open-stub-target">
+          {target.label ?? `${target.id.slice(0, 8)}…`}
+        </ReaderLink>
+        <span className="irt-src"> · {host}</span>
+      </p>
+      {target.quoted ? null : target.excerpt ? (
+        <p className="irt-excerpt" data-irt-excerpt>{target.excerpt}</p>
+      ) : target.sub === null ? (
+        <UnheldExcerpt origin={origin} id={target.id} />
+      ) : null}
+    </div>
   );
+}
+
+/**
+ * The opening of a target this node does not hold, read from its own blyg
+ * (peekItem: one item, nothing stored), for a reply that quotes none of it.
+ * Silent while loading and when the origin cannot answer: the link stays.
+ */
+function UnheldExcerpt({ origin, id }: { origin: string; id: string }) {
+  const [text, setText] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadPeek(origin, id).then(
+      (item) => live && item.kind !== 'withdrawn' && setText(openingText(item.contentHtml)),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [origin, id]);
+  return text ? <p className="irt-excerpt" data-irt-excerpt data-irt-peeked>{text}</p> : null;
+}
+
+/** A target's opening text, its leading heading left to the link: about two lines. */
+function openingText(html: string) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const first = doc.body.firstElementChild;
+  if (first && /^H[1-6]$/.test(first.tagName)) first.remove();
+  const text = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (text.length <= 200) return text || null;
+  const cut = text.slice(0, 200);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 120)).trimEnd()}…`;
 }
 
 const hostOf = (origin: string) => {

@@ -28,8 +28,13 @@ looked like a non sequitur. Its card and its full view now lead with
 "↩ in response to …": the target's heading, or a quoted excerpt, when this node
 holds a copy (another subscription's item, or one of yours), and otherwise its
 id and blyg, opening on the peek page, read from its own origin. A reply to a
-web page names the page. Nothing new is fetched to label it. Reading entries
-carry the target as `inResponseTo`.
+web page names the page. **A reply that quotes nothing** also shows the opening
+of what it answers, about two lines: from this node's copy when it holds one,
+otherwise read from the target's own blyg when the card shows (one item,
+nothing stored). Some clients write stubs with no quote by default. A reply
+that quotes its target (a transclusion of it, or any blockquote) keeps just
+the link. Reading entries carry the target as `inResponseTo`, with `quoted`
+and `excerpt`.
 
 **Every entry has a full view.** The ⋯ sheet's first row is **open**, for a
 short post as for a long one; the byline date still opens it too.

@@ -392,7 +392,9 @@ export const zInResponseTo = z.object({
     version: z.int().nullable(),
     url: z.string().nullable(),
     label: z.string().nullable(),
-    sub: z.string().nullable()
+    sub: z.string().nullable(),
+    quoted: z.boolean(),
+    excerpt: z.string().nullable()
 });
 
 /**

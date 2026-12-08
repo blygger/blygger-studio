@@ -427,5 +427,8 @@
 
 /* What a stub answers (row 183), above its body on the card and in the full view. */
 .in-response-to { margin: 0 0 var(--s2); font-size: .84rem; color: var(--page-ink-soft); overflow-wrap: anywhere; }
+.in-response-to .irt-line { margin: 0; }
+.in-response-to .irt-excerpt { margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--rule, currentColor); font-style: italic;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .in-response-to .link-btn, .in-response-to a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .in-response-to .irt-mark { margin-right: 2px; }
