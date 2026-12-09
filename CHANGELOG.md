@@ -91,6 +91,18 @@ Versions published before this release are served as before.
 Oracles: `refresh-run`, `refresh-schedule`, `blocker-notice`,
 `editorial-queue`.
 
+**The login and consent pages name the blyg.** The login page's heading is the
+blyg's title, with its address and "studio sign-in" beneath, and a line saying a
+client is asking for access when one is; the consent page says which blyg the
+grant is on. Both tab titles name the blyg. An owner with several blygs could not
+tell which one was asking (Venkat).
+
+**The AI-generated box on public pages lays out again** (ROADMAP row 187). Under
+"Drew on" each source is its own `<dd>`, and in a two-column grid the second one
+fell into the label column, so long source names widened the labels and squeezed
+every value to one character per line. Labels and values now keep their
+columns. Checked in Chromium on the reported page at 1280 and 390 pixels.
+
 **Migrations:** `0071_stored_bylines` (`versions.author_json`,
 `private_versions.author_json`, `items.author_id`), `0072_quote_refresh`
 (`quote_refresh_runs`, `editorial_queue`). Private contract 7.6.0

@@ -495,9 +495,9 @@ article.fragment, article.thread, .thread-card { overflow-wrap: break-word; }
 .gen-pop[hidden] { display: none; }
 .gen-pop .gen-pop-h { margin: 0 0 0.25rem; font-weight: 600; color: var(--pencil); }
 .gen-pop p { margin: 0 0 0.4rem; }
-.gen-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; margin: 0; }
-.gen-pop dt { color: var(--ink-soft); }
-.gen-pop dd { margin: 0; overflow-wrap: anywhere; }
+.gen-pop dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.1rem 0.6rem; margin: 0; }
+.gen-pop dt { grid-column: 1; color: var(--ink-soft); }
+.gen-pop dd { grid-column: 2; margin: 0; overflow-wrap: anywhere; }
 .gen-pop a { color: var(--pencil); text-decoration: none; }
 .gen-pop a:hover { text-decoration: underline; }
 ${EMBED_CSS}
