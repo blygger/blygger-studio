@@ -128,7 +128,16 @@ any grant the owner approved recently) used to reach consent with no password,
 because the bridge accepted that session before the I02 check applied. It now
 asks for the password like any other cross-site arrival (Kyle Mathews' review).
 
-**Migrations:** none. Contract and SDK unchanged.
+**Also in this release: CI and the Reading ranking fence** (Kyle Mathews' #223).
+The full shelf and Reading mutation campaigns left the required Check and run
+on demand (`npm run test:oracles:shelf`, `test:oracles:reader`), and Check
+enforces a 22-minute wall-clock budget. Its migration resets the Reading
+ranking's fence when a Worker is replaced mid-publication, so no stale
+positions or cursors survive an upgrade.
+
+**Migrations:** `0069_reader_publication_fence` (data only: advances
+`reading_order_state`'s input fence and bumps the Reading revision; no schema
+change). Contract and SDK unchanged.
 
 ## 0.78.0 — Formatting, sized images, and better link previews
 
