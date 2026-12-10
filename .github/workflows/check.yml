@@ -52,7 +52,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
       - id: scope
         run: node scripts/ci-scope.ts "${{ github.event_name }}" "${{ github.base_ref }}"
   source-check:
@@ -64,7 +64,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run typecheck
@@ -104,7 +104,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: bash scripts/check-ram-tmp.sh npm --ignore-scripts test -- --config=vitest.ci-worker.config.ts --maxWorkers=2 --shard=3/3
@@ -121,7 +121,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - id: install
         run: npm ci --legacy-peer-deps
@@ -196,7 +196,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: bash scripts/check-ram-tmp.sh npm run test:oracles:conditional:worker
@@ -215,7 +215,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - name: Run Worker oracles with RAM-backed temporary databases
@@ -260,7 +260,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -286,7 +286,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - id: scope
         run: node scripts/ci-scope.ts "${{ github.event_name }}" "${{ github.base_ref }}"
@@ -308,7 +308,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -328,7 +328,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npx playwright install webkit
@@ -352,7 +352,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - name: Run the two Worker control shards
@@ -383,7 +383,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - if: env.MUTATION_SUITE == 'auth-security-browser'
@@ -442,7 +442,7 @@ jobs:
       # 22.18 runs the TypeScript script directly (type stripping), with no install.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
       # Run time along the needs graph, so runner queues shared with other runs drop out (#229).
       - name: Require Check's critical path to run within 22 minutes
         # `bash` adds pipefail, so a failed jobs API page fails here, not as a missing lane.
