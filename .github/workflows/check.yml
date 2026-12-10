@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm install --prefix build/oauth-inspector --no-audit --no-fund @modelcontextprotocol/inspector@2.17.0
@@ -153,7 +153,7 @@ jobs:
       # Node 22.18's node:sqlite truncates text at NUL.
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.19.0
+          node-version: 24.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run test:oracles:studio -- --contexts 4 --studio-shard "${{ env.STUDIO_SHARD }}" --out build/studio-oracle-shard
@@ -178,7 +178,7 @@ jobs:
       # Node 22.18's node:sqlite truncates text at NUL.
       - uses: actions/setup-node@v4
         with:
-          node-version: 24.19.0
+          node-version: 24.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run test:oracles:studio -- --baseline-only --contexts 4 --out build/studio-oracle-baseline
