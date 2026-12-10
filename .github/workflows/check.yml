@@ -433,23 +433,25 @@ jobs:
     permissions:
       actions: read
     steps:
-      - name: Require Check to finish within 22 minutes
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/workflows/
+            scripts/ci-time-budget.ts
+          sparse-checkout-cone-mode: false
+      # 22.18 runs the TypeScript script directly (type stripping), with no install.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+      # Run time along the needs graph, so runner queues shared with other runs drop out (#229).
+      - name: Require Check's critical path to run within 22 minutes
+        # `bash` adds pipefail, so a failed jobs API page fails here, not as a missing lane.
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           attempt="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          gh api --paginate "$attempt/jobs?per_page=100" --jq '.jobs[]' | jq -s . > "$RUNNER_TEMP/check-jobs.json"
           started=$(gh api "$attempt" --jq 'if .run_attempt == 1 then .created_at else .run_started_at end')
-          if [[ ! "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; then
-            echo "::error::GitHub did not return the Check start timestamp"
-            exit 1
-          fi
-          elapsed_ms=$(( $(date +%s%3N) - 1000 * $(date --utc --date "$started" +%s) ))
-          if (( elapsed_ms < 0 )); then
-            echo "::error::The Check start timestamp is in the future"
-            exit 1
-          fi
-          printf 'Check elapsed time including queues: %dm %02d.%03ds\n' "$((elapsed_ms / 60000))" "$((elapsed_ms / 1000 % 60))" "$((elapsed_ms % 1000))"
-          if (( elapsed_ms > 22 * 60 * 1000 )); then
-            echo "::error::Check exceeded the 22-minute wall-clock budget"
-            exit 1
-          fi
+          : "${started:?GitHub did not return the Check start timestamp}"
+          node scripts/ci-time-budget.ts .github/workflows/check.yml ci-time-budget 22 "$RUNNER_TEMP/check-jobs.json" "$started"

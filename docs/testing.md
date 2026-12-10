@@ -43,8 +43,17 @@ run.
 Chromium E2E runs in four pairs, alongside mobile WebKit. A documentation-only
 pull request can skip browser E2E. A newer push cancels an older run for the
 same pull request. Playwright reports a test that passes on retry as flaky.
-The final timing job fails automatic Check runs over 22 minutes, including
-runner queues. A rerun measures its own attempt.
+The final timing job fails automatic Check runs whose critical path takes
+more than 22 minutes of run time. `scripts/ci-time-budget.ts` reads the
+`needs` graph from the workflow files and starts each job when its needs
+finish, for as long as it ran. Time spent waiting for a runner does not count,
+so Checks that overlap do not fail it. A job that polls another job's status
+still counts that wait. The log lists the jobs on the path with their run and
+queue times. It also prints the wall-clock time. The script refuses what it
+cannot measure, such as a job that no run job matches, so a renamed lane fails
+the job instead of counting as zero. Either failure is an `::error::`
+annotation, so the Checks page shows the reason. `test-oracles/ci-time-budget.oracle.test.ts`
+owns its laws.
 
 Start Check manually to run the Studio, Worker, browser, polling, and
 auth-security mutation audits. Run the full Reading and shelf campaigns

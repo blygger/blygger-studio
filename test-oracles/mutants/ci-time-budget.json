@@ -1,0 +1,26 @@
+[
+  {
+    "source": "scripts/ci-time-budget.ts",
+    "find": "ranMs: Math.max(0, time(job.completed_at, job.name) - started),",
+    "author": "Claude, from the approved critical-path law (a run time below zero counts as zero); the generated clamp mutants do not compile",
+    "id": "ci-budget-negative-run-time",
+    "replace": "ranMs: time(job.completed_at, job.name) - started,",
+    "intent": "Let a job whose times run backwards subtract from the critical path instead of counting as zero."
+  },
+  {
+    "source": "scripts/ci-time-budget.ts",
+    "find": "queuedMs: Math.max(0, started - time(job.created_at, job.name)),",
+    "author": "Claude, from the approved reported-path law (a queue time below zero counts as zero); the generated clamp mutants do not compile",
+    "id": "ci-budget-negative-queue-time",
+    "replace": "queuedMs: started - time(job.created_at, job.name),",
+    "intent": "Report a negative queue time for a job that started before it was created."
+  },
+  {
+    "source": "scripts/ci-time-budget.ts",
+    "find": "clock(Math.max(0, now - time(runStarted, \"run start\")))",
+    "author": "Claude, from the approved report law (a run start later than now shows 0m 00s); the generated clamp mutants do not compile",
+    "id": "ci-budget-negative-wall-clock",
+    "replace": "clock(now - time(runStarted, \"run start\"))",
+    "intent": "Print a negative wall-clock time when the run start is later than the runner's clock."
+  }
+]

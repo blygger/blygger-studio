@@ -103,6 +103,17 @@ fell into the label column, so long source names widened the labels and squeezed
 every value to one character per line. Labels and values now keep their
 columns. Checked in Chromium on the reported page at 1280 and 390 pixels.
 
+**CI: the Check time budget no longer counts runner queues** (#229). The
+`ci-time-budget` job measured Check from the run's creation, so Checks that
+started together (a Renovate batch, a merge and a follow-up push) queued for
+runners and failed the 22-minute budget with every test green. It now sums job
+run times along the slowest `needs` chain, read from the workflow files, and
+leaves queue time out: PR 227's 27m 56s contended run measures 13m 45s, its
+rerun alone 15m 00s. The script refuses what it cannot measure, such as a lane
+no run job matches, so a renamed job fails the step instead of counting as
+zero, and every failure is an `::error::` annotation. CI only: no change to the
+client, contract or SDK.
+
 **Migrations:** `0071_stored_bylines` (`versions.author_json`,
 `private_versions.author_json`, `items.author_id`), `0072_quote_refresh`
 (`quote_refresh_runs`, `editorial_queue`). Private contract 7.6.0

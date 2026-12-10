@@ -14,6 +14,7 @@
 // Writes e2e, Worker auth and the other mutation suites to $GITHUB_OUTPUT (or stdout).
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
 // Each Worker auth-security matrix job runs two disjoint control shards.
 const suites = {
@@ -51,7 +52,8 @@ export function scope(changed: string[] | "all") {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// pathToFileURL encodes the path as import.meta.url does, so a checkout under a path with a space still runs.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [event, base] = process.argv.slice(2);
   const changed = event === "pull_request" && base
     ? execFileSync("git", ["diff", "--name-only", `origin/${base}...HEAD`], { encoding: "utf8" }).split("\n").filter(Boolean)

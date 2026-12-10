@@ -22,7 +22,7 @@ function take(name: string) {
 const runtime = take('--runtime') ?? 'worker';
 const runtimes = {
   worker: { config: 'vitest.worker-oracles.config.ts', prefix: 'WORKER_ORACLE', source: 'src/oauth-storage.ts,src/mention-groups.ts' },
-  studio: { config: 'vitest.oracles.config.ts', prefix: 'STUDIO_ORACLE', source: 'sdk/conditional-reads.ts,src/ui/cursor-query.ts,src/ui/read-batch.ts,src/conditional-operation.ts,sdk/index.ts,src/ui/data.ts,src/ui/read-recovery.ts,src/cursor-page.ts,scripts/oracle-gaps/allowed-observations.mjs,scripts/oracle-gaps/allowed-evidence.mjs' },
+  studio: { config: 'vitest.oracles.config.ts', prefix: 'STUDIO_ORACLE', source: 'sdk/conditional-reads.ts,src/ui/cursor-query.ts,src/ui/read-batch.ts,src/conditional-operation.ts,sdk/index.ts,src/ui/data.ts,src/ui/read-recovery.ts,src/cursor-page.ts,scripts/oracle-gaps/allowed-observations.mjs,scripts/oracle-gaps/allowed-evidence.mjs,scripts/ci-time-budget.ts' },
   browser: { config: 'vitest.browser-oracles.config.ts', prefix: 'BROWSER_ORACLE', source: 'src/ui/authoring.tsx,src/ui/draft.ts,src/ui/paced-write.ts,src/ui/search.tsx' },
 };
 if (!(runtime in runtimes)) throw new Error(`Unknown oracle runtime: ${runtime}`);
