@@ -115,7 +115,7 @@
     "eslint": "^9.39.5",
     "fast-check": "^4.11.0",
     "jose": "6.2.18",
-    "js-yaml": "4.3.2",
+    "js-yaml": "5.6.0",
     "miniflare": "5.20261127.0-beta",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
@@ -124,7 +124,7 @@
   },
   "overrides": {
     "@hey-api/json-schema-ref-parser": {
-      "js-yaml": "4.3.2"
+      "js-yaml": "5.6.0"
     }
   },
   "engines": {
