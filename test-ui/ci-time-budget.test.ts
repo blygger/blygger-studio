@@ -13,8 +13,11 @@ import { measure, workflowGraph, type LoadWorkflow, type RunJob, type WorkflowFi
 
 // PR 227's Check (run 48225025021): attempt 1 overlapped `main` and four
 // Renovate PRs and took 27m 56s of wall-clock time; attempt 2 ran alone in 15m 10s.
-const contended = JSON.parse(readFileSync('test-ui/fixtures/ci-time-budget/pr-227-contended.json', 'utf8')) as RunJob[];
-const rerun = JSON.parse(readFileSync('test-ui/fixtures/ci-time-budget/pr-227-rerun.json', 'utf8')) as RunJob[];
+// These recorded runs predate the publish lane. Model it as explicitly
+// skipped for historical comparisons, and test its measured cost below.
+const withPublish = (jobs: RunJob[]): RunJob[] => [...jobs, { name: 'publish-oracles', status: 'completed', conclusion: 'skipped', created_at: '2026-12-09T00:00:00Z', started_at: null, completed_at: null }];
+const contended = withPublish(JSON.parse(readFileSync('test-ui/fixtures/ci-time-budget/pr-227-contended.json', 'utf8')) as RunJob[]);
+const rerun = withPublish(JSON.parse(readFileSync('test-ui/fixtures/ci-time-budget/pr-227-rerun.json', 'utf8')) as RunJob[]);
 const fromDisk: LoadWorkflow = path => yaml.load(readFileSync(path, 'utf8')) as WorkflowFile;
 const check = workflowGraph('.github/workflows/check.yml', fromDisk);
 const minutes = (ms: number) => ms / 60_000;
@@ -47,10 +50,14 @@ const slowed = (name: string) => rerun.map(j => (j.name === name ? job(name, 360
 
 // Calibration on the real workflow: slow any measured lane down and it becomes the critical path.
 test.each(['source-check', 'release-package', 'check', 'e2e (3)', 'e2e-webkit', 'worker-tests', 'oauth-interop',
-  'worker-oracle-baseline (2)', 'browser-oracles', 'studio-oracles', 'scope', 'formatting-baseline / plan'])('slowing %s makes it the critical path', name => {
+  'worker-oracle-baseline (2)', 'browser-oracles', 'publish-oracles', 'studio-oracles', 'scope', 'formatting-baseline / plan'])('slowing %s makes it the critical path', name => {
   const result = measure(check, 'ci-time-budget', slowed(name));
   expect(result.path.map(step => step.job)).toContain(name);
   expect(minutes(result.criticalMs)).toBeGreaterThanOrEqual(60);
+});
+
+test('the budget refuses missing publish evidence', () => {
+  expect(() => measure(check, 'ci-time-budget', rerun.filter(j => j.name !== 'publish-oracles'))).toThrow('no run job matches publish-oracles');
 });
 
 // Jobs that only manual runs start, and the budget job itself, are not measured.

@@ -1,0 +1,139 @@
+name: PR mutation report
+on:
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+# This report is optional and starts only after Check releases its runners.
+# PR code receives no secrets, write permissions, or writable shared caches.
+permissions:
+  contents: read
+  actions: read
+# Enforce read-only cache tokens before any fork code can execute.
+cache-mode: read
+concurrency:
+  group: pr-mutations-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      head: ${{ steps.target.outputs.head }}
+      merge: ${{ steps.target.outputs.merge }}
+      pr: ${{ steps.target.outputs.pr }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      # Resolve metadata with default-branch code before checking out the PR.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.18.0
+      - id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pr-oracle-run.ts "$GITHUB_EVENT_PATH"
+      - if: steps.target.outputs.head != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ steps.target.outputs.merge }}
+          fetch-depth: 0
+          persist-credentials: false
+          # Reviewed opt-in: no secrets, write token, or writable caches.
+          allow-unsafe-pr-checkout: true
+      - name: Require the selected merge's exact base and checked PR head
+        if: steps.target.outputs.head != ''
+        env:
+          PR_HEAD: ${{ steps.target.outputs.head }}
+          PR_BASE: ${{ steps.target.outputs.base }}
+        run: |
+          test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+      - if: steps.target.outputs.head != ''
+        run: npm ci --legacy-peer-deps
+      - id: plan
+        if: steps.target.outputs.head != ''
+        env:
+          PR_BASE: ${{ steps.target.outputs.base }}
+        run: node --import tsx scripts/pr-oracle-gaps.ts plan "$PR_BASE" build/pr-gap-plan.json
+      - if: steps.target.outputs.head != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pr-gap-${{ github.run_attempt }}-plan
+          path: build/pr-gap-plan.json
+          if-no-files-found: error
+
+  shards:
+    needs: plan
+    if: needs.plan.result == 'success' && needs.plan.outputs.matrix != '' && needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.merge }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ matrix.runtime == 'studio' && '24.19.0' || '22.18.0' }}
+      - run: npm ci --legacy-peer-deps
+      - if: matrix.runtime == 'formatting'
+        uses: ./.github/actions/install-chromium
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pr-gap-${{ github.run_attempt }}-plan
+          path: build/
+      - env:
+          PR_GAP_SHARD: ${{ matrix.id }}
+        run: bash scripts/check-ram-tmp.sh node --import tsx scripts/pr-oracle-gaps.ts run build/pr-gap-plan.json "$PR_GAP_SHARD" "build/pr-gap-$PR_GAP_SHARD"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pr-gap-${{ github.run_attempt }}-${{ matrix.id }}
+          path: build/pr-gap-${{ matrix.id }}/
+          if-no-files-found: error
+
+  report:
+    needs: [plan, shards]
+    if: ${{ !cancelled() && needs.plan.outputs.head != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require successful planning and all selected shards
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARD_RESULT: ${{ needs.shards.result }}
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+        run: test "$PLAN_RESULT" = success && { test "$SHARD_RESULT" = success || { test "$MATRIX" = '[]' && test "$SHARD_RESULT" = skipped; }; }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.plan.outputs.merge }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.18.0
+      - run: npm ci --legacy-peer-deps
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: pr-gap-${{ github.run_attempt }}-*
+          path: build/pr-gap-evidence/
+      - name: Report PR mutation results
+        env:
+          PR_NUMBER: ${{ needs.plan.outputs.pr }}
+          PR_HEAD: ${{ needs.plan.outputs.head }}
+          PR_MERGE: ${{ needs.plan.outputs.merge }}
+        run: |
+          printf 'PR #%s, head `%s`, tested merge `%s`. Optional report after Check.\n\n' "$PR_NUMBER" "$PR_HEAD" "$PR_MERGE" >> "$GITHUB_STEP_SUMMARY"
+          node --import tsx scripts/pr-oracle-gaps.ts aggregate build/pr-gap-evidence/pr-gap-${{ github.run_attempt }}-plan/pr-gap-plan.json build/pr-gap-evidence

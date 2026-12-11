@@ -55,24 +55,29 @@ async function restorePristine(root: string, copiedPackage: string, pristine: Ar
   if (JSON.stringify(await content(copiedPackage)) !== JSON.stringify(pristine)) throw new Error('Recovered oracle package differs from the complete pristine pinned content manifest');
 }
 
-export async function prepareFormattingBaselineRunner(root = process.cwd()): Promise<string> {
+export const prepareFormattingBaselineRunner = (root = process.cwd()) => prepareFormattingRunner('baseline', root);
+export const prepareFormattingMutationRunner = (root = process.cwd()) => prepareFormattingRunner('mutation', root);
+
+async function prepareFormattingRunner(mode: 'baseline' | 'mutation', root: string): Promise<string> {
   const installed = resolve(root, 'node_modules/@tanstack/oracles');
   const installedStat = await lstat(installed);
   if (installedStat.isSymbolicLink() || !installedStat.isDirectory()) throw new Error('Derived formatting runner requires a real installed package directory');
-  const spec = JSON.parse(await readFile(resolve(root, 'scripts/formatting-baseline-runner-manifest.json'), 'utf8'));
-  const patch = await readFile(resolve(root, 'scripts/formatting-baseline-runner.patch'));
+  const pristine = JSON.parse(await readFile(resolve(root, 'scripts/formatting-baseline-runner-manifest.json'), 'utf8'));
+  const spec = mode === 'baseline' ? pristine : JSON.parse(await readFile(resolve(root, 'scripts/formatting-mutation-runner-manifest.json'), 'utf8'));
+  const patchPath = resolve(root, `scripts/formatting-${mode}-runner.patch`);
+  const patch = await readFile(patchPath);
   const manifest = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
   const lock = JSON.parse(await readFile(resolve(root, 'package-lock.json'), 'utf8')).packages?.['node_modules/@tanstack/oracles'];
-  if (spec.schema !== 'blygger-formatting-baseline-runner-v1' || manifest.devDependencies?.['@tanstack/oracles'] !== spec.pin || lock?.version !== spec.pin || lock?.resolved !== spec.resolved || lock?.integrity !== spec.integrity || hash(patch) !== spec.patchSha256) throw new Error('Derived formatting runner pin, integrity, or patch fingerprint differs');
+  if (pristine.schema !== 'blygger-formatting-baseline-runner-v1' || spec.schema !== `blygger-formatting-${mode}-runner-v1` || manifest.devDependencies?.['@tanstack/oracles'] !== pristine.pin || lock?.version !== pristine.pin || lock?.resolved !== pristine.resolved || lock?.integrity !== pristine.integrity || hash(patch) !== spec.patchSha256) throw new Error('Derived formatting runner pin, integrity, or patch fingerprint differs');
   const installedBefore = await content(installed);
-  const before = spec.packageFiles as Array<{path:string;sha256:string}>;
+  const before = pristine.packageFiles as Array<{path:string;sha256:string}>;
   for (const file of spec.files) if (before.find(item => item.path === file.path)?.sha256 !== file.beforeSha256) throw new Error('Pristine oracle runner manifest differs from its patch source: ' + file.path);
   const expectedAfter = before.map(item => ({ ...item, sha256: spec.files.find((file: any) => file.path === item.path)?.afterSha256 ?? item.sha256 }));
   const parent = resolve(root, 'build/formatting-oracle-runner');
   const target = join(parent, spec.patchSha256), receiptPath = join(target, 'derivation.json');
-  const receipt = { schema: spec.schema, source: 'pristine npm installation bound by package-lock integrity and every copied file', pin: spec.pin, integrity: spec.integrity, patchSha256: spec.patchSha256, installed, package: join(target, 'package'), before, after: expectedAfter };
+  const receipt = { schema: spec.schema, source: 'pristine npm installation bound by package-lock integrity and every copied file', pin: pristine.pin, integrity: pristine.integrity, patchSha256: spec.patchSha256, installed, package: join(target, 'package'), before, after: expectedAfter };
   await mkdir(parent, { recursive: true });
-  const staging = await mkdtemp(join(parent, '.baseline-staging-'));
+  const staging = await mkdtemp(join(parent, `.${mode}-staging-`));
   try {
     await cp(installed, join(staging, 'package'), { recursive: true, dereference: false });
     const copied = await content(join(staging, 'package'));
@@ -84,8 +89,8 @@ export async function prepareFormattingBaselineRunner(root = process.cwd()): Pro
       if (JSON.stringify(prior) !== JSON.stringify(receipt) || JSON.stringify(await content(join(target, 'package'))) !== JSON.stringify(expectedAfter)) throw new Error('Existing derived formatting runner differs from its exact content manifest');
       return join(target, 'package');
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    await exec('git', ['apply', '--directory=' + relative(root, join(staging, 'package')), '--check', resolve(root, 'scripts/formatting-baseline-runner.patch')], { cwd: root });
-    await exec('git', ['apply', '--directory=' + relative(root, join(staging, 'package')), resolve(root, 'scripts/formatting-baseline-runner.patch')], { cwd: root });
+    await exec('git', ['apply', '--directory=' + relative(root, join(staging, 'package')), '--check', patchPath], { cwd: root });
+    await exec('git', ['apply', '--directory=' + relative(root, join(staging, 'package')), patchPath], { cwd: root });
     if (JSON.stringify(await content(join(staging, 'package'))) !== JSON.stringify(expectedAfter) || JSON.stringify(await content(installed)) !== JSON.stringify(installedBefore)) throw new Error('Derived or installed runner differs after patch application');
     await writeFile(join(staging, 'derivation.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
     await rename(staging, target);

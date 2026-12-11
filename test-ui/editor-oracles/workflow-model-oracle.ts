@@ -58,6 +58,15 @@ for (const kind of ['clipboard', 'denied', 'paste', 'nativePaste'] as const) {
     workflowCases[`fragment-cleanup-${kind}-${fragment}`] = { ...base, operations: [op({ kind, raw: target, typed: target })] };
   }
 }
+// These paths never consume the generated URL as a link target: cancellation
+// and invalid submission force invalid clipboard text, files retain the native
+// default, and full/inspect only navigate or select. Keep tracker-shaped unused
+// data in the grammar and judge their ordinary no-link behavior.
+for (const kind of ['cancel', 'invalidTyped', 'files', 'full', 'inspect'] as const) {
+  workflowCases[`unused-tracker-${kind}`] = { ...base, operations: [op({ kind,
+    raw: url({ parameters: [{ key: 'ref', value: 'x' }], fragment: 'part?' }),
+  })] };
+}
 
 // Native paste replaces the selected range even when the clipboard is empty.
 // Keep selection/caret/full-range neighbors and continued editing on both hosts.

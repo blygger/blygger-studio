@@ -83,16 +83,23 @@ jobs:
       - if: ${{ !cancelled() && steps.first-worker-shard.outcome != 'skipped' }}
         run: bash scripts/check-ram-tmp.sh npm --ignore-scripts test -- --config=vitest.ci-worker.config.ts --maxWorkers=2 --shard=2/3
   check:
-    needs: [source-check, release-package]
+    needs: [source-check, release-package, publish-oracles, scope]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require source checks and the upgrade test
+      - name: Require source, upgrade and oracle checks
         env:
           SOURCE_RESULT: ${{ needs.source-check.result }}
           UPGRADE_RESULT: ${{ needs.release-package.outputs.upgrade }}
-        run: test "$SOURCE_RESULT" = success && test "$UPGRADE_RESULT" = success
+          PUBLISH_RESULT: ${{ needs.publish-oracles.result }}
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          BROWSER_EXPECTED: ${{ needs.scope.outputs.e2e }}
+        run: |
+          test "$SOURCE_RESULT" = success
+          test "$UPGRADE_RESULT" = success
+          test "$SCOPE_RESULT" = success
+          test "$PUBLISH_RESULT" = success || { test "$BROWSER_EXPECTED" = false && test "$PUBLISH_RESULT" = skipped; }
   worker-tests:
     needs: studio-oracles
     if: ${{ !cancelled() }}
@@ -424,9 +431,41 @@ jobs:
       MUTATION_SUITE: ${{ matrix.suite }}
     steps: *mutation-steps
 
+  publish-oracles:
+    # Reserve an early runner before the formatting matrix claims the queue.
+    # Reuse the scope function locally without waiting for the separate job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+          cache: npm
+      - id: scope
+        run: node scripts/ci-scope.ts "${{ github.event_name }}" "${{ github.base_ref }}"
+      - if: steps.scope.outputs.e2e == 'true'
+        run: npm ci --legacy-peer-deps
+      - if: steps.scope.outputs.e2e == 'true'
+        uses: ./.github/actions/install-chromium
+      - name: Allocate capture output under the OS temporary directory
+        if: steps.scope.outputs.e2e == 'true'
+        run: echo "PUBLISH_ORACLE_OUT=$(mktemp -d)" >> "$GITHUB_ENV"
+      - name: Run both complete publish browser baseline passes
+        if: steps.scope.outputs.e2e == 'true'
+        run: npm run test:oracles:browser:publish -- --baseline-only --out "$PUBLISH_ORACLE_OUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && env.PUBLISH_ORACLE_OUT != '' }}
+        with:
+          name: publish-oracle-baseline
+          path: ${{ env.PUBLISH_ORACLE_OUT }}
+          if-no-files-found: error
+
   ci-time-budget:
     # Wait for every automatic Check lane, including the reusable formatting workflow.
-    needs: [check, scope, oauth-interop, worker-tests, studio-oracles, worker-oracle-baseline, formatting-oracles, e2e, e2e-webkit, browser-oracles]
+    needs: [check, scope, oauth-interop, worker-tests, studio-oracles, worker-oracle-baseline, formatting-oracles, e2e, e2e-webkit, browser-oracles, publish-oracles]
     if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
