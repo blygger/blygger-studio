@@ -14,6 +14,7 @@ import { mathErrors, renderMarkdown } from "./markdown.ts";
 import { MathPublishError } from "./math.ts";
 import { mathFailures, withMathFailures } from "./math-render.ts";
 import { annotateGenerated, applyGeneratedWrappers, parseScopes, stripToOutput, TkPublishError, unresolvedScopes } from "./tk.ts";
+import { alignedProvenance, realign } from "./tk-records.ts";
 import { PRIVATE_TAINT_REASON } from "./private-access.ts";
 import { CommentPublishError, parseComments, sameOutsideComments, type CommentRange } from "./comments.ts";
 import { recordPublishInteractions } from "./interactions.ts";
@@ -334,33 +335,25 @@ export async function keepsPublishedWords(db: D1Database, item: ItemRow, next: s
 }
 
 export async function saveWorkingCopy(db: D1Database, id: string, contentMd: string): Promise<void> {
+  const item = await getItem(db, id);
+  const stored = item && realign(item, contentMd);
   await db
-    .prepare("UPDATE items SET content_md = ?, dirty = 1, updated = CASE WHEN version = 0 THEN ? ELSE updated END, revision = revision + 1 WHERE id = ?")
-    .bind(contentMd, nowIso(), id)
+    .prepare(`UPDATE items SET content_md = ?, ${stored ? "tk_provenance_json = ?, tk_records_json = ?, " : ""}dirty = 1, updated = CASE WHEN version = 0 THEN ? ELSE updated END, revision = revision + 1 WHERE id = ?`)
+    .bind(contentMd, ...(stored ? [stored.provenance, stored.records] : []), nowIso(), id)
     .run();
 }
 
 /**
  * Working-copy-side TK generation provenance (tk-core-plan.md §4/§5, migration
- * 0005) — a cache of per-scope {sources,model,at}, positionally aligned to
- * scope order as of the last /generate call. This is NOT the wire artifact
- * (that's versions.generated_json, emitted at publish); it's the bridge that
- * lets provenance survive from generate-time through to the next publish,
- * since sources resolve to "the latest published version at generation time"
- * (§2.3) rather than being re-resolved at publish like transclusions.
- * Known limitation, documented rather than engineered around: if scopes are
- * reordered/added/removed between generate calls, positional realignment can
- * misattribute provenance to the wrong scope — the same class of fragility
- * the /generate API's own index-based `{scope: n}` addressing already has.
+ * 0005): each scope's {sources,model,at} record, in scope order. This is NOT the
+ * wire artifact (that's versions.generated_json, emitted at publish); it's the
+ * bridge that lets provenance survive from generate-time through to the next
+ * publish, since sources resolve to "the latest published version at generation
+ * time" (§2.3) rather than being re-resolved at publish like transclusions.
+ * Which record is whose after an edit is tk-records.ts's to decide (studio#226).
  */
 export function getTkProvenance(item: ItemRow): (ScopeProvenance | null)[] {
-  if (!item.tk_provenance_json) return [];
-  try {
-    const parsed = JSON.parse(item.tk_provenance_json);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return alignedProvenance(item);
 }
 
 /**
@@ -710,7 +703,7 @@ export async function restoreVersion(db: D1Database, item: ItemRow, version: num
     // The private mark goes with the copy it marked (plan §1 0f law 4): a public version was
     // never published from a tainted copy (law 5), so the provenance it gives back names no
     // private source.
-    db.prepare(`UPDATE items SET content_md = ?, tk_provenance_json = ?, private_taint = 0, stub_of = CASE WHEN ? THEN ? ELSE stub_of END, dirty = ?, revision = revision + 1 WHERE ${guard}`)
+    db.prepare(`UPDATE items SET content_md = ?, tk_provenance_json = ?, tk_records_json = NULL, private_taint = 0, stub_of = CASE WHEN ? THEN ? ELSE stub_of END, dirty = ?, revision = revision + 1 WHERE ${guard}`)
       .bind(discard ? row.source_md ?? row.content_md : row.content_md, discard && sourced ? row.source_provenance_json : null, discard ? 1 : 0, row.stub_of, discard && (sourced || !row.generated_json) ? 0 : 1, ...expected),
   ]);
   if (!results[2].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);

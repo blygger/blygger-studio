@@ -68,10 +68,12 @@ export interface ItemRow {
   /**
    * Working-copy-side cache of per-scope TK generation provenance (migration
    * 0005) — JSON array of `ScopeProvenance | null`, positionally aligned to
-   * the scope order in `content_md` as of the last /generate call. Not a
-   * wire artifact; see model.ts getTkProvenance and item-revision.ts installWorkingCopy.
+   * the scope order in `content_md`, as of the last save whose grammar could be
+   * read. Not a wire artifact; tk-records.ts keeps it aligned.
    */
   tk_provenance_json: string | null;
+  /** What each record was written for, so an edit cannot hand it to another scope (migration 0073, tk-records.ts). */
+  tk_records_json: string | null;
   /** Server-written private taint (migration 0065): 1 while the working copy holds text drawn from a private snapshot. */
   private_taint: number;
   /**

@@ -20,6 +20,32 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+## 0.79.1 — Generated text stays marked when scopes move
+
+**A publish could mark the wrong words as generated** (#226, Aneesh Sathe). The
+studio remembered which `[TK]` scopes a model had written by their position, and
+nothing updated that when scopes moved. Typing, importing, deleting or moving a
+scope above a generated one could publish the author's own words as
+AI-generated and the model's words with no disclosure. Generating a second
+scope above the first lost the first one's record for good, its sources
+included.
+
+A record now follows its scope by what the scope says: its instruction and its
+output. Rewording generated text keeps it disclosed. A scope that is cut, or
+hidden while another is half-typed, keeps its record aside, so pasting or
+undoing brings the disclosure back. A scope replaced whole, instruction and
+output both, is a new scope with no record; so is one whose output was emptied.
+
+**If you have published a post with more than one `[TK]` scope**, check that
+the right text is marked. This release cannot recover a record that was already
+overwritten: discard to the published version, or regenerate, or mark the text
+with `[TK]impyrt=…[/TK]`.
+
+Oracle: `tk-provenance`.
+
+**Migrations:** `0073_tk_records` (one new column on `items`; no data change).
+Contract and SDK unchanged.
+
 ## 0.79.0 — Stale Refs and quote refresh, and replies that say what they answer
 
 **In response to** (ROADMAP row 183). A stub (spec §10.6) names the one item

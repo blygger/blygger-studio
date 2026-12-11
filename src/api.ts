@@ -61,6 +61,7 @@ import { blygItemUrl } from "./importer/util.ts";
 import { siteOrigin } from "./protocol.ts";
 import { parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
 import { unrequestedOutputDirectives } from './tk.ts';
+import { realign } from './tk-records.ts';
 import { parseTangles, partBody, rewriteTangles, tangleLabel, type TangleSpan } from './tangle.ts';
 import { directiveOwnLine, linkInline } from './grammar.ts';
 import { CommentPublishError, withoutComments } from './comments.ts';
@@ -188,9 +189,16 @@ const updateItemOperation = async (context: OperationContext, input: OperationIn
   const changesDraft = body.contentMd !== undefined || body.kind !== undefined || "stubOf" in body;
   const assignments: string[] = [], values: (string | number | null)[] = [];
   if (body.contentMd !== undefined) { assignments.push("content_md = ?"); values.push(body.contentMd); }
+  const stored = body.contentMd === undefined ? null : realign(item, body.contentMd);
   // A caller who could not see a hidden working copy wrote this text from the public version, so
   // the copy it replaces takes its mark and provenance with it (Venkat, session 86).
-  if (body.contentMd !== undefined && !seesPrivate(context.access)) assignments.push("tk_provenance_json = CASE WHEN private_taint = 1 THEN NULL ELSE tk_provenance_json END", "private_taint = 0");
+  if (body.contentMd !== undefined && !seesPrivate(context.access)) {
+    assignments.push(...(["tk_provenance_json", "tk_records_json"] as const).map((column) => `${column} = CASE WHEN private_taint = 1 THEN NULL ELSE ${stored ? "?" : column} END`), "private_taint = 0");
+    if (stored) values.push(stored.provenance, stored.records);
+  } else if (stored) {
+    assignments.push("tk_provenance_json = ?", "tk_records_json = ?");
+    values.push(stored.provenance, stored.records);
+  }
   if (body.kind !== undefined) { assignments.push("kind = ?"); values.push(body.kind); }
   if ("stubOf" in body) { assignments.push("stub_of = ?"); values.push(stubJson); }
   if (body.responses !== undefined) { assignments.push("responses_override = ?"); values.push(body.responses === "default" ? null : Number(body.responses === "show")); }
@@ -393,7 +401,7 @@ const publishItemOperation = async (context: OperationContext, input: OperationI
 
 /** A part as publish() would see it, for the pre-flight's dry run. Never stored. */
 function draftPart(thread: ItemRow, text: string): ItemRow {
-  return { ...thread, id: newId(), revision: 1, kind: "thread", status: "draft", version: 0, content_md: text, dirty: 1, tk_provenance_json: null, stub_of: null, forked_from: null, fork_cite: null, tangled_from: thread.id };
+  return { ...thread, id: newId(), revision: 1, kind: "thread", status: "draft", version: 0, content_md: text, dirty: 1, tk_provenance_json: null, tk_records_json: null, stub_of: null, forked_from: null, fork_cite: null, tangled_from: thread.id };
 }
 
 /** The drafts this thread minted and still names, by quote or by link, in the order it names them. */

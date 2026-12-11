@@ -69,6 +69,7 @@ export const workerOracleProperties = [
   "stale-threads",
   "refresh-run",
   "refresh-schedule",
+  "tk-provenance",
   "blocker-notice",
   "editorial-queue",
   "markdown-work-security",
