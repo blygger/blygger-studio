@@ -38,7 +38,7 @@ import { withOracleStorage } from './oracle-storage.ts';
 import { createDraft, getItem, putSettings } from '../src/model.ts';
 import { runGenerateScope } from '../src/tk-generate.ts';
 
-const OPS = ['hand', 'generate', 'move', 'cut', 'paste', 'half-typed', 'import', 'reword', 'copy', 'instruct', 'publish'] as const;
+const OPS = ['hand', 'generate', 'move', 'cut', 'paste', 'half-typed', 'import', 'reword', 'copy', 'instruct', 'rewrite', 'upgrade', 'publish'] as const;
 type Op = (typeof OPS)[number];
 type Step = { op: Op; x: number; y: number };
 const plans = fc.array(fc.record({ op: fc.constantFrom(...OPS), x: fc.nat(5), y: fc.nat(5) }), { minLength: 1, maxLength: 9 });
@@ -53,7 +53,7 @@ const splice = <T>(list: readonly T[], from: number, drop: number, ...add: T[]):
 const at = (n: number, length: number) => length ? n % length : -1;
 
 /** What each step does to the blocks, and the text saved for it. A step with nothing to act on does nothing. */
-type Act = { kind: 'save'; text: string } | { kind: 'generate'; text: string; scope: number; id: number } | { kind: 'publish' };
+type Act = { kind: 'save'; text: string } | { kind: 'generate'; text: string; scope: number; id: number } | { kind: 'publish' } | { kind: 'upgrade' };
 function run(plan: readonly Step[]) {
   let blocks: Block[] = [], clip: Block[] = [], next = 0;
   const acts: Act[] = [], published: { text: string; model: string }[][] = [], reached = new Set<string>();
@@ -76,6 +76,12 @@ function run(plan: readonly Step[]) {
       else acts.push({ kind: 'generate', scope: position, id, text: blocks.map((b, n) => n === position ? `[TK]${b.instruction}[/TK]` : write(b)).concat('Plain words.').join('\n\n') });
     } else if (op === 'publish') {
       publish();
+    } else if (op === 'upgrade') {
+      // A row from before migration 0073 has only the records by position. It had
+      // nothing kept aside, so a cut generated scope is not in one.
+      if (clip.some((b) => b.kind === 'model')) continue;
+      if (generated()) reached.add('records from before the upgrade');
+      acts.push({ kind: 'upgrade' });
     } else if (op === 'paste') {
       const from = at(x, clip.length);
       if (from === -1) continue;
@@ -106,6 +112,13 @@ function run(plan: readonly Step[]) {
       if (blocks[i].kind === 'model') reached.add('generated scope copied');
       blocks = splice(blocks, to, 0, blocks[i]);
       save();
+    } else if (op === 'rewrite') {
+      // The instruction and some of the words in one save: still the same text under edit.
+      if (blocks[i].kind === 'import') continue;
+      if (blocks[i].kind === 'model') reached.add(y % 2 ? 'generated text rewritten at its start' : 'generated text rewritten at its end');
+      const b = blocks[i];
+      blocks = splice(blocks, i, 1, { ...b, instruction: `${b.instruction} anew`, text: y % 2 ? `so ${b.text}` : `${b.text} still` });
+      save();
     } else {
       if (blocks[i].kind === 'model') reached.add(op === 'reword' ? 'generated text reworded' : 'instruction edited');
       const b = blocks[i];
@@ -133,6 +146,10 @@ async function driver(plan: readonly Step[], observe: (checkpoint: string, value
         observe('published', { status: sent.status, marked, models });
         continue;
       }
+      if (act.kind === 'upgrade') {
+        await env.DB.prepare('UPDATE items SET tk_records_json = NULL WHERE id = ?').bind(id).run();
+        continue;
+      }
       const saved = await apiJson(cookie, 'PATCH', `/blyg/api/items/${id}`, { contentMd: act.text });
       if (saved.status !== 200) observe('save refused', saved.status);
       if (act.kind !== 'generate') continue;
@@ -154,7 +171,7 @@ function check(_plan: readonly Step[], trace: readonly Observation[], expected: 
   return differs('published', LAW, seen, wanted) ?? pass;
 }
 
-const STATES = ['hand scope above a generated one', 'import above a generated one', 'second generate above the first', 'scopes reordered', 'generated scope cut', 'generated scope cut, hand scope after it', 'generated scope pasted back', 'half-typed above a generated scope', 'generated text reworded', 'instruction edited', 'generated scope copied', 'published twice'];
+const STATES = ['hand scope above a generated one', 'import above a generated one', 'second generate above the first', 'scopes reordered', 'generated scope cut', 'generated scope cut, hand scope after it', 'generated scope pasted back', 'half-typed above a generated scope', 'generated text reworded', 'instruction edited', 'generated scope copied', 'published twice', 'records from before the upgrade', 'generated text rewritten at its start', 'generated text rewritten at its end'];
 const S = (op: Op, x = 0, y = 0): Step => ({ op, x, y });
 const G = S('generate');
 const constructed = [
@@ -170,6 +187,12 @@ const constructed = [
   { name: 'cut, half-typed, pasted back', enters: ['generated scope cut', 'generated scope pasted back'], build: () => [G, S('hand', 0, 1), S('cut', 0), S('half-typed'), S('paste')] },
   { name: 'reworded, its instruction edited, then one typed above', enters: ['generated text reworded', 'instruction edited'], build: () => [G, S('reword'), S('instruct'), S('hand')] },
   { name: 'copied, and one of the two cut', enters: ['generated scope copied', 'generated scope cut'], build: () => [G, S('copy', 0, 1), S('cut', 0)] },
+  { name: 'from before the upgrade, a hand scope typed above', enters: ['records from before the upgrade', 'hand scope above a generated one'], build: () => [G, S('upgrade'), S('hand')] },
+  { name: 'from before the upgrade, the two change places', enters: ['records from before the upgrade', 'scopes reordered'], build: () => [S('hand'), G, S('upgrade'), S('move', 0, 1)] },
+  { name: 'from before the upgrade, copied, then half-typed above', enters: ['records from before the upgrade', 'generated scope copied', 'half-typed above a generated scope'], build: () => [G, S('copy', 0, 1), S('upgrade'), S('half-typed'), S('cut', 1)] },
+  { name: 'from before the upgrade, with an import and a hand scope', enters: ['records from before the upgrade'], build: () => [S('import'), G, S('hand', 0, 0), S('upgrade'), S('publish'), S('cut', 0)] },
+  { name: 'rewritten at its end, then one typed above', enters: ['generated text rewritten at its end'], build: () => [G, S('hand', 0, 1), S('rewrite', 0, 0), S('hand')] },
+  { name: 'rewritten at its start, then they change places', enters: ['generated text rewritten at its start'], build: () => [G, S('hand', 0, 1), S('rewrite', 0, 1), S('move', 0, 1)] },
   { name: 'one of two generated is reworded after they change places', enters: ['scopes reordered'], build: () => [G, S('generate', 0, 1), S('move', 0, 1), S('reword', 0), S('reword', 1)] },
 ];
 
@@ -179,7 +202,7 @@ oracleProperty({
   id: 'tk-provenance',
   owns: ['src/tk-records.ts#realign', 'src/tk-records.ts#withGenerated', 'src/tk-records.ts#alignedProvenance'],
   law: {
-    statement: 'For every sequence of scopes typed, generated, imported, moved, cut, pasted, copied, reworded or half-typed in the working copy, each publish marks as generated exactly the outputs of the scopes the server generated or the author imported that are in the text, in order, each with the model that wrote it.',
+    statement: 'For every sequence of scopes typed, generated, imported, moved, cut, pasted, copied, reworded, rewritten or half-typed in the working copy, including one saved before migration 0073, each publish marks as generated exactly the outputs of the scopes the server generated or the author imported that are in the text, in order, each with the model that wrote it.',
     authority: 'studio#226; decision #37 (blygger-spec §5.7); Decision by Venkat Rao (GitHub vgururao), 2026-12-10: records matched by content, unmatched ones kept, nothing moved by a half-typed save.',
     limits: 'No two blocks share words or an instruction unless one is a copy; one edit per save; no source lists, comments or code fences. A scope whose instruction and output are both replaced in one save is another scope.',
   },

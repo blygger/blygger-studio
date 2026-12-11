@@ -57,9 +57,13 @@ function storedRecords(item: Held): Records | null {
 function likeness(a: string, b: string): number {
   const longer = Math.max(a.length, b.length), shorter = Math.min(a.length, b.length);
   if (!shorter) return 0;
-  let head = 0, tail = 0;
-  while (head < shorter && a[head] === b[head]) head++;
-  while (tail < shorter - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  // Counted over a fixed range, never a loop on a condition: no single change can make it endless.
+  const run = (match: (k: number) => boolean) => {
+    const stop = Array.from({ length: shorter }, (_, k) => k).findIndex((k) => !match(k));
+    return stop === -1 ? shorter : stop;
+  };
+  const head = run((k) => a[k] === b[k]);
+  const tail = run((k) => k < shorter - head && a[a.length - 1 - k] === b[b.length - 1 - k]);
   return (head + tail) / longer;
 }
 
