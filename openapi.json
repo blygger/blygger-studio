@@ -3904,6 +3904,13 @@
                 "error"
               ]
             }
+          },
+          "largestGapMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Largest gap in milliseconds between two consecutive publishes of the run, null with fewer than two. A guided target (about a second; readers tolerate 15 s), recorded, never enforced."
           }
         },
         "required": [
@@ -3916,7 +3923,8 @@
           "flags",
           "skipped",
           "deferred",
-          "errors"
+          "errors",
+          "largestGapMs"
         ],
         "description": "One run now, as the schedule would run it (quote-refresh-plan §3.2, §9)."
       },

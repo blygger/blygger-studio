@@ -15,7 +15,12 @@ CREATE TABLE quote_refresh_runs (
   -- JSON: thread ids held back by the per-origin mention cap, for the next run.
   deferred_json TEXT NOT NULL DEFAULT '[]',
   -- JSON: [{thread, error}].
-  errors_json TEXT NOT NULL DEFAULT '[]'
+  errors_json TEXT NOT NULL DEFAULT '[]',
+  -- Largest gap in milliseconds between two consecutive publishes of this run, from
+  -- their versions' published_at; NULL with fewer than two. A guided target, not a law
+  -- (blygger-spec RFC-9 tier 2; first-refusal-plan.md §8.2): about a second, readers
+  -- tolerate 15 s.
+  largest_gap_ms INTEGER
 );
 CREATE INDEX quote_refresh_runs_started ON quote_refresh_runs (started DESC);
 
