@@ -404,7 +404,8 @@ function viewOf(record: RefreshRun, name: Map<string, string>, sourceName: Map<s
     threads: record.threads, quotes: record.quotes, flags: record.flags,
     skipped: record.skipped.map(s => ({ thread: name.get(s.thread) ?? s.thread, reason: s.reason, ...(s.quotes ? { quotes: s.quotes.map(q => `${sourceName.get(q.id) ?? q.id}: ${q.class}${from(q.origin)}`) } : {}) })),
     deferred: record.deferred.map(id => name.get(id) ?? id),
-    errors: record.errors.map(e => name.get(e.thread) ?? e.thread),
+    // A recorded error names its thread and says why.
+    errors: record.errors.map(e => (name.get(e.thread) ?? e.thread) + (e.error ? '' : ' (no reason given)')),
   };
 }
 

@@ -52,10 +52,12 @@
  */
 import fc from 'fast-check';
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
-import { withNotices, type PlacedNotice } from '../src/blocker-notice.ts';
+import { rewriteWithNotices, withNotices, type PlacedNotice } from '../src/blocker-notice.ts';
 
 const IDS = ['0aaaaaaaaaaaaaaaaaaaaaaaaa', '1bbbbbbbbbbbbbbbbbbbbbbbbb', '2ccccccccccccccccccccccccc'] as const;
-type Directive = { id: number; indent: number; label: boolean; passage: number; lazy: boolean };
+/** `follow`: a line straight after the passage, no blank line. A comment to self is removed before publish resolves anything, so the passage ends before it. (A directive line there ends the passage and is a quote of its own, directives.ts quoteExtent.) */
+type Directive = { id: number; indent: number; label: boolean; passage: number; lazy: boolean; follow: number };
+const FOLLOW = ['none', 'comment'] as const;
 type Segment =
   | { kind: 'prose'; text: number }
   | { kind: 'quote' }
@@ -64,12 +66,16 @@ type Segment =
   | { kind: 'instruction'; id: number }
   | { kind: 'directive'; d: Directive }
   | { kind: 'generated'; d: Directive };
-/** `blocked` picks, among the active directives in document order, which are blocked (by index into that list). */
-type Plan = { segments: Segment[]; blocked: number[] };
+/**
+ * `blocked` picks, among the active directives in document order, which are blocked (by index into that list).
+ * `skew` makes the published list disagree with the working copy: 0 agrees, 1 has an extra quote of the first
+ * blocked id, 2 lacks one.
+ */
+type Plan = { segments: Segment[]; blocked: number[]; skew: number };
 
 const PROSE = ['My own words.', `Inline ![[${IDS[0]}]] is not a directive.`, `A link [[${IDS[1]}]] stays.`, '`![[' + IDS[2] + ']]` in code.'];
 // Two sources, so repeated quotes of one source are common.
-const directive: fc.Arbitrary<Directive> = fc.record({ id: fc.integer({ min: 0, max: 1 }), indent: fc.integer({ min: 0, max: 4 }), label: fc.boolean(), passage: fc.integer({ min: 0, max: 2 }), lazy: fc.boolean() });
+const directive: fc.Arbitrary<Directive> = fc.record({ id: fc.integer({ min: 0, max: 1 }), indent: fc.integer({ min: 0, max: 4 }), label: fc.boolean(), passage: fc.integer({ min: 0, max: 2 }), lazy: fc.boolean(), follow: fc.integer({ min: 0, max: 1 }) });
 const segment: fc.Arbitrary<Segment> = fc.oneof(
   fc.record({ kind: fc.constant('prose' as const), text: fc.integer({ min: 0, max: PROSE.length - 1 }) }),
   fc.record({ kind: fc.constant('quote' as const) }),
@@ -79,11 +85,13 @@ const segment: fc.Arbitrary<Segment> = fc.oneof(
   { arbitrary: fc.record({ kind: fc.constant('directive' as const), d: directive }), weight: 3 },
   fc.record({ kind: fc.constant('generated' as const), d: directive }),
 );
-const plans = fc.record({ segments: fc.array(segment, { minLength: 1, maxLength: 7 }), blocked: fc.uniqueArray(fc.integer({ min: 0, max: 6 }), { maxLength: 4 }) });
+const plans = fc.record({ segments: fc.array(segment, { minLength: 1, maxLength: 7 }), blocked: fc.uniqueArray(fc.integer({ min: 0, max: 6 }), { maxLength: 4 }), skew: fc.oneof({ arbitrary: fc.constant(0), weight: 4 }, fc.integer({ min: 1, max: 2 })) });
 
 const notice = (k: number) => `Notice ${k}: a quotation stood here.`;
 const head = (d: Directive) => `${' '.repeat(d.indent)}![[${IDS[d.id]}${d.label ? ' | the label' : ''}]]`;
 const body = (d: Directive) => [head(d), ...Array.from({ length: d.passage }, (_, k) => `> passage line ${k}`), ...(d.passage && d.lazy ? ['lazy continuation'] : [])];
+/** The line after a passage, which stays. */
+const tail = (d: Directive) => d.passage && FOLLOW[d.follow] === 'comment' ? ['/* a tail note */'] : [];
 /** A directive publishes as a quote: under four spaces of indent (four after a blank line is indented code). */
 const resolves = (d: Directive) => d.indent < 4;
 
@@ -95,7 +103,7 @@ function lines(s: Segment, replace?: string): string[] {
     case 'fence': return ['```', `![[${IDS[s.id]}]]`, '```'];
     case 'comment': return ['/* a note to self:', `![[${IDS[s.id]}]]`, '*/'];
     case 'instruction': return [`[TK]summarize`, `![[${IDS[s.id]}]]`, `[=]Generated summary.[/TK]`];
-    case 'directive': return replace !== undefined ? [`[TK]impyrt=${replace}[/TK]`] : body(s.d);
+    case 'directive': return [...(replace !== undefined ? [`[TK]impyrt=${replace}[/TK]`] : body(s.d)), ...(resolves(s.d) ? tail(s.d) : [])];
     // Generated text never starts with indent here: a scope's output is its own document.
     case 'generated': return ['[TK]quote it[=]', ...(replace !== undefined ? [replace] : body({ ...s.d, indent: 0 })), '[/TK]'];
   }
@@ -117,30 +125,52 @@ function actives(plan: Plan) {
 }
 const chosen = (plan: Plan) => { const a = actives(plan); return plan.blocked.filter(k => k < a.length).map(k => ({ ...a[k], k })); };
 
-/** The expected rewrite, from the segments. */
-function model(plan: Plan): string {
-  const blocked = new Map(chosen(plan).map(c => [c.segment, notice(c.k)]));
-  return plan.segments.map((s, i) => lines(s, blocked.get(i)).join('\n')).join('\n\n');
+/** The published version's quoted ids, skewed as the plan says. */
+function published(plan: Plan): string[] {
+  const ids = actives(plan).map(a => IDS[a.id]), first = chosen(plan)[0];
+  if (!first || plan.skew === 0) return ids;
+  return plan.skew === 1 ? [...ids, IDS[first.id]] : ids.filter((id, j) => j !== ids.indexOf(IDS[first.id]));
+}
+/** The expected rewrite and where its new scopes sit among the result's scopes; null when the lists disagree. */
+type Expected = { text: string | null; inserted: number[] | null };
+function model(plan: Plan): Expected {
+  const picked = chosen(plan);
+  if (picked.length && plan.skew !== 0) return { text: null, inserted: null };
+  const blocked = new Map(picked.map(c => [c.segment, notice(c.k)]));
+  const text = plan.segments.map((s, i) => lines(s, blocked.get(i)).join('\n')).join('\n\n');
+  // Scopes in the result: each instruction and generated segment, and each notice written in the author's text.
+  const inserted: number[] = [];
+  let scopes = 0;
+  plan.segments.forEach((s, i) => {
+    if (s.kind === 'directive' && blocked.has(i)) inserted.push(scopes);
+    if (s.kind === 'instruction' || s.kind === 'generated' || (s.kind === 'directive' && blocked.has(i))) scopes++;
+  });
+  return { text, inserted };
 }
 
 function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const notices: PlacedNotice[] = chosen(plan).map(c => ({ id: IDS[c.id], occurrence: c.occurrence, text: notice(c.k) }));
-  observe('rewritten', withNotices(text(plan), notices, actives(plan).map(a => IDS[a.id])));
+  observe('rewritten', withNotices(text(plan), notices, published(plan)));
+  observe('inserted', rewriteWithNotices(text(plan), notices, published(plan))?.inserted ?? null);
 }
 
 const LAW = 'only the blocked occurrences';
-function check(_plan: Plan, trace: readonly Observation[], expected: string) {
-  return differs('rewritten', LAW, trace.find(o => o.checkpoint === 'rewritten')?.value, expected) ?? pass;
+function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
+  return differs('rewritten', LAW, trace.find(o => o.checkpoint === 'rewritten')?.value, expected.text)
+    ?? differs('inserted', LAW, trace.find(o => o.checkpoint === 'inserted')?.value, expected.inserted) ?? pass;
 }
 
 const STATES = [
   'first of two quotes of one source blocked', 'last of two quotes of one source blocked', 'both quotes of one source blocked', 'neither quote of one source blocked',
   'blocked with a passage', 'blocked with a lazy line', 'blocked and labelled', 'blocked and indented below four',
   'blocked inside generated text', 'blocked id also in a fence', 'blocked id also in indented code', 'blocked id also in a comment', 'blocked id also in an instruction',
-  'detached plain quote after a blocked one',
+  'detached plain quote after a blocked one', 'a comment straight after a blocked passage', 'published list has an extra quote', 'published list lacks a quote', 'notice scope among other scopes',
 ];
 function reached(plan: Plan) {
   const out = new Set<string>(), a = actives(plan), picked = chosen(plan), at = new Set(picked.map(c => c.segment));
+  if (picked.length && plan.skew === 1) out.add('published list has an extra quote');
+  if (picked.length && plan.skew === 2) out.add('published list lacks a quote');
+  if (plan.skew === 0 && picked.some(c => plan.segments[c.segment].kind === 'directive') && plan.segments.some(s => s.kind === 'instruction' || s.kind === 'generated')) out.add('notice scope among other scopes');
   for (const id of [0, 1]) {
     const mine = a.filter(x => x.id === id);
     if (mine.length < 2) continue;
@@ -161,6 +191,7 @@ function reached(plan: Plan) {
       if (s.d.label) out.add('blocked and labelled');
       if (s.d.indent > 0) out.add('blocked and indented below four');
       if (plan.segments[c.segment + 1]?.kind === 'quote') out.add('detached plain quote after a blocked one');
+      if (s.d.passage && FOLLOW[s.d.follow] === 'comment') out.add('a comment straight after a blocked passage');
     }
     for (const t of plan.segments) {
       if (t.kind === 'fence' && t.id === c.id) out.add('blocked id also in a fence');
@@ -172,13 +203,16 @@ function reached(plan: Plan) {
   return out;
 }
 
-const D = (id: number, passage = 1, extra: Partial<Directive> = {}): Directive => ({ id, indent: 0, label: false, passage, lazy: false, ...extra });
+const D = (id: number, passage = 1, extra: Partial<Directive> = {}): Directive => ({ id, indent: 0, label: false, passage, lazy: false, follow: 0, ...extra });
 const dir = (d: Directive): Segment => ({ kind: 'directive', d });
 const constructed = [
-  { name: 'two passages of one source, the first blocked', enters: ['first of two quotes of one source blocked', 'blocked with a passage'], build: () => ({ segments: [dir(D(0)), { kind: 'prose' as const, text: 0 }, dir(D(0, 2))], blocked: [0] }) },
-  { name: 'two passages of one source, the last blocked, a detached quote after', enters: ['last of two quotes of one source blocked', 'blocked with a lazy line', 'detached plain quote after a blocked one'], build: () => ({ segments: [dir(D(0)), dir(D(0, 2, { lazy: true })), { kind: 'quote' as const }], blocked: [1] }) },
-  { name: 'both and neither', enters: ['both quotes of one source blocked', 'neither quote of one source blocked', 'blocked and labelled', 'blocked and indented below four'], build: () => ({ segments: [dir(D(0, 1, { label: true })), dir(D(0, 0, { indent: 2 })), dir(D(1)), dir(D(1))], blocked: [0, 1] }) },
-  { name: 'inert copies of the blocked id around a generated quote', enters: ['blocked inside generated text', 'blocked id also in a fence', 'blocked id also in a comment', 'blocked id also in an instruction', 'blocked id also in indented code'], build: () => ({ segments: [{ kind: 'fence' as const, id: 0 }, { kind: 'comment' as const, id: 0 }, { kind: 'instruction' as const, id: 0 }, dir(D(0, 1, { indent: 4 })), { kind: 'generated' as const, d: D(0, 2) }, dir(D(0))], blocked: [0] }) },
+  { name: 'two passages of one source, the first blocked', enters: ['first of two quotes of one source blocked', 'blocked with a passage'], build: () => ({ segments: [dir(D(0)), { kind: 'prose' as const, text: 0 }, dir(D(0, 2))], blocked: [0], skew: 0 }) },
+  { name: 'two passages of one source, the last blocked, a detached quote after', enters: ['last of two quotes of one source blocked', 'blocked with a lazy line', 'detached plain quote after a blocked one'], build: () => ({ segments: [dir(D(0)), dir(D(0, 2, { lazy: true })), { kind: 'quote' as const }], blocked: [1], skew: 0 }) },
+  { name: 'both and neither', enters: ['both quotes of one source blocked', 'neither quote of one source blocked', 'blocked and labelled', 'blocked and indented below four'], build: () => ({ segments: [dir(D(0, 1, { label: true })), dir(D(0, 0, { indent: 2 })), dir(D(1)), dir(D(1))], blocked: [0, 1], skew: 0 }) },
+  { name: 'inert copies of the blocked id around a generated quote', enters: ['blocked inside generated text', 'blocked id also in a fence', 'blocked id also in a comment', 'blocked id also in an instruction', 'blocked id also in indented code'], build: () => ({ segments: [{ kind: 'fence' as const, id: 0 }, { kind: 'comment' as const, id: 0 }, { kind: 'instruction' as const, id: 0 }, dir(D(0, 1, { indent: 4 })), { kind: 'generated' as const, d: D(0, 2) }, dir(D(0))], blocked: [0], skew: 0 }) },
+  { name: 'a comment straight after a blocked passage', enters: ['a comment straight after a blocked passage', 'notice scope among other scopes'], build: () => ({ segments: [{ kind: 'instruction' as const, id: 1 }, dir(D(0, 1, { follow: 1 })), dir(D(1, 2))], blocked: [0, 1], skew: 0 }) },
+  { name: 'published lists that disagree', enters: ['published list has an extra quote'], build: () => ({ segments: [dir(D(0)), dir(D(0))], blocked: [1], skew: 1 }) },
+  { name: 'a published list short of one', enters: ['published list lacks a quote'], build: () => ({ segments: [dir(D(0)), dir(D(1))], blocked: [0], skew: 2 }) },
 ];
 
 const replaceRewritten = (trace: readonly Observation[], f: (s: string) => string) => trace.map(o => o.checkpoint === 'rewritten' ? { ...o, value: f(String(o.value)) } : o);
@@ -196,6 +230,8 @@ oracleProperty({
     { name: 'the passage left behind', law: LAW, history: { constructed: 'two passages of one source, the last blocked, a detached quote after' }, corrupt: trace => replaceRewritten(trace, s => s.replace('[/TK]', '[/TK]\n> passage line 0')) },
     { name: 'every quote of the blocked source replaced', law: LAW, history: { constructed: 'two passages of one source, the first blocked' }, corrupt: trace => replaceRewritten(trace, s => s.replace(/!\[\[0a+\]\]\n> passage line 0\n> passage line 1/, '[TK]impyrt=x[/TK]')) },
     { name: 'an inert comment changed', law: LAW, history: { constructed: 'inert copies of the blocked id around a generated quote' }, corrupt: trace => replaceRewritten(trace, s => s.replace(`/* a note to self:\n![[${IDS[0]}]]`, '/* a note to self:\n[TK]impyrt=x[/TK]')) },
+    { name: 'a notice scope placed at the wrong index', law: LAW, history: { constructed: 'a comment straight after a blocked passage' }, corrupt: trace => trace.map(o => o.checkpoint === 'inserted' ? { ...o, value: [0, 1] } : o) },
+    { name: 'a guess when the lists disagree', law: LAW, history: { constructed: 'published lists that disagree' }, corrupt: trace => replaceRewritten(trace, () => 'guessed') },
     { name: 'a detached quotation consumed', law: LAW, history: { constructed: 'two passages of one source, the last blocked, a detached quote after' }, corrupt: trace => replaceRewritten(trace, s => s.replace('\n\n> A plain quote of my own.', '')) },
   ],
 });

@@ -87,7 +87,7 @@ import { apiJson, login } from './helpers.ts';
 
 // ---- Histories -------------------------------------------------------------
 type Instruction = { op: number; a: number; b: number; flag: boolean };
-const instruction = fc.record({ op: fc.integer({ min: 0, max: 15 }), a: fc.nat(2), b: fc.integer({ min: 0, max: 63 }), flag: fc.boolean() });
+const instruction = fc.record({ op: fc.integer({ min: 0, max: 15 }), a: fc.nat(2), b: fc.integer({ min: 0, max: 127 }), flag: fc.boolean() });
 const histories = fc.array(instruction, { minLength: 1, maxLength: 12 });
 
 type Source = 0 | 1 | 2; // 0, 1 own fragments; 2 imported from "Them"
@@ -95,7 +95,7 @@ const SOURCES: Source[] = [0, 1, 2];
 type Part = 'whole' | 0 | 1;
 type Quote = { source: Source; part: Part };
 type Action =
-  | { op: 'publish thread'; thread: number; quotes: Quote[] }
+  | { op: 'publish thread'; thread: number; quotes: Quote[]; pasted: boolean }
   | { op: 'new version'; source: Source; remove: Part }
   | { op: 'withdraw source'; source: Source; retain: boolean }
   | { op: 'second subscription' }
@@ -117,7 +117,8 @@ type Plan = { actions: Action[] };
 const PASSAGES = ['Drop.', 'Lose.'] as const;
 type SourceState = { version: number; passages: [boolean, boolean]; gone: null | 'withdrawn' | 'unsubscribed'; retained: boolean; ambiguous: boolean };
 type Line = { quote: Quote; baked: number } | { notice: string };
-type ThreadState = { lines: Line[]; dirty: boolean; withdrawn: boolean; at: number; edits: number; revision: number; version: number; generated: number; published: Quote[] };
+/** `pasted`: the thread opens with pasted generated text whose positional TK provenance is recorded (model.ts getTkProvenance). */
+type ThreadState = { lines: Line[]; pasted: boolean; provenance: ('generated' | null)[] | null; dirty: boolean; withdrawn: boolean; at: number; edits: number; revision: number; version: number; generated: number; published: Quote[] };
 type Entry = { kind: 'flag'; thread: string; quote: string; oldText: string; newText: string; label: string } | { kind: 'blocked'; thread: string; blockers: string[] };
 type State = { sources: SourceState[]; threads: (ThreadState | null)[]; clock: number; queue: Entry[]; dismissed: number };
 const fresh = (): State => ({ sources: SOURCES.map(() => ({ version: 1, passages: [true, true], gone: null, retained: false, ambiguous: false })), threads: [null, null, null], clock: 0, queue: [], dismissed: 0 });
@@ -159,8 +160,9 @@ const partName = (q: Quote) => q.part === 'whole' ? `source ${q.source}` : `sour
 
 /** The thread's working copy: each quote's directive (and passage) or its notice; then the comment. */
 const directive = (q: Quote) => q.part === 'whole' ? `![[source ${q.source}]]` : `![[source ${q.source}]]\n> ${PASSAGES[q.part]}`;
-const workingCopy = (k: number, t: Pick<ThreadState, 'lines' | 'edits'>) =>
-  [...t.lines.map(l => 'quote' in l ? directive(l.quote) : l.notice), `Comment ${k} e${t.edits}.`].join('\n\n');
+const PASTED = '[TK]impyrt=Pasted words.[/TK]';
+const workingCopy = (k: number, t: Pick<ThreadState, 'lines' | 'edits' | 'pasted'>) =>
+  [...(t.pasted ? [PASTED] : []), ...t.lines.map(l => 'quote' in l ? directive(l.quote) : l.notice), `Comment ${k} e${t.edits}.`].join('\n\n');
 /** The notice for one blocked quote, as plan §9.3 (b) words it: class, the source as this blyg holds it, and when it went. */
 function notice(state: State, q: Quote, cls: Status): string {
   const s = state.sources[q.source];
@@ -174,7 +176,7 @@ function publishThread(state: State, k: number) {
   const t = state.threads[k]!;
   for (const l of t.lines) if ('quote' in l) l.baked = held(state.sources[l.quote.source]);
   t.dirty = false; t.at = ++state.clock; t.version++; t.revision++;
-  t.published = quotes(t).map(l => l.quote); t.generated = t.lines.filter(l => 'notice' in l).length;
+  t.published = quotes(t).map(l => l.quote); t.generated = t.lines.filter(l => 'notice' in l).length + (t.pasted ? 1 : 0);
   state.queue = state.queue.filter(e => !(e.kind === 'blocked' && e.thread === `thread ${k}`));
 }
 function markBlocked(state: State, k: number, blockers: string[]) {
@@ -184,11 +186,11 @@ function markBlocked(state: State, k: number, blockers: string[]) {
 const quoteText = (versions: Versions, q: Quote, v: number) => q.part === 'whole' ? sourceText(v, versions.get(key(q.source, v))!) : PASSAGES[q.part];
 
 type Result = true | false | 'nothing blocked' | 'unpublished edits' | 'not a published thread' | 'changed' | 'publish failed' | { status: number };
-type ThreadView = { copy: string; dirty: boolean; revision: number; version: number; quotes: string[]; generated: number; withdrawn: boolean };
+type ThreadView = { copy: string; dirty: boolean; revision: number; version: number; quotes: string[]; generated: number; withdrawn: boolean; provenance: ('generated' | null)[] | null };
 type StepView = { queue: Entry[]; results?: Result[]; threads: (ThreadView | null)[]; requeued?: number };
 const view = (state: State): (ThreadView | null)[] => state.threads.map((t, k) => t && {
   copy: workingCopy(k, t), dirty: t.dirty, revision: t.revision, version: t.version,
-  quotes: t.withdrawn ? [] : t.published.map(partName), generated: t.withdrawn ? 0 : t.generated, withdrawn: t.withdrawn,
+  quotes: t.withdrawn ? [] : t.published.map(partName), generated: t.withdrawn ? 0 : t.generated, withdrawn: t.withdrawn, provenance: t.provenance && [...t.provenance],
 });
 
 /** The standard notice for thread k, alone: its result, applied to the state. */
@@ -204,7 +206,10 @@ function applyNotice(state: State, versions: Versions, k: number, mode: 'plain' 
   if (race) return 'changed';
   // The rewrite is saved, the publish fails, and the working copy it replaced is put back.
   if (mode === 'fail') { t.revision += 2; return 'publish failed'; }
+  const noticed = quotes(t).filter(l => BLOCKING.includes(status(state, versions, l.quote, l.baked))).length;
   t.lines = t.lines.map(l => { if (!('quote' in l)) return l; const s = status(state, versions, l.quote, l.baked); return BLOCKING.includes(s) ? { notice: notice(state, l.quote, s) } : l; });
+  // Each notice is a new scope after the pasted one; provenance takes a null for it, and the pasted entry stays first.
+  if (t.provenance) t.provenance.push(...Array.from({ length: noticed }, () => null));
   t.revision++;
   publishThread(state, k);
   return true;
@@ -226,7 +231,7 @@ function withdrawThread(state: State, k: number) {
 function apply(state: State, versions: Versions, action: Action): StepView {
   let results: Result[] | undefined, requeued: number | undefined;
   switch (action.op) {
-    case 'publish thread': state.threads[action.thread] = { lines: action.quotes.map(quote => ({ quote, baked: 0 })), dirty: false, withdrawn: false, at: 0, edits: 0, revision: -1, version: -1, generated: 0, published: [] }; publishThread(state, action.thread); break;
+    case 'publish thread': state.threads[action.thread] = { lines: action.quotes.map(quote => ({ quote, baked: 0 })), pasted: action.pasted, provenance: action.pasted ? ['generated'] : null, dirty: false, withdrawn: false, at: 0, edits: 0, revision: -1, version: -1, generated: 0, published: [] }; publishThread(state, action.thread); break;
     case 'new version': {
       const s = state.sources[action.source]; s.version++;
       if (action.remove !== 'whole') s.passages[action.remove] = false;
@@ -294,7 +299,8 @@ function decode(ins: Instruction, state: State, versions: Versions): Action | nu
         ? (ins.b & 16 ? [1, 0] as const : [0, 1] as const).map(part => ({ source, part }))
         : SOURCES.filter(x => ins.b & (1 << x)).map(x => ({ source: x, part: ins.b & 8 && x !== 1 ? (ins.b & 16 ? 1 : 0) : 'whole' }));
       const qs = picked.filter(q => quotable(state, versions, q));
-      return qs.length ? { op: 'publish thread', thread: k, quotes: qs } : null;
+      // b ≥ 64: the thread opens with pasted generated text.
+      return qs.length ? { op: 'publish thread', thread: k, quotes: qs, pasted: (ins.b & 64) !== 0 } : null;
     }
     // (b >> 2) % 3: 0 keeps both passages, 1 removes 'Drop.', 2 removes 'Lose.'.
     case 1: return !s.gone && !s.ambiguous ? { op: 'new version', source, remove: PARTS[(ins.b >> 2) % 3] } : null;
@@ -361,12 +367,13 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
       return out;
     };
     const byId = (text: string) => text.replace(/source (\d)/g, (_m, s) => ids[Number(s)]);
-    const textOf = (k: number, t: Pick<ThreadState, 'lines' | 'edits'>) => byId(workingCopy(k, t));
+    const textOf = (k: number, t: Pick<ThreadState, 'lines' | 'edits'>) => byId(workingCopy(k, { ...t, pasted: state.threads[k]?.pasted ?? false }));
     const stamp = async (k: number) => {
       await env.DB.prepare("UPDATE versions SET published_at = ? WHERE item_id = ? AND version = (SELECT version FROM items WHERE id = ?)").bind(new Date(T0 + state.threads[k]!.at * 60_000).toISOString(), threads[k], threads[k]).run();
     };
     const item = async (k: number) => (await env.DB.prepare('SELECT * FROM items WHERE id = ?').bind(threads[k]).first<ItemRow>())!;
-    const named = (r: ActionResult): Result => r.ok ? true
+    // A success that publishes (a notice, a withdrawal) names the version it published; a mark publishes nothing.
+    const named = (r: ActionResult, publishes = true): Result => r.ok ? (!publishes || typeof r.version === 'number' ? true : 'publish failed')
       : /unpublished edits/.test(r.error) ? 'unpublished edits'
       : /nothing in this thread is blocked/.test(r.error) ? 'nothing blocked'
       : /is not a published thread/.test(r.error) ? 'not a published thread'
@@ -374,7 +381,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
       : 'publish failed';
     const action$ = async (body: { action: string; threads: number[] }) => {
       const res = await call('POST', '/editorial-queue/actions', { action: body.action, threads: body.threads.map(k => threads[k]) });
-      return res.status === 200 ? (res.json.results as ActionResult[]).map(named) : [{ status: res.status } as Result];
+      return res.status === 200 ? (res.json.results as ActionResult[]).map(r => named(r, body.action !== 'mark')) : [{ status: res.status } as Result];
     };
     const threadViews = async (): Promise<(ThreadView | null)[]> => Promise.all([0, 1, 2].map(async k => {
       if (!threads[k]) return null;
@@ -384,6 +391,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
       return {
         copy: roles(row.content_md), dirty: row.dirty === 1, revision: row.revision - base[k].revision, version: row.version - base[k].version,
         quotes: entries.map(e => roles(e.id) + (e.selector ? ` "${e.selector.exact}"` : '')), generated: (JSON.parse(v?.generated_json ?? '[]') as unknown[]).length, withdrawn: row.status === 'withdrawn',
+        provenance: row.tk_provenance_json === null ? null : (JSON.parse(row.tk_provenance_json) as unknown[]).map(e => e ? 'generated' as const : null),
       };
     }));
     for (const [step, action] of actions.entries()) {
@@ -392,8 +400,10 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
       switch (action.op) {
         case 'publish thread': {
           const lines = action.quotes.map(quote => ({ quote, baked: 0 }));
-          const id = (await ok('POST', '/items', { kind: 'thread', contentMd: textOf(action.thread, { lines, edits: 0 }) })).id as string;
+          const id = (await ok('POST', '/items', { kind: 'thread', contentMd: byId(workingCopy(action.thread, { lines, edits: 0, pasted: action.pasted })) })).id as string;
           await ok('POST', `/items/${id}/publish`, {}); threads[action.thread] = id;
+          // The pasted text's provenance, as an import of generated text records it.
+          if (action.pasted) await env.DB.prepare('UPDATE items SET tk_provenance_json = ? WHERE id = ?').bind(JSON.stringify([{ sources: [], model: 'pasted-model', at: '2026-01-01T00:00:00Z' }]), id).run();
           const row = await item(action.thread); base[action.thread] = { revision: row.revision, version: row.version };
           break;
         }
@@ -454,7 +464,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
           });
           // Refused before its write (nothing blocked, or edits already there): the save had nothing to race, so it lands now.
           if (!out[0].ok && !/changed while/.test(out[0].error)) await ok('PATCH', `/items/${read.id}`, { contentMd: textOf(action.thread, { lines: t.lines, edits: t.edits + 1 }) });
-          results = out.map(named);
+          results = out.map(r => named(r));
           break;
         }
         case 'edit thread': { const t = state.threads[action.thread]!; await ok('PATCH', `/items/${threads[action.thread]}`, { contentMd: textOf(action.thread, { lines: t.lines, edits: t.edits + 1 }) }); break; }
@@ -542,7 +552,7 @@ const STATES = [
   'blocked by a run', 'marked by the owner', 'mark refused', 'closed by a publish', 'closed by withdrawal',
   'notice applied', 'notice refused for edits', 'notice refused for nothing blocked', 'notice for one of two passages', 'second notice keeps the first', 'repeat notice refused', 'notice lost to a save', 'notice publish failed',
   'notice for an own withdrawal', 'notice for an import withdrawal', 'notice for a gone source', 'notice for an ambiguous source', 'notice for a removed passage',
-  'bulk of two', 'bulk with a withdrawn thread', 'bulk in reverse order', 'editorial withdrawal requeues',
+  'bulk of two', 'bulk with a withdrawn thread', 'bulk in reverse order', 'editorial withdrawal requeues', 'notice after pasted text',
 ];
 /** Entries keyed stably: a reach is a new key, or a key whose count grew. */
 const counts = (queue: Entry[]) => { const m = new Map<string, number>(); for (const e of queue) { const k = JSON.stringify(e); m.set(k, (m.get(k) ?? 0) + 1); } return m; };
@@ -579,7 +589,8 @@ function reached(plan: Plan, _trace: readonly Observation[], expected: StepView[
         if (!was || !is || was.withdrawn) return;
         const base = (q: string) => q.split(' "')[0];
         if (r[j] === true && was.quotes.some(q => was.quotes.filter(x => base(x) === base(q)).length >= 2 && is.quotes.some(x => base(x) === base(q)))) out.add('notice for one of two passages');
-        if (r[j] === true && was.generated > 0) out.add('second notice keeps the first');
+        if (r[j] === true && was.generated > (was.provenance ? 1 : 0)) out.add('second notice keeps the first');
+        if (r[j] === true && was.provenance) out.add('notice after pasted text');
         if (r[j] === 'nothing blocked' && was.generated > 0) out.add('repeat notice refused');
         if (r[j] === true) {
           if (/an earlier post here.*withdrawn on/.test(is.copy) && !/an earlier post here.*withdrawn on/.test(was.copy)) out.add('notice for an own withdrawal');
@@ -617,6 +628,8 @@ const constructed = [
   { name: 'notice for an unsubscribed source', enters: ['notice for a gone source'], build: () => [I(0, 0, 4, false), I(11, 0, 0, true), I(6, 0, 1, false)] },
   { name: 'two passages of one source: one removed, noticed, then the other', enters: ['notice for one of two passages', 'second notice keeps the first', 'repeat notice refused', 'notice applied'], build: () => [TWO_PASSAGES, I(1, 0, 6, false), I(6, 0, 1, false), I(6, 0, 1, false), I(1, 0, 9, false), I(6, 0, 1, false)] },
   { name: 'two passages of one source re-baked, the owner publishing before flags', enters: ['flags for two passages of one source', 'owner publish before flags'], build: () => [TWO_PASSAGES, I(1, 0, 0, false), I(3, 0, 0, true)] },
+  { name: 'the later passage blocked first, behind a quote of another source', enters: ['notice for one of two passages', 'notice applied'], build: () => [TWO_PASSAGES, I(0, 1, 3, false), I(1, 0, 9, false), I(2, 0, 1, true), I(6, 0, 3, false)] },
+  { name: 'a notice in a thread that opens with pasted generated text', enters: ['notice applied', 'notice after pasted text'], build: () => [I(0, 0, 64 + 1, false), I(0, 1, 1, false), I(2, 0, 0, true), I(6, 0, 3, false)] },
   { name: 'a save lands while a notice is applied', enters: ['notice lost to a save'], build: () => [I(0, 0, 1, false), I(2, 0, 0, true), I(13, 0, 0, false)] },
   { name: 'the notice\'s publish fails', enters: ['notice publish failed'], build: () => [I(0, 0, 1, false), I(2, 0, 0, true), I(14, 0, 0, false)] },
   { name: 'a mixed batch with a withdrawn thread, then an editorial withdrawal', enters: ['bulk with a withdrawn thread', 'bulk of two', 'editorial withdrawal requeues'], build: () => [I(0, 0, 4, false), I(0, 1, 4, false), I(0, 2, 4, false), I(9, 0, 0, true), I(2, 0, 2, true), I(5, 0, 3, true), I(6, 0, 3, false), I(15, 2, 0, true)] },
