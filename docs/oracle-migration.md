@@ -1,8 +1,11 @@
 # Oracle framework migration
 
-All 38 original product oracle suites use `@tanstack/oracles`, pinned to
-TanStack/oracles commit `97a4e7a8e4b870c269bff297a16bf8435d258640` through
-`https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@97a4e7a`.
+All 38 original product oracle suites use `@tanstack/oracles`, now pinned to
+release `0.0.7` (TanStack/oracles commit
+`8b8a3d1ee4dcfffcc331069c9d2026e39d054902`). The ESLint plugin remains at its
+latest release, `0.0.1`. The original migration used preview commit `97a4e7a`.
+The local runner extensions are rebased onto 0.0.7; their proposed upstream
+contracts are recorded in [the upstream proposal](oracles-upstream-proposal.md).
 The [inventory](oracle-migration.json) records the original files, current
 implementations and property IDs. Setup adds cancellation work boundaries and
 an API sunset oracle: 37 Worker files, two Studio files and one browser file.
@@ -94,7 +97,9 @@ It preserves operation and cleanup failures separately.
 The pinned framework capture harness expects writable Node filesystem namespaces
 and resource enumeration. `scripts/oracles-cloudflare.ts` adapts capture writes
 through a local Miniflare service binding restricted to the active temporary
-report directory. A SHA-256 guard rejects a changed upstream harness. Framework
+report directory. SHA-256 guards reject changed upstream capture and input
+harnesses. Their filesystem wrappers use mutable local facades because Workerd
+keeps builtin module namespaces immutable. Framework
 instrumentation and verdicts remain active. Workerd is conservatively I/O-bound;
 Node resource-idleness and work-ratio conclusions are unavailable there.
 
@@ -107,10 +112,12 @@ switch is insufficient for this bundle boundary.
 
 ## Lint and CI
 
-Framework and plugin both use pkg.pr.new commit `97a4e7a`:
-
-- `https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@97a4e7a`
-- `https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@97a4e7a`
+The framework uses the exact npm release `@tanstack/oracles@0.0.7`; the plugin
+uses `@tanstack/eslint-plugin-oracles@0.0.1`. Preview URLs are no longer used.
+Oracles now ships a private compiler API under its own `dist/`; the hopper
+mutation campaign loads that API through `cliTypeScript()` rather than depending
+on the removed hoisted `typescript-for-tanstack-oracles` alias. The project
+TypeScript version is unchanged.
 
 ESLint 9 uses the recommended and production presets with TypeScript parser 8,
 without formatting rules or rule disables. Maintained SDK files are included;
@@ -310,3 +317,23 @@ lint, migration preservation and release metadata pass. The focused
 mounted-API gate passes all 13 checks with stable repeats, rejects
 `oauth.ts:M1`, and reports zero gaps, nonprovisional. Contract 5.13.0,
 SDK 0.19.0, TypeScript 5.9.3 and the framework/plugin pin remain intact.
+
+## 0.0.7 upgrade verification (2026-12-11)
+
+The branch starts at upstream/main `81efb15`. The release was built from its
+tagged commit for local and Arca installs. The complete 206-file formatting
+manifest matches the published artifact, whose SHA-512 matches the lockfile.
+`pnpm pack` normalizes the git-built package metadata to the published order;
+no local file dependency is retained in either committed manifest.
+
+Build, all three TypeScript configs, and the complete oracle ESLint check pass.
+The classification/formatting/compiler-worker adapter tests pass (22 tests).
+The CI time-budget oracle runs 697 tests per baseline and judges 260 mutations:
+197 kills, 2 compiler-invalid, 61 unowned warnings, and 0 open gaps. The
+Worker/D1 pagination authored control is rejected at the complete-walk law,
+and its captured failure replays successfully (`npm run test:oracles:runtime`).
+The Worker gap run passes all 59 files (3,617 tests) in both baseline passes,
+with zero nondeterminism. Its one sampled mutation is compiler-invalid, with
+zero gaps; this is not a complete Worker mutation audit. The migration inventory
+check also passes. The heavy checks ran on Arca. This upgrade changes test
+infrastructure only.

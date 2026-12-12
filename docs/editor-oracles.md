@@ -1,6 +1,6 @@
 # Editor formatting oracles
 
-The formatting suite uses `@tanstack/oracles`, pinned to `97a4e7a`. Production formatting executes in a browser. Independent models and comparisons run in Node. Playwright delivers real keys, toolbar actions and paste through React; it also runs direct formatting helpers in browser textareas.
+The formatting suite uses `@tanstack/oracles`, pinned to release `0.0.7`. Production formatting executes in a browser. Independent models and comparisons run in Node. Playwright delivers real keys, toolbar actions and paste through React; it also runs direct formatting helpers in browser textareas.
 
 ## Run the suite
 

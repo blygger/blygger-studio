@@ -103,7 +103,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@playwright/test": "^1.65.1",
     "@tanstack/eslint-plugin-oracles": "0.0.1",
-    "@tanstack/oracles": "0.0.1",
+    "@tanstack/oracles": "0.0.7",
     "@types/js-yaml": "^4.0.9",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.11",

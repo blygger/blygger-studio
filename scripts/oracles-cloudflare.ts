@@ -1,4 +1,4 @@
-/** Test-only adapter for @tanstack/oracles 0.0.1.
+/** Test-only adapter for @tanstack/oracles 0.0.7.
  * Workerd has a virtual filesystem and immutable builtin module namespaces.
  * Keep the framework's instrumentation, assertions, verdicts and routes intact;
  * send its capture writes to the host through a local Miniflare service binding.
@@ -59,12 +59,19 @@ export function cloudflareOracleTest(options: Parameters<typeof cloudflareTest>[
   return plugin;
 }
 
-const captureDigest = '2e9c1f0bde008b622566d39a5c9812a4b1dab165afe009d59022c4a5b4c8b5b4';
-const baselineCaptureDigest = 'cff4ee03837ac9aab3df77e511e2c9ffd39cc4fceaee9cb3dcd1767c104b2307';
+const captureDigest = '530ce3c31cca50450c4bca66eed3659d9a50e61c57baa128577afb815405b083';
+const baselineCaptureDigest = '2df2f1bafc9bc9611f7c27ac7338638ae7a6204ac9a4574380f93a8ec4786ffb';
 export function cloudflareOracleCapture(): Plugin {
   return {
     name: 'blygger-cloudflare-oracle-capture', enforce: 'pre',
     transform(code, id) {
+      if (id.endsWith('/inputs.mjs')) {
+        if (createHash('sha256').update(code).digest('hex') !== '2fd580fa9ec64db92a5f086bd067bc524853f1e0d6350c21c7c9e243e25975bb') throw new Error('The oracle input harness changed. Revalidate the Cloudflare adapter.');
+        // Workerd's module namespaces are immutable, and its filesystem is
+        // virtual. Keep the watcher on a local facade, as for capture writes.
+        return code.replace("import fs from 'node:fs'", "import inputFs from 'node:fs'\nconst fs = { ...inputFs, promises: { ...inputFs.promises } }")
+          .replaceAll('syncBuiltinESMExports()', 'void 0');
+      }
       if (!id.endsWith('/capture-setup.mjs')) return;
       const digest = createHash('sha256').update(code).digest('hex');
       if (digest !== captureDigest && digest !== baselineCaptureDigest) throw new Error('The oracle capture harness changed. Revalidate the Cloudflare adapter before using this framework version.');
@@ -74,8 +81,8 @@ export function cloudflareOracleCapture(): Plugin {
         // Node's async resource lists cannot see Workerd RPC. A copy can
         // still hit its backstop, but it cannot be judged idle from that list.
         .replace(/const testsIo = \(\) =>[\s\S]*?\n  \)/, 'const testsIo = () => true')
-        .replace('\n  clocked = false', '\n  clocked = true')
-        .replace("import fs, { appendFileSync, readFileSync } from 'node:fs'", `import captureFs, { readFileSync } from 'node:fs'
+        .replace('\n  clocked = nativeUncacheable', '\n  clocked = true')
+        .replace(/import fs, \{\n  appendFileSync,([\s\S]*?)\} from 'node:fs'/, `import captureFs, {$1} from 'node:fs'
 const fs = { ...captureFs, promises: { ...captureFs.promises } }
 let captureWrites = Promise.resolve()
 const appendFileSync = (file, data) => { captureWrites = captureWrites.then(async () => {
