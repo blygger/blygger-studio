@@ -360,3 +360,25 @@ The original full Worker evidence has `reused: 0, computed: 118`; the original
 CI-budget report also records zero reused evidence. These are distinct checks.
 The existing output-only allowed-choice policy stays unchanged, with its
 captured-work question retained in upstream issue 453.
+
+### Allowed certificates preserve captured work
+
+Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-11: allowed
+certificates require unchanged captured work. The classification helper now
+compares each candidate test's nonnegative safe integer call count with both
+unmutated passes, including tests whose output did not change. Native background
+metadata has no test count and remains metadata.
+
+The expanded `allowed-observation-classification` oracle failed on the prior
+helper for increased, decreased, missing and malformed work. A separate row's
+work change also fails. The repaired helper preserves valid allowances at zero
+and `Number.MAX_SAFE_INTEGER`, and with unchanged sibling tests. Missing
+baseline records and disagreement between baseline passes cannot support a
+certificate. The model predicts numeric admissibility and equality independently
+from the classifier. Its new calibration deliberately certifies extra work and
+is rejected.
+
+The native capture control retains an equal-work message allowance. Its authored
+extra-work variant preserves the exact assertion trace and allowed invariant,
+increases captured calls, and receives no allowance. The capture control runs
+through the installed gap runner; it includes the native background metadata.

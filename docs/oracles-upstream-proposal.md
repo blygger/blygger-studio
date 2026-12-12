@@ -44,7 +44,9 @@ Potential laws:
    project's compiler and config; that result contributes zero oracle kills.
 2. For every accepted variation, its only observable differences lie within an
    explicitly declared domain, and all other recorded observations and assertion
-   semantics agree. Unsupported evidence cannot justify acceptance.
+   semantics agree. Captured test call counts must be valid and equal across both
+   baseline passes and the candidate, including unchanged-output test rows.
+   Unsupported evidence cannot justify acceptance.
 
 Authority: Studio's existing classification contract and controls in
 `docs/oracle-classifications-190.md`, `test-ui/classification-patch.test.ts`,
@@ -99,17 +101,16 @@ The 0.0.7 Worker integration also bridges guarded replay witnesses from
 `dist/esm/oracle-replay-witness.js` to the exact host-selected temporary channel.
 Workerd filesystem writes alone cannot supply the host CLI with that witness.
 
-## Open classification policy: captured work
+## Captured work in allowed certificates
 
-The current downstream certificate covers declared JSON choices and the rest of
-the recorded public trace and ordinary assertions. It does not compare the
-framework's captured call count. A direct helper probe with identical fixed
-evidence and an allowed message change certifies a baseline of 10 calls and a changed program of 20 calls.
-The existing oracle's bounded JSON/ordinary-assertion law does not settle whether
-those instrumentation counts belong in an allowed-choice certificate.
+Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-11: an allowed
+certificate requires unchanged captured work. Every candidate test row must carry a
+nonnegative safe integer call count equal to both baseline passes, including rows whose
+public output did not change. Missing or malformed work evidence cannot certify
+an allowed choice.
 
-Potential law 2 therefore needs a work-policy decision: require identical work
-counts, forbid only increases, or retain output-only certification. Preserve the
-current certificate policy in the 0.0.7 compatibility upgrade. Adopting a stronger
-work contract and its oracle is separate upstream work. No work gap is claimed
-closed by this proposal.
+The prior helper certified a declared message change with 10 baseline calls and
+20 candidate calls. The classification oracle now rejects increases, decreases,
+missing and malformed counts, and work changes in a separate unchanged-output
+row. Equal-work message changes retain their certificate. This downstream rule
+is part of the proposal for upstream adoption.

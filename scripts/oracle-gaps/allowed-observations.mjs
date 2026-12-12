@@ -1,7 +1,7 @@
 import { encodeLossless, validAllowedChoices, validAllowedEvidence } from './allowed-evidence.mjs';
 /** Accepted choices are explicit contract data, never a mutant allowlist.
  * Raw observations remain intact. Only a declared own JSON field can vary;
- * the complete remaining trace and all ordinary assertions must agree.
+ * the complete remaining trace, captured work and all ordinary assertions must agree.
  */
 const owns = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const routes = new Set(['fixed seed', 'fixed history', 'case']);
@@ -44,6 +44,15 @@ export function normaliseAllowedObservation(value, declaration) {
 /** All changed rows need matching certificates, not merely a passing check. */
 export function recogniseAllowedVariation(changedTests, rows, baseline) {
   if (!changedTests.length || changedTests.some(key => baseline.nondeterministic.has(key))) return undefined;
+  // A certificate resolves the whole candidate, so unchanged-output rows
+  // must preserve work too. Incomplete instrumentation is not equality proof.
+  for (const [key, after] of rows) {
+    const before = baseline.firstRows.get(key);
+    const repeated = baseline.secondRows.get(key);
+    if (before?.background === true && repeated?.background === true && after.background === true) continue;
+    if (!before || !repeated || repeated.calls !== before.calls || !Number.isSafeInteger(before.calls) || before.calls < 0 ||
+        before.calls !== after.calls) return undefined;
+  }
   const evidence = [];
   for (const key of changedTests) {
     const before = baseline.firstRows.get(key), after = rows.get(key);

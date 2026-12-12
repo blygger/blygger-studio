@@ -405,6 +405,15 @@
      )
        nondeterministic.add(key)
    }
+@@ -369,7 +374,7 @@
+       secondRows.get(key)?.calls === row.calls
+     )
+       work.set(key, row.calls)
+-  return { firstRows, nondeterministic, leftOut, reachedBy, rank, work }
++  return { firstRows, secondRows, nondeterministic, leftOut, reachedBy, rank, work }
+ }
+
+ /**
 @@ -467,7 +472,9 @@
      keys.filter(
        (k) =>
