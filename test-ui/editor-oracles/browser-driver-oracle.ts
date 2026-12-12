@@ -21,8 +21,8 @@ const linkSource = (loadedLinks as unknown as { __oracleBrowserSource: string })
 const draftSource = (loadedDraft as unknown as { __oracleBrowserSource: string }).__oracleBrowserSource;
 if (!source || !linkSource || !draftSource) throw new Error('Browser oracle source plugin was not installed');
 // Verify trusted dependency bytes before this worker consumes an imported factory.
-// The runner captures package/lock reads but excludes node_modules reads; these
-// inputs remain a trusted installation. Watch edges support explicit invalidation.
+// The runner tracks node_modules reads too. This manifest additionally binds
+// the complete installation. Watch edges support explicit invalidation.
 for (const [value, module] of [[source, loaded], [linkSource, loadedLinks], [draftSource, loadedDraft]] as const) {
   const metadata = (module as unknown as { __oracleBrowserModuleMetadata?: FormattingApplicationMetadata }).__oracleBrowserModuleMetadata;
   if (metadata) verifyBrowserApplicationSource(value, metadata);

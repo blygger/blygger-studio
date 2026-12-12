@@ -805,6 +805,8 @@ optimization project.
   full.
 - Lint each oracle file and each changed production file after you edit it.
   Fix every report. Do not disable a rule.
+- Typecheck each oracle file after you edit it (Vitest strips types without
+  checking them).
 - Oracle files: `{test,test-ui,test-browser,test-oracles}/**/*.oracle.test.ts`.
   Routine checks: `npm run test:oracles` (all runtimes), or
   `npm run test:oracles:worker`, `npm run test:oracles:studio`,

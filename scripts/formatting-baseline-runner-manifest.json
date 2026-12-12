@@ -1,39 +1,35 @@
 {
   "schema": "blygger-formatting-baseline-runner-v1",
-  "pin": "0.0.1",
-  "resolved": "https://registry.npmjs.org/@tanstack/oracles/-/oracles-0.0.1.tgz",
-  "integrity": "sha512-oXfwt6sh9jbdlacoOJQ0lEyvwuIGXparZ9YBwwvIjsAIu9eNpBImGb4TI/kO7MwEJaFrqwHgHuKiPtqRCNFXCw==",
-  "patchSha256": "c4ffff701d90a873c9d756f729585a92b3a781196867f6cd506dcbd0da0c80e1",
+  "pin": "0.0.7",
+  "resolved": "https://registry.npmjs.org/@tanstack/oracles/-/oracles-0.0.7.tgz",
+  "integrity": "sha512-50AswcGeqU695++Rse0XB++MUJAzAJ2yukWU0ZGwJ/8EM4IuwEjF8dNvra1fWfcYsilI8GUKMEX2Zj26fi29Tw==",
+  "patchSha256": "a15e197cd4c346bcefb8dcf42a3674ab7accbb1abe965ff3c8691a1283767a1f",
   "files": [
     {
       "path": "oracle-gaps/args.mjs",
-      "beforeSha256": "277268c661c556ec99bec3f9f6932b23a4c30746b487a3a3e5d8fc0be9bcc398",
-      "afterSha256": "e2e1d3ac4b4f2d06512163b6a8a338f15e62b207ad87dfce5e7046bd20bb5249"
-    },
-    {
-      "path": "oracle-gaps/check.mjs",
-      "beforeSha256": "4046154e7ada7e242b1f81bcf6b1fa58ce5bbb47c8a679385eeaa6072b340db9",
-      "afterSha256": "736529b6250d0f5e2a4144218d3688ededa98ff10a0d84ab4ab459e4b9747913"
-    },
-    {
-      "path": "oracle-gaps/index.mjs",
-      "beforeSha256": "c8388c57e6c75566cb196b1ef7752ed1f43f7137182dc5989945da525be5fc0c",
-      "afterSha256": "d88679351d66c78ed70e67c4b21d5702ab1c21d64439a108de0fa55151eed526"
+      "beforeSha256": "1b9295a52393ea3f88665d042dae0803317b09e5059acb88390483d05abb1738",
+      "afterSha256": "5277355baa50b9cad91153e9f594019b39c3bda98c4f48291aaf2982b279774f"
     },
     {
       "path": "oracle-gaps/report.mjs",
-      "beforeSha256": "8810c71a5606f284811e2ac2ae309d36a955a25f722687bf3d27a438885a3381",
-      "afterSha256": "545a74729b17fec4d53f59223861cc1824c6da0cb446ba0f6ef1f13b1d7f9044"
+      "beforeSha256": "8467c733ba5c455c17d3a8c488e8bdfdb09f1dee9ba904115cd984ede2ef6412",
+      "afterSha256": "a0f69339f0ad507e48c6f81f198c29f854ce802a86575ccb0e9920520da46ccc"
+    },
+    {
+      "path": "oracle-gaps/check.mjs",
+      "beforeSha256": "44b6957f06a9d4992ef94b54b68faecf1294f3a724329a5fed45eeec78138931",
+      "afterSha256": "3f7f802c5e66cab7acdce3e7c63be87ca0615259f00b60e31ae97b3c99ef6f47"
+    },
+    {
+      "path": "oracle-gaps/index.mjs",
+      "beforeSha256": "a771aec71c00cdab1dd3193d70907546eb0ea400e139b73cfbc02e8d2f056bae",
+      "afterSha256": "341c0df4ba27298b16ed609f62882ae73b69e3ceef6ac96e15215159ce8ea625"
     }
   ],
   "packageFiles": [
     {
-      "path": "LICENSE",
-      "sha256": "a09cf172b475f76e0cb456e3cd346b1aa3fe5169ae5454f9f7fbe98b3e93c85f"
-    },
-    {
       "path": "README.md",
-      "sha256": "bddb8f09ec4b4d04ee5536811379841cc44c54f3316dc0481c94d814800e352c"
+      "sha256": "54daffe848789b8266e20fea2744078eacb27e35b58b80d476c0dbe0c5c3b4f7"
     },
     {
       "path": "dist/cjs/oracle-route.cjs",
@@ -113,23 +109,23 @@
     },
     {
       "path": "dist/esm/oracle-property.js",
-      "sha256": "509258630a6d0d3b8161668a64a720f599dcdb0c3cf1ffd3831607e028865898"
+      "sha256": "af00c095c75056ee2db0b4d5e87e07ca0cb2879b33b66b367fb768bda2f7cb02"
     },
     {
       "path": "dist/esm/oracle-property.js.map",
-      "sha256": "ce6e95e6cd5076bf6175214fb9c6956dd77c9dc4111026ff04fb025ec129b7e7"
+      "sha256": "143e74d6f4ed7396a5e1a8fb6335c25e222b854ab957dc8316d5a9183388d32b"
     },
     {
       "path": "dist/esm/oracle-replay-witness.d.ts",
-      "sha256": "e87a5f5e9b42619783269ca9c346bd9fb31aa06b43e55ad9c4921b5447caec53"
+      "sha256": "48ab03255ca783540c7f70cb6dcdaf8066dde75424a57b2f6f9fd35e3ac0dd3d"
     },
     {
       "path": "dist/esm/oracle-replay-witness.js",
-      "sha256": "aa468cd9a0fbce6a13967ddbafb2bf2fe322e185fba5a9d4d42d78cdab31e280"
+      "sha256": "ac31865e8ecfd73b0295a3b92b6e1bee5b352dca75b8e15598a25f2d20450d1a"
     },
     {
       "path": "dist/esm/oracle-replay-witness.js.map",
-      "sha256": "5423ed7d829c199abf7c5356aabc0b248832e5cc8b3f180ebcff9712b6c0552a"
+      "sha256": "6d853f73be8d6cc8b02c541fe40b31d9a5f65c5d7af0cfc50c9e99a799d05d18"
     },
     {
       "path": "dist/esm/oracle-route.d.ts",
@@ -144,6 +140,18 @@
       "sha256": "ee912258440c8403668163dd0d7fb2ea1b4a18a6e0ad644394122ee2b641fed6"
     },
     {
+      "path": "dist/esm/oracle-test-file.d.ts",
+      "sha256": "f83656e4bf39457eeea3701867c6cbea40b77873e23d259c771438d106c90728"
+    },
+    {
+      "path": "dist/esm/oracle-test-file.js",
+      "sha256": "d3af2252c275efda77ff0fc23c3a2496d0e077f8dd168e3c0d556b1df6f8998d"
+    },
+    {
+      "path": "dist/esm/oracle-test-file.js.map",
+      "sha256": "413f31579004bdcf364ffd2da1528599dafea2157bac4b9ad209c90d4f511038"
+    },
+    {
       "path": "dist/esm/route.d.ts",
       "sha256": "67bb6e9b3cd3ed41c1bdf478a5d5fd23655ef4f30e294388de7b8d4d814bb1e0"
     },
@@ -156,8 +164,420 @@
       "sha256": "bd654350286940e550d3939dc87d3bcafbb94cefb8cae664c8c21a140b89670c"
     },
     {
+      "path": "dist/typescript/LICENSE.txt",
+      "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
+    },
+    {
+      "path": "dist/typescript/ThirdPartyNoticeText.txt",
+      "sha256": "1af3c68039c57e539422da82a4faada506ce6d0ea6f90e0b699d02dbcdb7a90c"
+    },
+    {
+      "path": "dist/typescript/lib/lib.d.ts",
+      "sha256": "a7297ff837fcdf174a9524925966429eb8e5feecc2cc55cc06574e6b092c1eaa"
+    },
+    {
+      "path": "dist/typescript/lib/lib.decorators.d.ts",
+      "sha256": "8e7f8264d0fb4c5339605a15daadb037bf238c10b654bb3eee14208f860a32ea"
+    },
+    {
+      "path": "dist/typescript/lib/lib.decorators.legacy.d.ts",
+      "sha256": "782dec38049b92d4e85c1585fbea5474a219c6984a35b004963b00beb1aab538"
+    },
+    {
+      "path": "dist/typescript/lib/lib.dom.asynciterable.d.ts",
+      "sha256": "d7a3c8b952931daebdfc7a2897c53c0a1c73624593fa070e46bd537e64dcd20a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.dom.d.ts",
+      "sha256": "080941d9f9ff9307f7e27a83bcd888b7c8270716c39af943532438932ec1d0b9"
+    },
+    {
+      "path": "dist/typescript/lib/lib.dom.iterable.d.ts",
+      "sha256": "2e80ee7a49e8ac312cc11b77f1475804bee36b3b2bc896bead8b6e1266befb43"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.collection.d.ts",
+      "sha256": "dc2df20b1bcdc8c2d34af4926e2c3ab15ffe1160a63e58b7e09833f616efff44"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.core.d.ts",
+      "sha256": "c57796738e7f83dbc4b8e65132f11a377649c00dd3eee333f672b8f0a6bea671"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.d.ts",
+      "sha256": "45b7ab580deca34ae9729e97c13cfd999df04416a79116c3bfb483804f85ded4"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.generator.d.ts",
+      "sha256": "515d0b7b9bea2e31ea4ec968e9edd2c39d3eebf4a2d5cbd04e88639819ae3b71"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.iterable.d.ts",
+      "sha256": "0559b1f683ac7505ae451f9a96ce4c3c92bdc71411651ca6ddb0e88baaaad6a3"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.promise.d.ts",
+      "sha256": "0dc1e7ceda9b8b9b455c3a2d67b0412feab00bd2f66656cd8850e8831b08b537"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.proxy.d.ts",
+      "sha256": "ce691fb9e5c64efb9547083e4a34091bcbe5bdb41027e310ebba8f7d96a98671"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.reflect.d.ts",
+      "sha256": "8d697a2a929a5fcb38b7a65594020fcef05ec1630804a33748829c5ff53640d0"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.symbol.d.ts",
+      "sha256": "4ff2a353abf8a80ee399af572debb8faab2d33ad38c4b4474cff7f26e7653b8d"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2015.symbol.wellknown.d.ts",
+      "sha256": "fb0f136d372979348d59b3f5020b4cdb81b5504192b1cacff5d1fbba29378aa1"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2016.array.include.d.ts",
+      "sha256": "d15bea3d62cbbdb9797079416b8ac375ae99162a7fba5de2c6c505446486ac0a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2016.d.ts",
+      "sha256": "3facaf05f0c5fc569c5649dd359892c98a85557e3e0c847964caeb67076f4d75"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2016.full.d.ts",
+      "sha256": "807e0e0bdc67605dd28efe18f20ab5fcd75d944ef95936120702335f9379094b"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2016.intl.d.ts",
+      "sha256": "68d18b664c9d32a7336a70235958b8997ebc1c3b8505f4f1ae2b7e7753b87618"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.arraybuffer.d.ts",
+      "sha256": "eb3d66c8327153d8fa7dd03f9c58d351107fe824c79e9b56b462935176cdf12a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.d.ts",
+      "sha256": "e44bb8bbac7f10ecc786703fe0a6a4b952189f908707980ba8f3c8975a760962"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.date.d.ts",
+      "sha256": "38f0219c9e23c915ef9790ab1d680440d95419ad264816fa15009a8851e79119"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.full.d.ts",
+      "sha256": "1d242d5c24cf285c88bc4fb93c5ff903de8319064e282986edeb6247ba028d5e"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.intl.d.ts",
+      "sha256": "4de680d5bb41c17f7f68e0419412ca23c98d5749dcaaea1896172f06435891fc"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.object.d.ts",
+      "sha256": "69ab18c3b76cd9b1be3d188eaf8bba06112ebbe2f47f6c322b5105a6fbc45a2e"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.sharedmemory.d.ts",
+      "sha256": "a680117f487a4d2f30ea46f1b4b7f58bef1480456e18ba53ee85c2746eeca012"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.string.d.ts",
+      "sha256": "2f11ff796926e0832f9ae148008138ad583bd181899ab7dd768a2666700b1893"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2017.typedarrays.d.ts",
+      "sha256": "954296b30da6d508a104a3a0b5d96b76495c709785c1d11610908e63481ee667"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.asyncgenerator.d.ts",
+      "sha256": "ac9538681b19688c8eae65811b329d3744af679e0bdfa5d842d0e32524c73e1c"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.asynciterable.d.ts",
+      "sha256": "0a969edff4bd52585473d24995c5ef223f6652d6ef46193309b3921d65dd4376"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.d.ts",
+      "sha256": "5e1c4c362065a6b95ff952c0eab010f04dcd2c3494e813b493ecfd4fcb9fc0d8"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.full.d.ts",
+      "sha256": "95f1023b824c2c511c48f1201e2d1188bcb0ca1138a309a870b956d2e92e44ab"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.intl.d.ts",
+      "sha256": "9e9fbd7030c440b33d021da145d3232984c8bb7916f277e8ffd3dc2e3eae2bdb"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.promise.d.ts",
+      "sha256": "811ec78f7fefcabbda4bfa93b3eb67d9ae166ef95f9bff989d964061cbf81a0c"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2018.regexp.d.ts",
+      "sha256": "717937616a17072082152a2ef351cb51f98802fb4b2fdabd32399843875974ca"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.array.d.ts",
+      "sha256": "d7e7d9b7b50e5f22c915b525acc5a49a7a6584cf8f62d0569e557c5cfc4b2ac2"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.d.ts",
+      "sha256": "68d73b4a11549f9c0b7d352d10e91e5dca8faa3322bfb77b661839c42b1ddec7"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.full.d.ts",
+      "sha256": "08f6861df84fba9719c14d5adc3ba40be9f0c687639e6c4df3c05b9301b8ff94"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.intl.d.ts",
+      "sha256": "74f7fa2d027d5b33eb0471c8e82a6c87216223181ec31247c357a3e8e2fddc5b"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.object.d.ts",
+      "sha256": "71c37f4c9543f31dfced6c7840e068c5a5aacb7b89111a4364b1d5276b852557"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.string.d.ts",
+      "sha256": "576711e016cf4f1804676043e6a0a5414252560eb57de9faceee34d79798c850"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2019.symbol.d.ts",
+      "sha256": "89c1b1281ba7b8a96efc676b11b264de7a8374c5ea1e6617f11880a13fc56dc6"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.bigint.d.ts",
+      "sha256": "d6d7ae4d1f1f3772e2a3cde568ed08991a8ae34a080ff1151af28b7f798e22ca"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.d.ts",
+      "sha256": "5efce4fc3c29ea84e8928f97adec086e3dc876365e0982cc8479a07954a3efd4"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.date.d.ts",
+      "sha256": "063600664504610fe3e99b717a1223f8b1900087fab0b4cad1496a114744f8df"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.full.d.ts",
+      "sha256": "1305d1e76ca44e30fb8b2b8075fa522b83f60c0bcf5d4326a9d2cf79b53724f8"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.intl.d.ts",
+      "sha256": "639e512c0dfc3fad96a84caad71b8834d66329a1f28dc95e3946c9b58176c73a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.number.d.ts",
+      "sha256": "368af93f74c9c932edd84c58883e736c9e3d53cec1fe24c0b0ff451f529ceab1"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.promise.d.ts",
+      "sha256": "934019d7e3c81950f9a8426d093458b65d5aff2c7c1511233c0fd5b941e608ab"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.sharedmemory.d.ts",
+      "sha256": "52ada8e0b6e0482b728070b7639ee42e83a9b1c22d205992756fe020fd9f4a47"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.string.d.ts",
+      "sha256": "3bdefe1bfd4d6dee0e26f928f93ccc128f1b64d5d501ff4a8cf3c6371200e5e6"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2020.symbol.wellknown.d.ts",
+      "sha256": "59fb2c069260b4ba00b5643b907ef5d5341b167e7d1dbf58dfd895658bda2867"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2021.d.ts",
+      "sha256": "feecb1be483ed332fad555aff858affd90a48ab19ba7272ee084704eb7167569"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2021.full.d.ts",
+      "sha256": "4a66df3ab5de5cfcda11538cffddd67ff6a174e003788e270914c1e0248483cf"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2021.intl.d.ts",
+      "sha256": "965f36eae237dd74e6cca203a43e9ca801ce38824ead814728a2807b1910117d"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2021.promise.d.ts",
+      "sha256": "af3dd424cf267428f30ccfc376f47a2c0114546b55c44d8c0f1d57d841e28d74"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2021.string.d.ts",
+      "sha256": "995c005ab91a498455ea8dfb63aa9f83fa2ea793c3d8aa344be4a1678d06d399"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2021.weakref.d.ts",
+      "sha256": "959d36cddf5e7d572a65045b876f2956c973a586da58e5d26cde519184fd9b8a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.array.d.ts",
+      "sha256": "3925a6c820dcb1a06506c90b1577db1fdbf7705d65b62b99dce4be75c637e26b"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.d.ts",
+      "sha256": "ee7bad0c15b58988daa84371e0b89d313b762ab83cb5b31b8a2d1162e8eb41c2"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.error.d.ts",
+      "sha256": "0a3d63ef2b853447ec4f749d3f368ce642264246e02911fcb1590d8c161b8005"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.full.d.ts",
+      "sha256": "3cbad9a1ba4453443026ed38e4b8be018abb26565fa7c944376463ad9df07c41"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.intl.d.ts",
+      "sha256": "8cdf8847677ac7d20486e54dd3fcf09eda95812ac8ace44b4418da1bbbab6eb8"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.object.d.ts",
+      "sha256": "8444af78980e3b20b49324f4a16ba35024fef3ee069a0eb67616ea6ca821c47a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.regexp.d.ts",
+      "sha256": "b4b67b1a91182421f5df999988c690f14d813b9850b40acd06ed44691f6727ad"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2022.string.d.ts",
+      "sha256": "3287d9d085fbd618c3971944b65b4be57859f5415f495b33a6adc994edd2f004"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2023.array.d.ts",
+      "sha256": "df83c2a6c73228b625b0beb6669c7ee2a09c914637e2d35170723ad49c0f5cd4"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2023.collection.d.ts",
+      "sha256": "436aaf437562f276ec2ddbee2f2cdedac7664c1e4c1d2c36839ddd582eeb3d0a"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2023.d.ts",
+      "sha256": "27bdc30a0e32783366a5abeda841bc22757c1797de8681bbe81fbc735eeb1c10"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2023.full.d.ts",
+      "sha256": "785921608325fa246b450f05b238f4b3ed659f1099af278ce9ebbc9416a13f1d"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2023.intl.d.ts",
+      "sha256": "8e3c06ea092138bf9fa5e874a1fdbc9d54805d074bee1de31b99a11e2fec239d"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.arraybuffer.d.ts",
+      "sha256": "87dc0f382502f5bbce5129bdc0aea21e19a3abbc19259e0b43ae038a9fc4e326"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.collection.d.ts",
+      "sha256": "b1cb28af0c891c8c96b2d6b7be76bd394fddcfdb4709a20ba05a7c1605eea0f9"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.d.ts",
+      "sha256": "8fd575e12870e9944c7e1d62e1f5a73fcf23dd8d3a321f2a2c74c20d022283fe"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.full.d.ts",
+      "sha256": "b3e9cef4eed59f8a2249ed834ba4aabe9d0d4e9037d4679487fa17dad99004a3"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.object.d.ts",
+      "sha256": "2fef54945a13095fdb9b84f705f2b5994597640c46afeb2ce78352fab4cb3279"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.promise.d.ts",
+      "sha256": "ac77cb3e8c6d3565793eb90a8373ee8033146315a3dbead3bde8db5eaf5e5ec6"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.regexp.d.ts",
+      "sha256": "56e4ed5aab5f5920980066a9409bfaf53e6d21d3f8d020c17e4de584d29600ad"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.sharedmemory.d.ts",
+      "sha256": "4ece9f17b3866cc077099c73f4983bddbcb1dc7ddb943227f1ec070f529dedd1"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es2024.string.d.ts",
+      "sha256": "0a6282c8827e4b9a95f4bf4f5c205673ada31b982f50572d27103df8ceb8013c"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es5.d.ts",
+      "sha256": "c430d44666289dae81f30fa7b2edebf186ecc91a2d4c71266ea6ae76388792e1"
+    },
+    {
+      "path": "dist/typescript/lib/lib.es6.d.ts",
+      "sha256": "df039a67536fe2acc3affdcbfb645892f842db36fe599e8e652e2f0c640a90d1"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.array.d.ts",
+      "sha256": "1c9319a09485199c1f7b0498f2988d6d2249793ef67edda49d1e584746be9032"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.collection.d.ts",
+      "sha256": "e3a2a0cee0f03ffdde24d89660eba2685bfbdeae955a6c67e8c4c9fd28928eeb"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.d.ts",
+      "sha256": "2ab096661c711e4a81cc464fa1e6feb929a54f5340b46b0a07ac6bbf857471f0"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.decorators.d.ts",
+      "sha256": "d4b1d2c51d058fc21ec2629fff7a76249dec2e36e12960ea056e3ef89174080f"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.disposable.d.ts",
+      "sha256": "51ad4c928303041605b4d7ae32e0c1ee387d43a24cd6f1ebf4a2699e1076d4fa"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.error.d.ts",
+      "sha256": "73f78680d4c08509933daf80947902f6ff41b6230f94dd002ae372620adb0f60"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.float16.d.ts",
+      "sha256": "196cb558a13d4533a5163286f30b0509ce0210e4b316c56c38d4c0fd2fb38405"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.full.d.ts",
+      "sha256": "bde31fd423cd93b0eff97197a3f66df7c93e8c0c335cbeb113b7ff1ac35c23f4"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.intl.d.ts",
+      "sha256": "811c71eee4aa0ac5f7adf713323a5c41b0cf6c4e17367a34fbce379e12bbf0a4"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.iterator.d.ts",
+      "sha256": "22adec94ef7047a6c9d1af3cb96be87a335908bf9ef386ae9fd50eeb37f44c47"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.promise.d.ts",
+      "sha256": "60037901da1a425516449b9a20073aa03386cce92f7a1fd902d7602be3a7c2e9"
+    },
+    {
+      "path": "dist/typescript/lib/lib.esnext.sharedmemory.d.ts",
+      "sha256": "c5239f5c01bcfa9cd32f37c496cf19c61d69d37e48be9de612b541aac915805b"
+    },
+    {
+      "path": "dist/typescript/lib/lib.scripthost.d.ts",
+      "sha256": "cd034f499c6cdca722b60c04b5b1b78e058487a7085a8e0d6fb50809947ee573"
+    },
+    {
+      "path": "dist/typescript/lib/lib.webworker.asynciterable.d.ts",
+      "sha256": "ca417afee74054e99d5a8252b35bef26ca6e2942d67d343fce6b42fc9f432993"
+    },
+    {
+      "path": "dist/typescript/lib/lib.webworker.d.ts",
+      "sha256": "6d08cde2bfb6ff909efbf7cb7d6d55be412cf4b9f48fd0430185986973fa91f5"
+    },
+    {
+      "path": "dist/typescript/lib/lib.webworker.importscripts.d.ts",
+      "sha256": "80e18897e5884b6723488d4f5652167e7bb5024f946743134ecc4aa4ee731f89"
+    },
+    {
+      "path": "dist/typescript/lib/lib.webworker.iterable.d.ts",
+      "sha256": "d6c6331ce67c41b2ad5bfb0c8c022403980b479a377a44da8f16b61120418f66"
+    },
+    {
+      "path": "dist/typescript/lib/typescript.cjs",
+      "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+    },
+    {
       "path": "docs/concepts/understanding-oracles.md",
-      "sha256": "195158c802423d9775f900db1213e88cd7541acca733c232770d515cda07cd0b"
+      "sha256": "1c3a547b4ebfb43a747c63422430cd763fcb280473e71b8b52c2b05e17c82389"
     },
     {
       "path": "docs/config.json",
@@ -173,7 +593,7 @@
     },
     {
       "path": "docs/guides/adopt-oracles.md",
-      "sha256": "ed14b6d24fb3229d46f223c90f99bef1ee091de76d9ecac5521884c7ad573ec4"
+      "sha256": "e285bc21d12224dded5e55b50e27342038cb09a97fdbbc11bdc9d3d64a3920f1"
     },
     {
       "path": "docs/instruments/challenge-review.md",
@@ -217,59 +637,83 @@
     },
     {
       "path": "docs/overview.md",
-      "sha256": "6d35f1829883e262797c45970265c314644f4732a85122c2c39b71da2fda31ad"
+      "sha256": "46ca58b0a0637546618a857e6d3af1bda59a58d6b7505619721bac9c4cd6f9b9"
     },
     {
       "path": "docs/project/contribute.md",
-      "sha256": "53614f8337d9f774319130cf636f3cc9ec3c5ec0cc318150a0fe958bd5b903f6"
+      "sha256": "aac3b000f76ae7fef818691251f15e82b1492dbab3a9f883522d71071b4c9116"
     },
     {
       "path": "docs/project/roadmap.md",
-      "sha256": "82ddefb84af4cc4afc3775f263afe6ab2fe7cc3b3b969035dfcec8a6056ddae8"
+      "sha256": "31e37e8f6169e4bf83bc6367c02ca65eacee2f7aa75f4e0a39d7bcac6ed58884"
     },
     {
       "path": "docs/reference/gap-check-and-replay.md",
-      "sha256": "35356f2c9f143d84fc3ca8c655ba23a5c1a2368178a6d0d398eb58f9045dfd6e"
+      "sha256": "5aacf236dbd2b9d5ed5d98a9e6dfabed773162eff0f04a807535a5d4d83d349e"
     },
     {
       "path": "docs/reference/writing-an-oracle.md",
-      "sha256": "ab648462477345f0d0f09e352b64d9ecddb6272efe46e2d9d9a4220c13779de4"
+      "sha256": "2caef1940a615c2b45e6b2d797e7db7dee69a5fa38bdb3dc0c237bca09249ec5"
     },
     {
       "path": "docs/try-oracles.md",
-      "sha256": "09625ea00575e693017f7cf48c08c49079d1623c2f196f70eddcf6c0eb7c447e"
+      "sha256": "47c54175e721e9051f408aaf542b33a4ac3fe673e1f3a9f904c5e72c87843857"
+    },
+    {
+      "path": "oracle-gaps/analysis-thread.mjs",
+      "sha256": "3888df53f7f0fc08b28e024b0d2257876a96ec6d9fea7d304fcc5d1a25425089"
     },
     {
       "path": "oracle-gaps/analysis.mjs",
-      "sha256": "bcbc7471df12ac4e6899177e49af5ea9789d0512ee477aae00fe050e8162bf52"
+      "sha256": "2d1643209b24bf02dc07f7fc767b23a27325d2cdeeeec55a4fbf362890615c87"
     },
     {
       "path": "oracle-gaps/args.mjs",
-      "sha256": "277268c661c556ec99bec3f9f6932b23a4c30746b487a3a3e5d8fc0be9bcc398"
+      "sha256": "1b9295a52393ea3f88665d042dae0803317b09e5059acb88390483d05abb1738"
     },
     {
       "path": "oracle-gaps/authored.mjs",
       "sha256": "78616d1f678891a4d007a6e2dea9d1a29f6731ad810839b7e58e01d4f95ea056"
     },
     {
+      "path": "oracle-gaps/capture-lines.mjs",
+      "sha256": "2644d59c35c24468505c5f1754fd43e4d987d51a157a89abfba4d9508673f099"
+    },
+    {
       "path": "oracle-gaps/capture-setup.mjs",
-      "sha256": "cff4ee03837ac9aab3df77e511e2c9ffd39cc4fceaee9cb3dcd1767c104b2307"
+      "sha256": "2df2f1bafc9bc9611f7c27ac7338638ae7a6204ac9a4574380f93a8ec4786ffb"
     },
     {
       "path": "oracle-gaps/check.mjs",
-      "sha256": "4046154e7ada7e242b1f81bcf6b1fa58ce5bbb47c8a679385eeaa6072b340db9"
+      "sha256": "44b6957f06a9d4992ef94b54b68faecf1294f3a724329a5fed45eeec78138931"
+    },
+    {
+      "path": "oracle-gaps/child-schemata-loader.mjs",
+      "sha256": "2c7f2d66d6c664fb940d12a5cae94043ffe77ed268b3598b5a884d65a6d4a265"
+    },
+    {
+      "path": "oracle-gaps/child-schemata.cjs",
+      "sha256": "67821bae00b4211abfeffcd63e69e8ab33cd2dfaa6861052ad83931a76b457a3"
+    },
+    {
+      "path": "oracle-gaps/child-writes.mjs",
+      "sha256": "55d8611a7dcfca82261f016c48dfe020a91f2ce67f23da4dbfb9a755f1c39c71"
     },
     {
       "path": "oracle-gaps/classify.mjs",
-      "sha256": "08d6e49f88817b7f3754b10740e4646a805f1f31abccd1dfed3abb785b0dd101"
+      "sha256": "436d8c3b5266a75460ab0e4a84a6f488e6e3a44a8c9949cb9b46ab485bae4aac"
+    },
+    {
+      "path": "oracle-gaps/code-key.mjs",
+      "sha256": "150a1a9e4a2bcb10b7f8d65fdcfd71004af9021225b13b177e97a50c08b341e5"
     },
     {
       "path": "oracle-gaps/constructed-order.json",
-      "sha256": "05a3f89392b564db2ea5268a795c5b7bf00cb1ee19f3bcb4cdc8074230b68319"
+      "sha256": "828acaa2d63383feb594f39a82e823dfbea39aaa436818945c5362a854ae4919"
     },
     {
       "path": "oracle-gaps/daemon.mjs",
-      "sha256": "b59a1e86f3dbaa8147b723785f87ef26b3c17b2f925ff3dfc36b14a40fbd2ca4"
+      "sha256": "04057e313e1a4dc2532b00251c5aa5cbd841f890baeb2dfb89276bc6c0c48654"
     },
     {
       "path": "oracle-gaps/ending.mjs",
@@ -277,15 +721,31 @@
     },
     {
       "path": "oracle-gaps/evidence.mjs",
-      "sha256": "4bc62349fdb8284340993d401c47aa3c891502792609bca67102f0b6886e2d57"
+      "sha256": "dcc93e5f0eb7b2ea13ad73b601a847fbc935603af2c8fa4515cd57077c39fc90"
     },
     {
       "path": "oracle-gaps/history-fingerprint.json",
-      "sha256": "96e09d899cffcbd19564eecba137ab9df0c0a33b7afd147024f390826974c07e"
+      "sha256": "cf7ab24a3ed37dc45380008399ac015623235646623cf9e861ac7ea6c0b5ef02"
     },
     {
       "path": "oracle-gaps/index.mjs",
-      "sha256": "c8388c57e6c75566cb196b1ef7752ed1f43f7137182dc5989945da525be5fc0c"
+      "sha256": "a771aec71c00cdab1dd3193d70907546eb0ea400e139b73cfbc02e8d2f056bae"
+    },
+    {
+      "path": "oracle-gaps/inputs.mjs",
+      "sha256": "2fd580fa9ec64db92a5f086bd067bc524853f1e0d6350c21c7c9e243e25975bb"
+    },
+    {
+      "path": "oracle-gaps/mutation-switch.cjs",
+      "sha256": "3f531eb6d0b9c6d45df0c03d16b4c5badd52c76675548700724aafdb900a0b21"
+    },
+    {
+      "path": "oracle-gaps/native-runtime.cjs",
+      "sha256": "af766972423db6ca1d3ef1b4c52e1ede5ec9913520b8b237a0e1ca1df8a66d81"
+    },
+    {
+      "path": "oracle-gaps/native-source.mjs",
+      "sha256": "3280ca0c584cf9b0e3c6e71644596efa832c6a3df3b8cde641fc57e3bf581650"
     },
     {
       "path": "oracle-gaps/overlap-hold.mjs",
@@ -293,35 +753,47 @@
     },
     {
       "path": "oracle-gaps/owners.mjs",
-      "sha256": "261fd0bc3ccc0cff894c0112dcc0e85b74cb2d800976bc63f489c33730c04d2e"
+      "sha256": "9a6aaf7c2a5f4b1f9ed5d08baa358f60f4e6fc788b092821db6e1ff6c7c34a1e"
     },
     {
       "path": "oracle-gaps/paths.mjs",
-      "sha256": "656db6fb974ec1071ee3d0d6fd19776e4a76cd9e67d98728985ebc70721f1301"
+      "sha256": "567e77996c5e2be8526ac35282151c1421459c92fef72f3d732aeb970370ec5c"
     },
     {
       "path": "oracle-gaps/report.mjs",
-      "sha256": "8810c71a5606f284811e2ac2ae309d36a955a25f722687bf3d27a438885a3381"
+      "sha256": "8467c733ba5c455c17d3a8c488e8bdfdb09f1dee9ba904115cd984ede2ef6412"
     },
     {
       "path": "oracle-gaps/retention-hook.mjs",
-      "sha256": "2a0af899bb00b13e4ab28330052311e3e2ad80009ff076fe18f40d0bd1046974"
+      "sha256": "ca90783d32002a1467701f64a8d01a5d29b57c80d499b29b20172584b90eeed7"
+    },
+    {
+      "path": "oracle-gaps/runtime-sources.cjs",
+      "sha256": "dd9179ff97ecd09ad012c8af693ea77954c0953316daa424ada0ff4d24956936"
     },
     {
       "path": "oracle-gaps/schemata.mjs",
-      "sha256": "724709f7df9734ff0b866ac3b7d61ce49c776e37565c5d761bdc99bf27443f10"
+      "sha256": "2149e76046bd673719fc3dc27a4a5c7244b16a55b53621a6cb22a87b7cb712a3"
     },
     {
       "path": "oracle-gaps/stream.mjs",
       "sha256": "64960b702a0fe49f402ff9da5ba95a22ac14c0bfbb0ead41bad7899f7fdb15d5"
     },
     {
+      "path": "oracle-gaps/typecheck.mjs",
+      "sha256": "7576db4eb29e4368ac06f5524cdf2ee78f93eb6ca0aeb608184adcf8daa7c92d"
+    },
+    {
+      "path": "oracle-replay/index.mjs",
+      "sha256": "5143b9d626e5a58888835a92e69f0c7d412671779bd37cee7cec7fa192e95529"
+    },
+    {
       "path": "package.json",
-      "sha256": "2be189aa4ef8d7728e07164415504f0a5d3e1e4616ab168b3f9745c8f25b2cb3"
+      "sha256": "e8e5f4f09340ad583879591b7b0a7f0b44f141fb56039fee50a67b985217e497"
     },
     {
       "path": "skills/oracles-design/SKILL.md",
-      "sha256": "fb0aa528fb8edc292b77b8bc5476dcb7eb13056905240620b7f9bb6c55a96e5f"
+      "sha256": "4038a1f1a17e5902b062c9d6c5878f7150baf498daf51dd8afa0231d68f5bea8"
     },
     {
       "path": "skills/oracles-evaluate-review/SKILL.md",
@@ -329,7 +801,7 @@
     },
     {
       "path": "skills/oracles-explore/SKILL.md",
-      "sha256": "ebc1a2863728320c33b3ba6fc8dcecdba69054bd6f0fc8422b2b40031f2eaeb0"
+      "sha256": "689633cf63d03dd5010c6a5b7f77e52b6ede9653e3776aecdc073b1ce267c56a"
     },
     {
       "path": "skills/oracles-explore/references/problems.md",
@@ -341,7 +813,7 @@
     },
     {
       "path": "skills/oracles-setup/SKILL.md",
-      "sha256": "c8a8a641abd3789fab9f93a1ec3ca1e4f6d3db734baf7e64d6475c695f00d6e1"
+      "sha256": "7789270185fde26c1494edf80c6bfe468884e99f58f14546c34f88aa42601748"
     },
     {
       "path": "src/index.ts",
@@ -361,15 +833,19 @@
     },
     {
       "path": "src/oracle-property.ts",
-      "sha256": "446ea18d80d49cdd7b597f8e501c42c005e8f288aca1ce48a0e7473ed64ab80f"
+      "sha256": "fbc210f5db15dad0d13f6ff5ce368c6e0a6b8da512220c3646ec0d2b966cf893"
     },
     {
       "path": "src/oracle-replay-witness.ts",
-      "sha256": "120bdc7d3a856411cd4e89a79a0714f9dab4ab46a74d9aa5021d9baa3e580b44"
+      "sha256": "0a9cb0097042aeec506e13e4e7d7b483e70a178afcfaabe73533c954b1b8bb09"
     },
     {
       "path": "src/oracle-route.ts",
       "sha256": "6e039c53936dca45411f43028e972ce6e8522033e90319393f30daa987f5b76c"
+    },
+    {
+      "path": "src/oracle-test-file.ts",
+      "sha256": "ae06b3647112e7dd5b9503b24457d239f182c6018b5dccbdcdb4a81ce108a7cc"
     },
     {
       "path": "src/route.ts",

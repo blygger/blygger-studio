@@ -5,7 +5,7 @@ import { release } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import type { BrowserEngine, BrowserIsolation } from '../test-ui/editor-oracles/browser-engine-oracle.ts';
 
-type CheckOptions = { out?: string; daemon?: boolean; stop?: boolean; help?: boolean; contexts?: number; pool?: string; seed?: string };
+type CheckOptions = { out?: string; daemon?: boolean; stop?: boolean; noStore?: boolean; help?: boolean; contexts?: number; pool?: string; seed?: string };
 type LaunchOptions = { headless: boolean; executablePath?: string };
 type Selection = { engine: BrowserEngine; isolation: BrowserIsolation; launchOptions: LaunchOptions };
 type Topology = { path: string; invocation: string };
@@ -13,7 +13,7 @@ const schema = 'blygger-formatting-browser-topology-v3';
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const encode = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
-/** The pin routes only options.daemon to its disk-backed reusable session. */
+/** The browser host lifecycle runs in this process, outside the daemon. */
 export function requireColdFormattingCheck(options: CheckOptions) {
   if (options.daemon || options.stop) throw new Error('Formatting browser hosts require a cold check; daemon use and daemon-control routes are refused');
   if (options.help || !options.out) throw new Error('Formatting browser hosts require a check; run the oracle-gaps CLI directly for help');

@@ -4,10 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import ts from 'typescript-for-tanstack-oracles';
 import { applyOracleClassifications } from './apply-oracle-classifications.ts';
 
 applyOracleClassifications();
+const { cliTypeScript } = await import(new URL('../node_modules/@tanstack/oracles/oracle-gaps/analysis.mjs', import.meta.url).href);
+const ts: typeof import('typescript') = cliTypeScript();
 const root=resolve(import.meta.dirname,'..'),source='src/read-api.ts',path=resolve(root,source),text=readFileSync(path,'utf8');
 const {instrument}=await import(new URL('../node_modules/@tanstack/oracles/oracle-gaps/schemata.mjs',import.meta.url).href);
 const {ownership}=await import(new URL('../node_modules/@tanstack/oracles/oracle-gaps/owners.mjs',import.meta.url).href);
