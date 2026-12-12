@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       # Planning hashes the browser files and collects test names.
@@ -38,7 +38,7 @@ jobs:
           FORMATTING_DEADLINE: ${{ inputs.deadline }}
           FORMATTING_COMPACT: ${{ inputs.compact }}
         run: node --import tsx scripts/formatting-baseline-plan.ts plan build/formatting-baseline-plan.json "$FORMATTING_DEADLINE"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: formatting-plan-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/formatting-baseline-plan.json
@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
       - id: matrix
         env:
           FORMATTING_COMPACT: ${{ inputs.compact }}
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -103,7 +103,7 @@ jobs:
               *) echo "Canonical formatting plan unavailable: $planner" >&2; exit 1 ;;
             esac
           done
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         id: download-plan
         continue-on-error: true
         with:
@@ -111,7 +111,7 @@ jobs:
           path: build
       # The download service can lag the planner's completion.
       - if: steps.download-plan.outcome == 'failure'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: formatting-plan-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build
@@ -128,25 +128,25 @@ jobs:
           fi
           python3 scripts/formatting-baseline-host.py group build/formatting-baseline-plan.json build \
             "$FORMATTING_PART" "$FORMATTING_COMPANION" "$FORMATTING_FOLLOWUP" "$FORMATTING_COMPANION_FOLLOWUP"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: formatting-part-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
           path: build/formatting-part-${{ matrix.id }}/
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() && matrix.companion != '' }}
         with:
           name: formatting-part-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.companion }}
           path: build/formatting-part-${{ matrix.companion }}/
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() && matrix.followup != '' }}
         with:
           name: formatting-part-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.followup }}
           path: build/formatting-part-${{ matrix.followup }}/
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() && matrix.companionFollowup != '' }}
         with:
           name: formatting-part-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.companionFollowup }}
@@ -173,22 +173,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       # Aggregation hashes the browser files without starting Chromium.
       - run: npx playwright install --only-shell chromium
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: formatting-plan-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: formatting-part-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: build/formatting-parts
           merge-multiple: false
       - run: node --import tsx scripts/formatting-baseline-plan.ts aggregate build/formatting-baseline-plan.json build/formatting-parts build/formatting-complete.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: formatting-baseline-complete-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/formatting-complete.json

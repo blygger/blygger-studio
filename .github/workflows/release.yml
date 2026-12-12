@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
       - run: node scripts/check-release.ts
         env:
           RELEASE_RETRY_COMMIT: ${{ github.sha }}
@@ -93,7 +93,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run release:check
@@ -117,13 +117,13 @@ jobs:
       - if: needs.preflight.outputs.tested != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 24.24.0
+          node-version: 26.15.0
       - if: needs.preflight.outputs.tested != 'true'
         run: npm run test:oracles:studio
       - if: needs.preflight.outputs.tested != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22.24.0
+          node-version: 26.15.0
       - if: needs.preflight.outputs.tested != 'true'
         run: npm run test:oracles:conditional:worker
       - if: needs.preflight.outputs.tested != 'true'
