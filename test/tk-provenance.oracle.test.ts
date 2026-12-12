@@ -38,7 +38,7 @@ import { withOracleStorage } from './oracle-storage.ts';
 import { createDraft, getItem, putSettings } from '../src/model.ts';
 import { runGenerateScope } from '../src/tk-generate.ts';
 
-const OPS = ['hand', 'generate', 'move', 'cut', 'paste', 'half-typed', 'import', 'reword', 'copy', 'instruct', 'rewrite', 'upgrade', 'echo', 'clear', 'publish'] as const;
+const OPS = ['hand', 'generate', 'move', 'cut', 'paste', 'half-typed', 'import', 'reword', 'copy', 'instruct', 'rewrite', 'upgrade', 'echo', 'clear', 'replace', 'publish'] as const;
 type Op = (typeof OPS)[number];
 type Step = { op: Op; x: number; y: number };
 const plans = fc.array(fc.record({ op: fc.constantFrom(...OPS), x: fc.nat(5), y: fc.nat(5) }), { minLength: 1, maxLength: 9 });
@@ -106,6 +106,12 @@ function run(plan: readonly Step[]) {
       if (blocks[i].kind === 'model') reached.add('hand scope asks what a generated one asks');
       const id = next++;
       blocks = splice(blocks, to, 0, { kind: 'hand', id, text: words(id), instruction: blocks[i].instruction });
+      save();
+    } else if (op === 'replace') {
+      // Every word rewritten under the same request: still the scope that was generated.
+      if (blocks[i].kind === 'import' || blocks[i].text === '' || next === WORDS.length) continue;
+      if (blocks[i].kind === 'model') reached.add('generated words replaced');
+      blocks = splice(blocks, i, 1, { ...blocks[i], text: words(next++) });
       save();
     } else if (op === 'clear') {
       // The words are deleted and the scope left empty; they wait to be pasted back.
@@ -191,7 +197,7 @@ function check(_plan: readonly Step[], trace: readonly Observation[], expected: 
   return differs('published', LAW, seen, wanted) ?? pass;
 }
 
-const STATES = ['hand scope above a generated one', 'import above a generated one', 'second generate above the first', 'scopes reordered', 'generated scope cut', 'generated scope cut, hand scope after it', 'generated scope pasted back', 'half-typed above a generated scope', 'generated text reworded', 'instruction edited', 'generated scope copied', 'published twice', 'records from before the upgrade', 'generated text rewritten at its start', 'generated text rewritten at its end', 'upgraded while half-typed', 'hand scope asks what a generated one asks', 'generated words cleared'];
+const STATES = ['hand scope above a generated one', 'import above a generated one', 'second generate above the first', 'scopes reordered', 'generated scope cut', 'generated scope cut, hand scope after it', 'generated scope pasted back', 'half-typed above a generated scope', 'generated text reworded', 'instruction edited', 'generated scope copied', 'published twice', 'records from before the upgrade', 'generated text rewritten at its start', 'generated text rewritten at its end', 'upgraded while half-typed', 'hand scope asks what a generated one asks', 'generated words cleared', 'generated words replaced'];
 const S = (op: Op, x = 0, y = 0): Step => ({ op, x, y });
 const G = S('generate');
 const constructed = [
@@ -214,6 +220,8 @@ const constructed = [
   { name: 'upgraded while half-typed above', enters: ['upgraded while half-typed', 'half-typed above a generated scope'], build: () => [S('hand'), G, S('half-typed', 0, 1), S('move', 0, 1)] },
   { name: 'a hand scope asks the same, typed above', enters: ['hand scope asks what a generated one asks'], build: () => [G, S('echo', 0, 0)] },
   { name: 'a hand scope asks the same, then the generated one is reworded', enters: ['hand scope asks what a generated one asks', 'generated text reworded'], build: () => [G, S('echo', 0, 1), S('reword', 0)] },
+  { name: 'words replaced, then one typed above', enters: ['generated words replaced', 'hand scope above a generated one'], build: () => [G, S('replace', 0), S('hand')] },
+  { name: 'words replaced beside a hand scope, then they change places', enters: ['generated words replaced', 'scopes reordered'], build: () => [G, S('hand', 0, 1), S('replace', 0), S('move', 0, 1)] },
   { name: 'words cleared and published empty', enters: ['generated words cleared'], build: () => [S('hand'), G, S('clear', 0)] },
   { name: 'words cleared, published, then pasted back below', enters: ['generated words cleared', 'generated scope pasted back', 'published twice'], build: () => [G, S('clear', 0), S('publish'), S('paste', 0, 1)] },
   { name: 'rewritten at its end, then one typed above', enters: ['generated text rewritten at its end'], build: () => [G, S('hand', 0, 1), S('rewrite', 0, 0), S('hand')] },
@@ -227,7 +235,7 @@ oracleProperty({
   id: 'tk-provenance',
   owns: ['src/tk-records.ts#realign', 'src/tk-records.ts#withGenerated', 'src/tk-records.ts#storedPositions'],
   law: {
-    statement: 'For every sequence of scopes typed, generated, imported, moved, cut, pasted, copied, reworded, rewritten, emptied or half-typed in the working copy, or asked for again in the author’s words, including one saved before migration 0073, each publish marks as generated exactly the outputs of the scopes the server generated or the author imported that are in the text, in order, each with the model that wrote it.',
+    statement: 'For every sequence of scopes typed, generated, imported, moved, cut, pasted, copied, reworded, rewritten, replaced, emptied or half-typed in the working copy, or asked for again in the author’s words, including one saved before migration 0073, each publish marks as generated exactly the outputs of the scopes the server generated or the author imported that are in the text, in order, each with the model that wrote it.',
     authority: 'studio#226; decision #37 (blygger-spec §5.7); Decision by Venkat Rao (GitHub vgururao), 2026-12-10: records matched by content, unmatched ones kept, nothing moved by a half-typed save.',
     limits: 'No two blocks share words, nor an instruction unless one is a copy or asks what the other asks; one edit per save; no source lists, comments or code fences. A scope whose instruction and output are both replaced in one save is another scope.',
   },
