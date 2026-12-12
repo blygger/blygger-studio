@@ -370,6 +370,9 @@ in with `extensions.local.json` and the owner turns on in Settings. None is
 compiled in or on by default.
 [Modding the Studio](docs/mods.md) says where a larger change can live
 without forking, and what a hook proposed upstream has to satisfy.
+[Studio style](docs/studio-style.md) describes how the Studio's pages behave and
+why: responses, counts, ordering, versions and its own conventions. It is one
+style, and the protocol asks for none of it.
 
 ### Upgrade a Worker archive installation
 

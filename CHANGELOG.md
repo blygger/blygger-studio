@@ -20,6 +20,110 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+## 0.79.0 — Stale Refs and quote refresh, and replies that say what they answer
+
+**In response to** (ROADMAP row 183). A stub (spec §10.6) names the one item
+it answers, and may quote none of it, so a one-line reply read in Reading
+looked like a non sequitur. Its card and its full view now lead with
+"↩ in response to …": the target's heading, or a quoted excerpt, when this node
+holds a copy (another subscription's item, or one of yours), and otherwise its
+id and blyg, opening on the peek page, read from its own origin. A reply to a
+web page names the page. **A reply that quotes nothing** also shows the opening
+of what it answers, about two lines: from this node's copy when it holds one,
+otherwise read from the target's own blyg when the card shows (one item,
+nothing stored). Some clients write stubs with no quote by default. A reply
+that quotes its target (a transclusion of it, or any blockquote) keeps just
+the link. Reading entries carry the target as `inResponseTo`, with `quoted`
+and `excerpt`.
+
+**Every entry has a full view.** The ⋯ sheet's first row is **open**, for a
+short post as for a long one; the byline date still opens it too.
+
+
+**Quote refresh** (ROADMAP row 170; blygger-spec `docs/quote-refresh-plan.md`
+§3, §9; decision #121). A housekeeping daemon re-bakes stale quotes: each run
+takes the public threads oldest live version first and republishes up to the
+per-run limit (default 25), each as an ordinary refresh with the generated note
+"Quotes refreshed: k". It never republishes a thread with unpublished edits or
+a blocked quote, and it holds back a thread that would send one origin more
+than 20 mentions in a run: one mention per item quoted, however often the
+thread quotes it. Each publication is planned once: if an import moves between
+the plan and the publish, the run plans that thread again, so the cap, the
+counts and the flags describe what was published. A withdrawn source whose
+retained version lacks the quoted passage blocks the thread rather than failing
+its publish. Settings → Housekeeping: *How often* (Run now only, hourly, every 6
+hours, daily at 07:00, Mondays at 07:00, in the owner's timezone; when the
+clocks go back, a run due in the repeated hour runs once) and *Re-bakes per
+run*. **New installs start daily** (setup lists it
+among what it turns on); **an upgraded node starts on Run now only** until the
+owner chooses, and the what's-new walk-through asks. Database-only: the
+importer keeps imports current, so a run never probes an origin.
+Each run records its **largest gap** between two consecutive publishes
+(`largestGapMs`, shown in the run list). Runs publish about a second apart, and
+readers count gaps of up to 15 s as one batch. The gap is a guided target, measured but
+not enforced (blygger-spec RFC-9).
+
+**The editorial queue** (§9.4). Every quote a run re-bakes leaves a flag with
+its text before and after, read from the two published versions, each quote
+of a source with its own passage (not judged yet: the decision model is the
+next step); every thread a run finds blocked goes on the editing backlog, at most
+once, and comes off by itself when the thread publishes or is withdrawn.
+Blocked quotes are named by class (source withdrawn, source gone, quoted
+passage removed, ambiguous source) and shown in the warn colour as editorial
+work, never as a failure. Three standard actions: **replace with a notice**
+(each blocked quote becomes one generated line saying a quotation stood there
+and why; the quoted words are dropped), **mark for editing**, and **withdraw**
+(one thread at a time). A notice replaces only the quote that is blocked:
+another passage quoted from the same source stays, and so do earlier notices;
+inside generated text the notice is plain words. It reads a quote as publish
+does, with comments to self removed first, so a note between a quote and its
+passage cannot leave the passage behind; the note is kept after the notice. It
+is refused if the thread was saved after it was read, puts the working copy
+back if its publish fails (unless a save has landed since), and is refused to an agent that cannot see a private working copy. Notices and
+marks work in bulk, one result per thread in the order given, a withdrawn
+thread in the selection included. Withdrawing from the queue tells quoted
+origins, as an ordinary withdrawal does.
+
+**Stale Refs** (was *Updates*; ROADMAP row 184, plan §8.4). The tab is renamed
+for what it lists: quotes whose sources changed after you published. It adds
+quote refresh (schedule, Run now, the last 30 runs), the flags with a word
+diff, and per-row and bulk actions on blocked threads. **Refresh All** first
+says what it will do (threads ready, the stale quotes they re-bake, threads
+that need your judgment, threads with unpublished edits left alone) and that
+it may take a while, and asks; then it runs once with no per-run limit, under
+the same per-blyg mention cap. **Every row has its own refresh**: it
+republishes that thread and says so, or says it needs your judgment (a blocked
+quote moves the thread to your queue; unpublished edits leave it alone). The
+latest outcome stays at the top of the page. The address stays `/updates`.
+
+**API**: `POST /quote-refresh/run` (optional body `{all}` for Refresh All, `{threads}` for one row),
+`GET /quote-refresh/runs`, `GET /editorial-queue`,
+`POST /editorial-queue/{id}/dismiss`, `POST /editorial-queue/actions`; settings
+`quoteRefresh` and `quoteRefreshLimit`; a new scope **`owner:editorial`** for an
+agent that works the queue without `owner:manage` (`docs/client-access.md`). A
+blocked thread's refresh 409 names each quote's `class`.
+
+**Stored bylines** (multi-author M1, blygger-spec `docs/multi-author-plan.md`
+§4): each version keeps the `author` it was published with, so a settings
+change no longer rewrites the byline of published or pinned documents.
+Versions published before this release are served as before.
+
+Oracles: `refresh-run`, `refresh-schedule` (with the Worker's scheduled entry
+point), `blocker-notice`, `editorial-queue`, and editorial action bodies in the
+REST and MCP permission suites; extended after Kyle Mathews's review.
+
+**The login and consent pages name the blyg.** The login page's heading is the
+blyg's title, with its address and "studio sign-in" beneath, and a line saying a
+client is asking for access when one is; the consent page says which blyg the
+grant is on. Both tab titles name the blyg. An owner with several blygs could not
+tell which one was asking (Venkat).
+
+**The AI-generated box on public pages lays out again** (ROADMAP row 187). Under
+"Drew on" each source is its own `<dd>`, and in a two-column grid the second one
+fell into the label column, so long source names widened the labels and squeezed
+every value to one character per line. Labels and values now keep their
+columns. Checked in Chromium on the reported page at 1280 and 390 pixels.
+
 **Upgrade requirement.** Install Node.js 22.24.0 or newer before upgrading
 Studio or installing the SDK.
 
@@ -30,7 +134,13 @@ OSV adds security alerts for direct dependencies.
 **Markdown links.** Republishing can drop autolinks for bare hosts with ports
 or shorten autolink destinations at Unicode punctuation. Include the URL scheme
 for a host with a port. Use explicit Markdown links for URLs that contain
-Unicode punctuation. **Migrations:** none.
+Unicode punctuation.
+
+**Migrations:** `0071_stored_bylines` (`versions.author_json`,
+`private_versions.author_json`, `items.author_id`), `0072_quote_refresh`
+(`quote_refresh_runs`, `editorial_queue`). Private contract 7.6.0
+(`ReadingEntry.inResponseTo`, the quote-refresh and editorial-queue operations,
+scope `owner:editorial`), SDK 0.32.0.
 
 ## 0.78.2 — OAuth approval after signing in again
 

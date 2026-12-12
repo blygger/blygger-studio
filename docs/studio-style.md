@@ -1,9 +1,9 @@
 # Studio style
 
-**Draft, 2026-11-16.** Written by Fable 5.2 at Venkat Rao's request for him to edit.
-Each entry describes something the Studio does today as far as the protocol text and
-the decision record say; **each is to be checked against the code before this page is
-linked from anywhere.**
+**Checked against Studio 0.78.1, 2026-12-08.** Written by Fable 5.2 on 2026-11-16 at
+Venkat Rao's request, approved by him without edits, then checked entry by entry
+against the code. Where the Studio differed from the draft, the entry now says what the
+Studio does, and a choice that is decided but not yet built says so.
 
 This page describes how the Studio's pages behave and why. It is one style. It is not
 a specification, it asks nothing of any other software, and a client that does every
@@ -46,9 +46,11 @@ client could reasonably go.
 
 ### Counts
 
-**Responses are counted only where they are shown.** When an owner has switched on the
-responses list for an item, the page says how many responses it is showing. With the
-list off, or with none to show, it says nothing.
+**Responses are counted only where they are shown.** Not built yet: today the page
+lists the responses under a heading and gives no number. The count is decided
+(decision #107): when an owner has switched on the responses list for an item, the page
+will say how many responses it is showing, and with the list off, or with none to show,
+it will say nothing.
 *Serves:* a soapbox, not a scoreboard; the author decides. *Costs:* a visitor cannot
 tell a post nobody answered from one whose owner keeps responses private. *Another
 way:* a presence marker with no number, or no indication at all.
@@ -79,15 +81,21 @@ deletes nothing.
 *Serves:* the author decides. *Costs:* a new owner sees no responses on their pages
 until they turn the list on. *Another way:* on by default, with moderation.
 
-**Links and reposts are kept apart from responses.** Someone who only linked to an
-item, or quoted it with nothing of their own to say, is shown as having done that.
-*Serves:* claims look like claims. *Costs:* a second, quieter list to look at.
+**Links are kept apart from responses.** Someone who only linked to an item is left
+out of the public list (§15.5: a link notice is not a response) and is shown to the owner
+in the Studio, in a separate group. A quote with nothing of the quoter's own added is
+still listed as a quote.
+*Serves:* claims look like claims. *Costs:* the owner has a second, quieter list to look
+at, and a bare repost looks like any other quote. *Another way:* tell a wordless quote
+apart from one with commentary.
 
 ### What can and cannot be checked
 
-**Verified and claimed look different.** A response the Studio verified against the
-responder's own document is marked as verified. A byline, a date, a citation label or
-a "machine-written" mark is shown as the publisher's word.
+**Verified and claimed look different.** The public responses list shows only
+responses the Studio verified against the responder's own document; an unverified one
+is not shown at all. A byline, a date, a citation label or a "machine-written" mark is
+shown as the publisher's word: "the author says it is also at …", "Self-reported, not
+verified".
 *Serves:* claims look like claims. *Costs:* more visual states than a page that treats
 everything alike.
 
@@ -106,27 +114,31 @@ passages were generated, though the document says so to any software that asks.
 ### Time and order
 
 **An item sorts no newer than when the Studio first saw it.** In the owner's reading
-view, another blyg's stated time is trusted only up to the moment of first sight.
+view, another blyg's stated time is trusted only up to the moment the Studio first saw
+that version.
 *Serves:* claims look like claims. A blyg cannot push itself to the top by dating its
 posts in the future. *Costs:* a post read late sorts late.
 
 **The home page keeps what still matters near the top.** The default order lets items
 sink as new ones arrive, more slowly the more they have been pinned, and lifts an
-item a place when it is revised. It is described in full, with fixtures, as RFC-3.
+item a place when it is revised, unless the revision is maintenance (the same words and
+the same quotes). It is described in full, with fixtures, as RFC-3.
 *Serves:* boring on purpose, oddly: it replaces a "pinned post" setting with what the
 author already did. *Costs:* it is less familiar than newest-first. *Another way:*
 newest-first, which the Studio also offers.
 
 **Things published together are shown together.** A thread and the fragments it was
-published with fold under the thread in the reading view. Routine republishing with
-no new words is queued quietly.
+published with fold under the thread, in the reading view and on the home page.
+Routine republishing with no new words goes to the reader's quiet Background list.
 *Serves:* a soapbox, not a scoreboard: volume does not buy position. *Costs:* a
 fragment published in a burst is one tap further away.
 
 ### Versions
 
 **A page shows the live version and the pinned ones.** Pinned versions are shown as
-separate frozen copies, each marked as such and each with its own address. Nothing
+separate frozen copies, each marked as such and each with its own address, and an
+item's page steps through the live version and its pins in place, each with its own
+note. Nothing
 suggests that the versions in between can be seen, because they cannot.
 *Serves:* the author decides. *Costs:* no edit history view, even for an author who
 would like to offer one. *Another way:* an author who wants history public pins more
@@ -139,10 +151,13 @@ a promise.
 
 ### Addresses and limits
 
-**Conventions the Studio chose,** none of which the protocol asks for: a blyg at
-`/blyg/`; fragments at `f/{id}/`, threads at `t/{id}/`, public hoppers at
-`h/{slug}/`; a fragment limit of 1,000 characters where the protocol suggests 2,000;
-feed titles made from the change note and an excerpt; `$…$` for mathematics.
+**Conventions the Studio chose,** none of which the protocol asks for: a blyg on its
+own subdomain, `blyg.` by default, or under a path such as `/blyg/`; fragments at
+`f/{id}/`, threads at `t/{id}/`, public hoppers at `h/{slug}/`; the Webmention endpoint
+at `{origin}webmention`; a fragment limit of 1,000 characters where the protocol
+suggests 2,000; feed titles made from the change note and an excerpt; a new stub that
+opens quoting the whole of its target; inbound Webmentions limited per hour by host and,
+at a higher cap, by registrable domain; `$…$` for mathematics.
 *Serves:* boring on purpose. *Another way:* any.
 
 ### Voice

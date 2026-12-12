@@ -12,9 +12,17 @@
 import { differs, type Observation } from '@tanstack/oracles';
 import { equals, iterableEquality, subsetEquality } from '@vitest/expect';
 import { all, expectedTools } from './mcp-oracle-model.ts';
-export type McpBoundary = 'confidential-oauth' | 'protocol-handshake' | 'oauth-discovery' | 'scope-inventory' | 'mention-projections' | 'item-publication' | 'scope-challenges' | 'request-authority' | 'protocol-classification' | 'access-expiry' | 'message-classification';
+export type McpBoundary = 'confidential-oauth' | 'protocol-handshake' | 'oauth-discovery' | 'scope-inventory' | 'mention-projections' | 'item-publication' | 'scope-challenges' | 'request-authority' | 'protocol-classification' | 'access-expiry' | 'message-classification' | 'editorial-actions';
 export type McpPlan = { name: string; boundary: McpBoundary; mount: string; version?: string; publication?: { contentMd: string; generatedText: string; provenance: { sources: never[]; model: string }[] } };
 type Rule = { kind: 'exact' | 'not' | 'contains' | 'not-contains' | 'subset' | 'member' | 'sequence' | 'thrown'; value?: unknown };
+/** The scope subsets the editorial matrix grants, each beside owner:read, and the acts it asks for. */
+export const EDITORIAL_SCOPES = ['owner:editorial', 'owner:draft', 'owner:publish'] as const;
+export const EDITORIAL_GRANTS: string[][] = Array.from({ length: 1 << EDITORIAL_SCOPES.length }, (_, mask) => EDITORIAL_SCOPES.filter((_, bit) => mask & 1 << bit));
+export const EDITORIAL_ACTIONS = ['mark', 'notice', 'withdraw'] as const;
+export function editorialDenied(scope: readonly string[], action: (typeof EDITORIAL_ACTIONS)[number]): boolean {
+  const has = (s: string) => scope.includes(s);
+  return !has('owner:editorial') || (action === 'notice' && !(has('owner:draft') && has('owner:publish'))) || (action === 'withdraw' && !has('owner:publish'));
+}
 export function mcpReference(plan: McpPlan) {
  const base = 'https://mcp-oracle.example.test', mount = plan.mount;
  // Distinct response facts are kept because a legal receiving witness can
@@ -62,6 +70,9 @@ export function mcpReference(plan: McpPlan) {
   "MCP scope capabilities": { kind: "sequence", value: Array.from({length: (1 << all.length) - 1}, (_, index) => { const scope = all.filter((_, bit) => (index + 1) & (1 << bit)); return { scope, tools: expectedTools(scope) }; }) },
   "MCP REST mention projection": { kind: "exact", value: true },
   "MCP mention scope denial": { kind: "exact", value: 403 },
+  // editorialAction's body names the act, and the act names its scopes: mark needs owner:editorial,
+  // notice also owner:draft and owner:publish, withdraw also owner:publish (quote-refresh-plan §9.5).
+  "MCP editorial action decision": { kind: "sequence", value: EDITORIAL_GRANTS.flatMap(scope => EDITORIAL_ACTIONS.map(action => ({ action, scope, denied: editorialDenied(scope, action) }))) },
   "MCP REST item equivalence": { kind: "exact", value: true },
   // Only the server writes provenance: a client's offer is refused and hand-written output publishes with no claims.
   "MCP client provenance refused": { kind: "exact", value: true },
@@ -165,6 +176,11 @@ export function mcpReference(plan: McpPlan) {
  case "access-expiry":
   add(["MCP expiry consent","MCP expiry exchange","MCP access lifetime"], 2);
   add(["MCP expiry API audience denial","MCP initial access","MCP access before expiry","MCP exact expiry denial","MCP expiry challenge"]);
+  break;
+ case "editorial-actions":
+  add(["owner login"]);
+  add(["manual MCP issuance"], EDITORIAL_GRANTS.length);
+  add(["MCP editorial action decision"], EDITORIAL_GRANTS.length * EDITORIAL_ACTIONS.length);
   break;
  case "message-classification":
   add(["owner login","manual MCP issuance","MCP notification status","MCP notification body"]);

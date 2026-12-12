@@ -44,9 +44,11 @@ it("uses the blyg's own address when no author URL is set, and omits the card wi
   const id = await item("Words");
   expect(await page(`f/${id}/`)).toMatch(/class="p-author h-card" href="[^"]*\/blyg\/" hidden/);
   await putSettings(env.DB, { author_name: "" });
-  const html = await page(`f/${id}/`);
+  const html = await page(`f/${await item("Unsigned")}/`);
   expect(html).not.toContain("p-author");
   expect(html).toContain("h-entry");
+  // A settings change reaches later publishes only (multi-author-plan §4, M1).
+  expect(await page(`f/${id}/`)).toContain("p-author h-card");
 });
 
 it("leaves feed cards and a withdrawn item alone", async () => {

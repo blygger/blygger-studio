@@ -122,7 +122,8 @@ describe('public HTTP response contract', () => {
     const after = await response.json<typeof before>();
     expect(after.content_md).toBe(before.content_md);
     expect(after.content_hash).toBe(before.content_hash);
-    expect(after.author).toEqual({ name: 'Updated HTTP Author', url: 'https://author.example.test/' });
+    // The byline is frozen at publish (multi-author-plan §4, M1); the origin still follows settings.
+    expect(after.author).toEqual(before.author);
     expect(after.origin).toBe('https://new-origin.example.test/notes/');
     await assertValidates(path, response.headers.get('etag')!, response.headers);
   });

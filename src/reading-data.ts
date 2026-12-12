@@ -6,6 +6,7 @@ import { parseScopes, previewStrip } from "./tk.ts";
 import { hiddenItemSql } from "./private-access.ts";
 import { authoredItemKindSql, authoredVersionKind } from './version-state.ts';
 import { cursorPage, type CursorQuery } from "./cursor-page.ts";
+import { quotesTarget, resolveInResponseTo, stubTarget } from "./in-response-to.ts";
 import type { ReaderOrder } from "./feeds/reader-order.ts";
 import { ensureReaderOrder } from "./feeds/reader-order-cache.ts";
 import { buildReadingFeed, type OwnEntryInput, type ImportedEntryInput } from "./importer/reading.ts";
@@ -166,7 +167,7 @@ export async function readingEntries(db: D1Database, selectedRows: Identity[], r
     tupleRead<T>(db, rows, values => `${sql} WHERE (${columns.join(',')}) IN ${values}`);
   const [ownBodies, importedBodies, placementRows] = await Promise.all([
     // A private item has no public version; its latest private version stands in (Venkat, 2026-11-22).
-    selectIdentities<{ id: string; kind: string; status: string; updated: string; bg_reasons: string | null; bg_detail: string | null; content_html: string | null; previous_transclusions: string | null; previous_kind: 'fragment' | 'thread' | 'withdrawn' | null }>(`SELECT i.id, i.kind, i.status, i.updated, i.bg_reasons, i.bg_detail, COALESCE(v.content_html, kept.content_html) AS content_html, previous.transclusions AS previous_transclusions, previous.kind AS previous_kind
+    selectIdentities<{ id: string; kind: string; status: string; updated: string; bg_reasons: string | null; bg_detail: string | null; content_html: string | null; previous_transclusions: string | null; previous_kind: 'fragment' | 'thread' | 'withdrawn' | null; stub_of: string | null; stub_transclusions: string | null }>(`SELECT i.id, i.kind, i.status, i.updated, i.bg_reasons, i.bg_detail, COALESCE(v.content_html, kept.content_html) AS content_html, v.stub_of, v.transclusions AS stub_transclusions, previous.transclusions AS previous_transclusions, previous.kind AS previous_kind
       FROM items i LEFT JOIN versions v ON v.item_id = i.id AND v.version = i.version
       LEFT JOIN private_versions kept ON i.status = 'private' AND kept.item_id = i.id AND kept.version = (SELECT MAX(version) FROM private_versions WHERE item_id = i.id)
       LEFT JOIN versions previous ON previous.item_id = i.id AND previous.version = i.version - 1`, ['i.id'], ownIds.map(id => [id])),
@@ -197,7 +198,16 @@ export async function readingEntries(db: D1Database, selectedRows: Identity[], r
     const background = entryBackground({ withdrawn: row.state === "tombstone", reasons: row.bg_reasons, detail: row.bg_detail, placement: placementOf('imported', row.subscription_id, row.remote_id), blyg: row.sub_background === 1 }, rules);
     return { ...buildReadingFeed([], [input])[0], key: `imported:${JSON.stringify([row.subscription_id, row.remote_id])}`, background };
   }));
-  const shown = entries.filter((e) => e !== null);
+  // What a stub answers (row 183): a withdrawn entry shows no body, so no target either.
+  const targets = entries.map((e) => {
+    if (!e || e.withdrawn) return null;
+    const own = e.source === "own" ? ownById.get(e.own!.id) : undefined;
+    const held = e.source === "imported" ? importedById.get(JSON.stringify([e.imported!.subscriptionId, e.imported!.remoteId])) : undefined;
+    const target = stubTarget(own ? own.stub_of : held?.stub_of_json ?? null);
+    return target && { ...target, quoted: quotesTarget(target, own ? own.stub_transclusions : held?.transclusions_json ?? null, e.contentHtml) };
+  });
+  const answered = await resolveInResponseTo(db, targets);
+  const shown = entries.map((e, i) => (e && answered[i] ? { ...e, inResponseTo: answered[i]! } : e)).filter((e) => e !== null);
   if (!rules.includes("burst")) return shown;
   // A thread's burst, listed on the thread (plan §2, "+N parts"); the parts themselves sit in Background.
   // buildReadingFeed always supplies the payload matching its source tag.

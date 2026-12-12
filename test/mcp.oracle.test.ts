@@ -41,7 +41,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { equals, iterableEquality } from '@vitest/expect';
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import { withOracleStorage } from './oracle-storage.ts';
-import { mcpReference, type McpPlan, checkMcpObservation } from './mcp-receiving-reference.ts';
+import { mcpReference, type McpPlan, checkMcpObservation, EDITORIAL_GRANTS, EDITORIAL_ACTIONS } from './mcp-receiving-reference.ts';
 import { toolOutcome } from './mcp-tool-outcome.ts';
 const active = new AsyncLocalStorage<(checkpoint: string, value: unknown) => void>();
 function record(checkpoint: string, value: unknown) { const observe = active.getStore(); if (!observe) throw new Error('MCP observation outside its driver'); observe(checkpoint, value); }
@@ -216,6 +216,19 @@ async function runConfidentialOauth(plan: McpPlan) {
     for (let mask = 1; mask < 1 << all.length; mask++) {
       const scope = all.filter((_, index) => mask & 1 << index), credential = await d.manual(scope), client = await d.connect(credential.accessToken);
       await withOracleCleanup(async () => { const observed = (await client.listTools()).tools.map(tool => tool.name).sort(); record("MCP scope capabilities", { scope, tools: observed }); }, [() => client.close()]);
+    }
+
+};
+  async function runEditorialActions(_plan: McpPlan) {
+    // Valid action bodies against the grant matrix: a denial is the scope guard's 403; an admitted call reaches the
+    // handler, which answers for a thread that does not exist.
+    const d = await createDriver();
+    for (const scope of EDITORIAL_GRANTS) {
+      const credential = await d.manual(['owner:read', ...scope]);
+      for (const action of EDITORIAL_ACTIONS) {
+        const response = await rawMcp(d, credential.accessToken, 'tools/call', { name: 'editorialAction', arguments: { body: { action, threads: ['missing-oracle-thread'] } } });
+        record("MCP editorial action decision", { action, scope, denied: response.status === 403 });
+      }
     }
 
 };
@@ -454,9 +467,14 @@ const histories: McpPlan[] = [
     "name": "handles notifications and rejects batched or response bodies through native HTTP classification",
     "boundary": "message-classification",
     "mount": "/blyg"
+  },
+  {
+    "name": "checks every editorial action body against its required scopes",
+    "boundary": "editorial-actions",
+    "mount": "/blyg"
   }
 ];
-const drivers = {"confidential-oauth": runConfidentialOauth,"protocol-handshake": runProtocolHandshake,"oauth-discovery": runOauthDiscovery,"scope-inventory": runScopeInventory,"mention-projections": runMentionProjections,"item-publication": runItemPublication,"scope-challenges": runScopeChallenges,"request-authority": runRequestAuthority,"protocol-classification": runProtocolClassification,"access-expiry": runAccessExpiry,"message-classification": runMessageClassification};
+const drivers = {"confidential-oauth": runConfidentialOauth,"protocol-handshake": runProtocolHandshake,"oauth-discovery": runOauthDiscovery,"scope-inventory": runScopeInventory,"mention-projections": runMentionProjections,"item-publication": runItemPublication,"scope-challenges": runScopeChallenges,"request-authority": runRequestAuthority,"protocol-classification": runProtocolClassification,"access-expiry": runAccessExpiry,"message-classification": runMessageClassification,"editorial-actions": runEditorialActions};
 oracleProperty({
  id: 'mcp', owns: ['src/mcp.ts'],
  law: { statement: 'For every bounded MCP receiving history, explicit granted scopes and resource bind access, permitted operations preserve REST and publication values, and native protocol classification preserves its documented response and discovery contract.', authority: 'Decision #52; docs/client-access.md; decision #111: getChanges removed in Studio 0.67.0 / private contract 6.0.0; MCP authorization and Streamable HTTP specifications linked above; RFC6750 §3 and RFC8707 §2', limits: 'All original finite scope/mount/protocol/expiry/publication histories; not arbitrary tool arguments or deployed host-root metadata publication.' },

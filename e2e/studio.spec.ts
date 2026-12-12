@@ -142,13 +142,13 @@ test("stale quotes are listed, explained, and refreshed as one republish", async
   await api("PATCH", `/items/${source}`, { contentMd: `${marker}, second version.` });
   await api("POST", `/items/${source}/publish`, {});
 
-  // Compose no longer nags; the updates tab lists the thread, stalest first,
+  // Compose no longer nags; the Stale Refs tab lists the thread, stalest first,
   // under the batching note, and links to its snapshots.
   await page.reload();
   await expect(page.locator("#composer-text")).toBeVisible();
   await expect(page.locator(".stale-notice")).toHaveCount(0);
-  await page.locator(".tabbar").getByRole("link", { name: "updates" }).click();
-  await expect(page.locator(".updates-note")).toContainText("descending order of staleness");
+  await page.locator(".tabbar").getByRole("link", { name: "stale refs" }).click();
+  await expect(page.locator(".updates-note")).toContainText("sources have changed");
   // Counts first, from the same response as the list (0.77.0).
   await expect(page.locator(".updates-summary")).toContainText("refreshable");
   const entry = page.locator(".updates-list li").filter({ hasText: title });

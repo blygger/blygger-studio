@@ -32,14 +32,17 @@ import { withOracleStorage } from './oracle-storage.ts';
 // No route classifier, verb rule, or production permission helper supplies them.
 const permissionGroups = {
   authenticated: ['getCapabilities'],
-  'owner:read': ['getDictionary','getSyndication','listHelpers','catchUp','getShelf','listContacts','batchRead','getItemSummary','listItemVersions','listHopperMemberships','getReadingSummary','getSignalSummary','listItems','getItem','getSettings','listSubscriptions','getSubscription','listSubscriptionTrash','listHoppers','getHopper','listSignals','listMentions','listMentionGroups','getMentionSummary','search','getVersion','listReading','listImportedReading','getImportedItem','getImportedHistory','getImportedVersion','getUpdateState','getMentionSource','listStaleThreads','getItemFreshness','getForkOptions','listInteractions','listThumbs','getAiModels','peekItem','classifyLinks','listBrowse','extLineageGlyphGetLineage','extLineageGlyphListSummaries','extSpellcheckGetWords','extSpellcheckProofread','extWordCountListCounts'],
+  'owner:read': ['listRefreshRuns','getDictionary','getSyndication','listHelpers','catchUp','getShelf','listContacts','batchRead','getItemSummary','listItemVersions','listHopperMemberships','getReadingSummary','getSignalSummary','listItems','getItem','getSettings','listSubscriptions','getSubscription','listSubscriptionTrash','listHoppers','getHopper','listSignals','listMentions','listMentionGroups','getMentionSummary','search','getVersion','listReading','listImportedReading','getImportedItem','getImportedHistory','getImportedVersion','getUpdateState','getMentionSource','listStaleThreads','getItemFreshness','getForkOptions','listInteractions','listThumbs','getAiModels','peekItem','classifyLinks','listBrowse','extLineageGlyphGetLineage','extLineageGlyphListSummaries','extSpellcheckGetWords','extSpellcheckProofread','extWordCountListCounts'],
   // The notebook (sealed-content-build-plan §1 0d): owner:read does not imply it.
   'owner:private': ['listPrivateVersions','listAgenticFeeds','getAgentic'],
   // A conjunction: the Agentic feed may name any own item, so writing it is notebook access too
   // (Venkat, session 88). Denied unless the subset holds every scope named in the key.
   'owner:manage+owner:private': ['putAgentic', 'regenerateAgentic'],
   'owner:draft': ['createItem','updateItem','deleteItem','restoreItem','uploadMedia','generateItem','draftNote','summarizeChangelog','summarizeCatchUp','classifyChange','preview'],
-  'owner:publish': ['publishItem','withdrawItem','pinItem','putSyndication','refreshItem','deleteMedia'],
+  'owner:publish': ['publishItem','withdrawItem','pinItem','putSyndication','refreshItem','deleteMedia','runQuoteRefresh'],
+  // The editorial queue (quote-refresh-plan §9.5): an agent works it without owner:manage. editorialAction's notice and withdraw
+  // also need draft/publish (editorialActionScopes); with no action in the body only owner:editorial is asked.
+  'owner:editorial': ['listEditorialQueue','dismissEditorialEntry','editorialAction'],
   'owner:manage': ['setReadingPlacement','putDictionarySource','putShelf','createContact','updateContact','resolveContact','deleteContact','updateSettings','createSubscription','updateSubscription','resyncSubscription','pollAllSubscriptions','deleteSubscription','restoreSubscription','purgeSubscriptionTrash','createHopper','updateHopper','deleteHopper','addHopperItem','removeHopperItem','setSignal','deleteSignal','updateMention'],
   'reading:state': ['markRead','markReadBatch','markUnread','markUnreadBatch','logBrowse','clearBrowse'],
 };
@@ -50,15 +53,22 @@ const publicEdits = [
   { what: 'generated highlighting', resource: 'item', path: '/items/missing-oracle-resource', body: { highlight: 'hide' } },
   { what: 'the avatar', resource: 'settings', path: '/settings', body: { avatarMediaId: 'missing-oracle-media' } },
 ] as const;
-type History = { kind: 'inventory' } | { kind: 'operations'; scope: string[] } | { kind: 'public-edit'; scope: string[]; edit: typeof publicEdits[number] };
-const histories: History[] = [{ kind: 'inventory' }, ...subsets.map(scope => ({ kind: 'operations' as const, scope })), ...publicEdits.flatMap(edit => subsets.map(scope => ({ kind: 'public-edit' as const, scope, edit })))];
-const label = (history: History) => history.kind === 'inventory' ? 'the independent permission model accounts for every contract operation exactly once' : history.kind === 'operations' ? `checks every REST operation for scope subset ${history.scope.join(' ') || '(none)'}` : `requires publish to edit ${history.edit.what}: ${history.scope.join(' ') || '(none)'}`;
+// editorialAction's body names the act, and each act its scopes (quote-refresh-plan §9.5, the approved delegate grant):
+// mark needs owner:editorial; notice also owner:draft and owner:publish; withdraw also owner:publish.
+const editorialActions = ['mark', 'notice', 'withdraw'] as const;
+type History = { kind: 'inventory' } | { kind: 'operations'; scope: string[] } | { kind: 'public-edit'; scope: string[]; edit: typeof publicEdits[number] } | { kind: 'editorial-action'; scope: string[]; action: typeof editorialActions[number] };
+const histories: History[] = [{ kind: 'inventory' }, ...subsets.map(scope => ({ kind: 'operations' as const, scope })), ...publicEdits.flatMap(edit => subsets.map(scope => ({ kind: 'public-edit' as const, scope, edit }))), ...editorialActions.flatMap(action => subsets.map(scope => ({ kind: 'editorial-action' as const, scope, action })))];
+const label = (history: History) => history.kind === 'inventory' ? 'the independent permission model accounts for every contract operation exactly once' : history.kind === 'operations' ? `checks every REST operation for scope subset ${history.scope.join(' ') || '(none)'}` : history.kind === 'editorial-action' ? `requires the scopes of editorial ${history.action}: ${history.scope.join(' ') || '(none)'}` : `requires publish to edit ${history.edit.what}: ${history.scope.join(' ') || '(none)'}`;
 // Admission is a set-membership law; the model does not infer authority from HTTP
 // verbs. Allowed handler results retain the original validator/missing-row freedom.
 function model(history: History) {
   const names = Object.values(permissionGroups).flat();
   if (history.kind === 'inventory') return { kind: history.kind, names: [...names].sort(), unique: names.length };
   if (history.kind === 'public-edit') return { kind: history.kind, denied: !history.scope.includes(history.edit.resource === 'settings' ? 'owner:manage' : 'owner:draft') || !history.scope.includes('owner:publish') };
+  if (history.kind === 'editorial-action') {
+    const has = (scope: string) => history.scope.includes(scope);
+    return { kind: history.kind, denied: !has('owner:editorial') || (history.action === 'notice' && !(has('owner:draft') && has('owner:publish'))) || (history.action === 'withdraw' && !has('owner:publish')) };
+  }
   return { kind: history.kind, operations: Object.entries(permissionGroups).flatMap(([required, operations]) => operations.map(operation => ({ operation, denied: required !== 'authenticated' && !required.split('+').every(scope => history.scope.includes(scope)) }))) };
 }
 async function receive(app: Hono<any>, method: string, path: string, body?: unknown) {
@@ -76,6 +86,10 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
       const response = await receive(app, 'PATCH', history.edit.path, history.edit.body);
       observe('public edit receiving decision', response.status); return;
     }
+    if (history.kind === 'editorial-action') {
+      const response = await receive(app, 'POST', '/editorial-queue/actions', { action: history.action, threads: ['missing-oracle-resource'] });
+      observe('editorial action receiving decision', { status: response.status, challenge: response.headers.get('www-authenticate') }); return;
+    }
     for (const operations of Object.values(permissionGroups)) for (const operation of operations) {
       const route = routes[operation as keyof typeof routes];
       const path = route.path.replace(/\{(\w+)\}/g, (_, name) => ['v', 'version'].includes(name) ? '1' : 'missing-oracle-resource');
@@ -89,6 +103,10 @@ function check(_history: History, trace: readonly Observation[], expected: Retur
   const received = trace.filter(entry => entry.checkpoint !== 'permission cleanup complete');
   const completed = (count: number) => differs('permission cleanup complete', 'independent capabilities', trace.filter(entry => entry.checkpoint === 'permission cleanup complete').map(entry => entry.value), [true]) ?? differs('REST permission walk completion', 'independent capabilities', received.length, count) ?? pass;
   if (expected.kind === 'inventory') return differs('permission inventory', 'independent capabilities', received, [{ checkpoint: 'permission inventory', value: { names: expected.names, unique: expected.unique } }]) ?? completed(1);
+  if (expected.kind === 'editorial-action') {
+    const first = received[0], actual = first?.value as { status?: number; challenge?: string | null } | undefined;
+    return differs('editorial action receiving decision', 'independent capabilities', { checkpoint: first?.checkpoint, denied: actual?.status === 403, admitted: expected.denied ? actual?.challenge?.includes('insufficient_scope') === true : [200, 400, 404, 409].includes(actual?.status ?? 0) }, { checkpoint: 'editorial action receiving decision', denied: expected.denied, admitted: true }) ?? completed(1);
+  }
   if (expected.kind === 'public-edit') {
     const first = received[0];
     return differs('public edit receiving decision', 'independent capabilities', { checkpoint: first?.checkpoint, denied: first?.value === 403 }, { checkpoint: 'public edit receiving decision', denied: expected.denied }) ?? completed(1);
@@ -102,7 +120,7 @@ function check(_history: History, trace: readonly Observation[], expected: Retur
 }
 oracleProperty({
   id: 'rest-permissions', owns: ['src/owner-api.ts#createOwnerApi', 'src/operation-policy.ts#resolve'],
-  law: { statement: 'For every defined REST operation and scope subset, permission guards require its explicit independent capability, and a public edit requires its base capability plus publication.', authority: 'Decision #52; docs/auth-oracles.md complete REST permission inventory; RFC6750 §3 https://www.rfc-editor.org/rfc/rfc6750.html#section-3', limits: 'All 32 subsets and current operations; empty/missing-resource arguments exercise guard admission, not successful business effects; native JWT verification is separate.' },
+  law: { statement: 'For every defined REST operation and scope subset, permission guards require its explicit independent capability, and a public edit requires its base capability plus publication.', authority: 'Decision #52; docs/auth-oracles.md complete REST permission inventory; RFC6750 §3 https://www.rfc-editor.org/rfc/rfc6750.html#section-3', limits: 'All scope subsets and current operations, and every editorial action body for every subset; empty/missing-resource arguments exercise guard admission, not successful business effects; native JWT verification is separate.' },
   histories, label, model, driver, check,
   calibrations: [{ name: 'scope-denied operation admitted', law: 'independent capabilities', history: { enumerated: 1 }, corrupt: trace => trace.map((entry, index) => index === 1 ? { ...entry, value: { ...(entry.value as object), status: 200 } } : entry) }],
 });

@@ -12,6 +12,14 @@ async function login(page: Page) {
   await expect(page.locator('#composer-text')).toBeVisible();
 }
 const card = (page: Page) => page.locator('.reading-entry').filter({ hasText: 'Native title' });
+// The lead reads the changelog only once its line is on screen. On a phone the
+// card's "in response to" line (0.79.0) puts the lead below the fold, so open the
+// feed and bring the card to the top, as a reader scrolling to it would.
+async function openFeed(page: Page) {
+  await page.goto('/studio/reading?sub=parity-native');
+  await expect(card(page)).toBeVisible();
+  await card(page).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+}
 
 async function feedAtVersion(page: Page, version: number) {
   await page.route('**/api/reading?*', async (route) => {
@@ -32,7 +40,7 @@ test('a revised post leads with its latest changelog entry', async ({ page }) =>
       { version: 3, at: 'c', note: 'Tightened the claim.', pinned: false, generated: false },
     ] } }),
   );
-  await page.goto('/studio/reading?sub=parity-native');
+  await openFeed(page);
   const lead = card(page).locator('[data-change-lead]');
   await expect(lead).toHaveText('V3: Tightened the claim.');
   // It leads: the line comes before the body.
@@ -49,7 +57,7 @@ test('with no changelog entry for that version it says so', async ({ page }) => 
   await page.route(`**/api/imports/parity-native/${NATIVE}/history`, (route) =>
     route.fulfill({ json: { current: 2, withdrawn: false, changelog: [{ version: 2, at: 'b', note: '  ', pinned: false, generated: false }] } }),
   );
-  await page.goto('/studio/reading?sub=parity-native');
+  await openFeed(page);
   await expect(card(page).locator('[data-change-lead]')).toHaveText('V2: No changelog entry available');
 });
 
@@ -57,10 +65,10 @@ test('an unreachable origin says the same, and a first version gets no line', as
   await login(page);
   await feedAtVersion(page, 4);
   await page.route(`**/api/imports/parity-native/${NATIVE}/history`, (route) => route.fulfill({ status: 502, json: { code: 'bad-gateway', message: 'could not reach the origin' } }));
-  await page.goto('/studio/reading?sub=parity-native');
+  await openFeed(page);
   await expect(card(page).locator('[data-change-lead]')).toHaveText('V4: No changelog entry available');
   await page.unroute('**/api/reading?*');
-  await page.goto('/studio/reading?sub=parity-native');
+  await openFeed(page);
   await expect(card(page)).toBeVisible();
   await expect(card(page).locator('[data-change-lead]')).toHaveCount(0);
 });
@@ -88,7 +96,7 @@ test.describe('reader changelog display', () => {
     await patchSettings(page, { readerChangelogDisplay: 'history' });
     await feedAtVersion(page, 3);
     await page.route(`**/api/imports/parity-native/${NATIVE}/history`, (route) => route.fulfill({ json: HISTORY }));
-    await page.goto('/studio/reading?sub=parity-native');
+    await openFeed(page);
     const rows = card(page).locator('[data-change-history] li');
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).toContainText('V3');
@@ -107,7 +115,7 @@ test.describe('reader changelog display', () => {
       asked++;
       return route.fulfill({ json: { summary: 'Drafted, then sharpened twice.', model: 'test-model', version: 3, cached: false } });
     });
-    await page.goto('/studio/reading?sub=parity-native');
+    await openFeed(page);
     await expect(card(page).locator('[data-change-lead]')).toHaveText('V3: Tightened the claim.');
     // A card never asks for a summary: that costs a model call.
     expect(asked).toBe(0);

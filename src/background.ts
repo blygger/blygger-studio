@@ -141,10 +141,18 @@ const quoteKey = (quotes: Quote[]) => JSON.stringify(quotes.map((q) => [q.id, q.
 
 /**
  * The text of each quote baked at the top level of `content_html`, by quoted
- * item id: what a reader saw of each quote in that version.
+ * item id: what a reader saw of each quote in that version (the first, when
+ * an item is quoted twice).
  */
 export function bakedQuoteTexts(html: string): Map<string, string> {
   const texts = new Map<string, string>();
+  for (const q of bakedQuoteList(html)) if (!texts.has(q.id)) texts.set(q.id, q.text);
+  return texts;
+}
+
+/** Every quote baked at the top level of `content_html`, in document order, with its text. */
+export function bakedQuoteList(html: string): { id: string; text: string }[] {
+  const out: { id: string; text: string }[] = [];
   const tag = /<(\/?)blockquote\b([^>]*)>/gi;
   let depth = 0;
   let open: { id: string | null; start: number } | null = null;
@@ -156,11 +164,11 @@ export function bakedQuoteTexts(html: string): Map<string, string> {
       }
       depth++;
     } else if (depth > 0 && --depth === 0 && open) {
-      if (open.id && !texts.has(open.id)) texts.set(open.id, plainTextFromHtml(html.slice(open.start, m.index)));
+      if (open.id) out.push({ id: open.id, text: plainTextFromHtml(html.slice(open.start, m.index)) });
       open = null;
     }
   }
-  return texts;
+  return out;
 }
 
 /** What a version is measured with; the text members are absent where the caller holds none. */

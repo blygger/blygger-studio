@@ -763,6 +763,58 @@ quote of a thread is not stale because that thread's own quotes moved.
   version changed. The words do not change, so `content_hash` stays the same.
   It returns 409 when the working copy holds anything other than the published
   words, when a quote would make the republish fail, or when nothing is stale.
+  A blocked thread's 409 names each blocking quote with its `class`.
+
+## Quote refresh and the editorial queue
+
+Quote refresh (0.78.0; blygger-spec `docs/quote-refresh-plan.md`) re-bakes
+stale quotes as housekeeping: on the schedule in Settings → Housekeeping
+(`quoteRefresh`: `manual`, `hourly`, `every-6-hours`, `daily`, `weekly`; new
+installs start `daily`, upgraded nodes `manual`) or on demand. Each run takes
+the public threads oldest live version first and republishes up to
+`quoteRefreshLimit` of them, each as an ordinary refresh with the generated
+note "Quotes refreshed: k". A run never republishes a thread with unpublished
+edits or a blocked quote, and it holds back a thread that would send one origin
+more than 20 mentions in the run (and every later thread for that origin) until
+the next run.
+
+- `POST /quote-refresh/run` (`owner:publish`) runs once now and returns the run. With no body it runs as the schedule would, up to the per-run limit; `{"all": true}` (Refresh All) and `{"threads": [id, …]}` (at most 50; a Stale Refs row) lift the limit, and the per-origin mention cap still defers the excess.
+- `GET /quote-refresh/runs` (`owner:read`) lists the last 30 runs, newest
+  first: `threads` and `quotes` re-baked, `flags` left, `skipped` (each thread
+  with `reason` `blocked` or `unpublished edits`, and a blocked thread's
+  `quotes` with their `class`), `deferred` and `errors`.
+
+What a run cannot settle goes on the **editorial queue**, for the owner or an
+agent on a token with `owner:editorial`:
+
+- A **flag** for every quote a run re-baked: the thread, the quote, its text
+  before and after, and a `label` (`not-judged` until the decision model is
+  set; then `same-meaning`, `meaning-changed` or `reversed`).
+- A **blocked** entry for a thread that cannot be republished until it is
+  edited, with each blocking quote's `class`: `source-withdrawn`,
+  `source-gone`, `passage-removed` or `ambiguous-source`. A run adds one for
+  each newly blocked thread; there is at most one open per thread, and it
+  closes by itself when the thread publishes or is withdrawn.
+
+Routes:
+
+- `GET /editorial-queue` (`owner:editorial`) lists the open entries, newest
+  first, each with the thread's `title`.
+- `POST /editorial-queue/{id}/dismiss` (`owner:editorial`).
+- `POST /editorial-queue/actions` with `{ action, threads }` applies one of the
+  standard actions to each thread and returns a result per thread:
+  - `notice` (`owner:publish`, `owner:draft`): each blocked quote, with its
+    attached passage, is replaced in the working copy by one line saying a
+    quotation stood there and why, as a generated span
+    (`[TK]impyrt=…[/TK]`), and the thread is republished with the generated
+    note "Quotes replaced by notices: k". The quoted words are not kept.
+  - `mark` (`owner:editorial`): puts the thread on the editing backlog.
+  - `withdraw` (`owner:publish`): one thread only; withdrawal is permanent.
+
+An agent that rewrites a flagged or blocked thread drafts into its working copy
+(`PATCH /items/{id}`, `owner:draft`); its words are generated text and must be
+marked as such. Publishing stays with the owner unless the token also holds
+`owner:publish`, which allows withdrawal and pinning as well.
 
 ## Errors and generation
 

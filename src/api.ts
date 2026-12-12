@@ -51,6 +51,8 @@ import {
   TransclusionResolveError,
   withdraw,
   keepsPublishedWords,
+  QuotePlanChanged,
+  type PlannedQuote,
 } from "./model.ts";
 import { mentionFetchFor } from "./mentions/http.ts";
 import { drainOutbound, enqueueForVersion } from "./mentions/send.ts";
@@ -66,7 +68,12 @@ import { CommentPublishError, withoutComments } from './comments.ts';
 import { runGenerateScope } from "./tk-generate.ts";
 import type { ItemRow, SubscriptionRow } from "./types.ts";
 import { CHANGELOG_DISPLAYS } from "./types.ts";
-import { BLOCKING, staleReport, threadFreshness } from "./freshness.ts";
+import { BLOCKING, REBAKED, staleReport, threadFreshness } from "./freshness.ts";
+import { listRefreshRuns, MENTION_CAP_PER_ORIGIN, REFRESH_LIMITS, runQuoteRefresh, type RefreshOutcome, type Republish } from "./quote-refresh.ts";
+import { REFRESH_FREQUENCIES } from "./refresh-schedule.ts";
+import { applyNotices, dismissEntry, listEditorialQueue, markForEditing, type ActionResult, type RepublishEdited } from "./editorial-queue.ts";
+import { blockerClass } from "./blockers.ts";
+import { linkLabel } from "./link-label.ts";
 import { draftChangeNote } from "./change-note.ts";
 import { classifyChange, settleChangeClass } from "./change-class.ts";
 import type { ChangeCategory } from "./change-category.ts";
@@ -261,7 +268,7 @@ async function droppedPartsNote(db: D1Database, threadId: string, version: numbe
  * `refresh` take, so a refresh gets exactly a publish's checks and error
  * mapping. Returns the response to send.
  */
-async function publishAndNotify(context: OperationContext, item: ItemRow, note: string | null, extra: Record<string, unknown> = {}, noteGenerated = false, settle?: (version: number) => Promise<void>) {
+async function publishAndNotify(context: OperationContext, item: ItemRow, note: string | null, extra: Record<string, unknown> = {}, noteGenerated = false, settle?: (version: number) => Promise<void>, expect?: readonly PlannedQuote[]) {
   const origin = siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT));
   // §2.4's publish-time check. It lives here rather than inside publish()
   // deliberately: publish() is network-free by design (#26 — quoting follows
@@ -287,7 +294,7 @@ async function publishAndNotify(context: OperationContext, item: ItemRow, note: 
   // Literal prose on the wire, never an error; every client hears (tn-6 section 5.2).
   const { unresolved: unresolvedHandles } = await consumeHandles(context.env.DB, withoutComments(item.content_md));
   try {
-    const version = await publish(context.env.DB, item, note, origin, noteGenerated, { restricted: !seesPrivate(context.access) });
+    const version = await publish(context.env.DB, item, note, origin, noteGenerated, { restricted: !seesPrivate(context.access), ...(expect ? { expect } : {}) });
     // Studio-private bookkeeping must never fail a publish that has happened.
     if (settle) await settle(version).catch((e) => console.error("change class not settled", e));
     // After the category settles: an own version's Background reasons (4a).
@@ -592,14 +599,128 @@ const refreshItemOperation = async (context: OperationContext, input: OperationI
   if (behind.size) report = await threadFreshness(db, item);
   const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
   if (blocking.length) {
-    return failure('conflict', { error: "a republish would fail: edit or remove these quotes first", errors: blocking.map((q) => ({ id: q.id, reason: q.reason ?? q.status })) });
+    return failure('conflict', { error: "this thread needs an editorial decision before it can be republished: see Updates", errors: blocking.map((q) => ({ id: q.id, reason: q.reason ?? q.status, class: blockerClass(q) })) });
   }
-  const refreshed = report.quotes.filter((q) => q.status === "refreshable").map((q) => q.id);
+  // A withdrawn source's retained pin is re-baked too, as the daemon does (quote-refresh-plan §8.7).
+  const refreshed = report.quotes.filter((q) => REBAKED.has(q.status)).map((q) => q.id);
   if (!refreshed.length) {
     return failure('conflict', { error: behind.size ? "the newer versions could not be imported yet; try again after the next poll" : "every quote is already current" });
   }
   await assertCurrentRevision(db, item);
   return publishAndNotify(context, item, body.note?.trim() || null, { refreshed, resynced });
+};
+
+/**
+ * The quote-refresh daemon's republish (src/quote-refresh.ts): the manual
+ * refresh's final step, with the run's note marked generated (#40). The run has
+ * already found the thread refreshable, clean and unblocked.
+ */
+export function refreshRepublisher(context: OperationContext): Republish {
+  return async (item, note, expect) => {
+    try {
+      await assertCurrentRevision(context.env.DB, item);
+      const result = await publishAndNotify(context, item, note, {}, true, undefined, expect);
+      if (result.ok) return { ok: true, version: (result.value as { version: number }).version };
+      return { ok: false, error: String(result.value.error ?? result.kind) };
+    } catch (e) {
+      if (e instanceof QuotePlanChanged) return { ok: false, error: e.message, changed: true };
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  };
+}
+
+/**
+ * The standard notice's republish (editorial-queue.ts applyNotices): the
+ * rewritten working copy saved and published with a generated note, by the
+ * same path as an owner's publish. The save is conditional on the revision the
+ * notice was built from, so an editor's save in between wins and the notice is
+ * refused; a publish that fails puts back the working copy it replaced, unless
+ * something has written since. A caller who cannot see a hidden working copy
+ * is refused before anything is written: the rewrite was built from the
+ * public version and would replace words that caller never saw.
+ */
+export function noticeRepublisher(context: OperationContext): RepublishEdited {
+  return async (item, contentMd, provenance, note) => {
+    const db = context.env.DB;
+    if (await workingCopyHidden(db, context.access, item.id)) return { ok: false, error: "this thread has private edits this access cannot see; the owner must apply the notice" };
+    const written = await db.prepare("UPDATE items SET content_md = ?, tk_provenance_json = ?, dirty = 1, revision = revision + 1 WHERE id = ? AND revision = ?")
+      .bind(contentMd, provenance, item.id, item.revision).run();
+    if (!written.meta.changes) return { ok: false, error: "the thread changed while the notice was being applied; try again" };
+    const saved: ItemRow = { ...item, content_md: contentMd, tk_provenance_json: provenance, dirty: 1, revision: item.revision + 1 };
+    let outcome: RefreshOutcome;
+    try {
+      const result = await publishAndNotify(context, saved, note, {}, true);
+      outcome = result.ok ? { ok: true, version: (result.value as { version: number }).version } : { ok: false, error: String(result.value.error ?? result.kind) };
+    } catch (e) {
+      outcome = { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    if (!outcome.ok) {
+      await db.prepare("UPDATE items SET content_md = ?, tk_provenance_json = ?, dirty = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
+        .bind(item.content_md, item.tk_provenance_json, item.dirty, item.id, saved.revision).run();
+    }
+    return outcome;
+  };
+}
+
+// --- Quote refresh and the editorial queue (blygger-spec docs/quote-refresh-plan.md §9) ---
+
+/**
+ * Run now: as the schedule would (the per-run limit), or Refresh All (no limit:
+ * every eligible thread, still under the per-origin mention cap), or one
+ * thread (a Stale Refs row). The same path either way, flags included.
+ */
+const runQuoteRefreshOperation = async (context: OperationContext, input: OperationInput) => {
+  const body = (input.body ?? {}) as { all?: boolean; threads?: string[] };
+  const settings = await getSettings(context.env.DB);
+  const limit = body.all || body.threads ? Number.MAX_SAFE_INTEGER : settings.quote_refresh_limit;
+  return success(await runQuoteRefresh(context.env.DB, { trigger: "manual", limit, mentionCap: MENTION_CAP_PER_ORIGIN, now: () => new Date(), ...(body.threads ? { threads: body.threads } : {}) }, refreshRepublisher(context)));
+};
+const listRefreshRunsOperation = async (context: OperationContext) => success({ runs: await listRefreshRuns(context.env.DB) });
+
+const listEditorialQueueOperation = async (context: OperationContext) => {
+  const entries = await listEditorialQueue(context.env.DB);
+  // Each thread named as a link to it would be: its opening heading, or its first words.
+  const titles = new Map<string, string>();
+  const rows = await context.env.DB.prepare(
+    "SELECT i.id, v.content_html FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.version WHERE i.id IN (SELECT value FROM json_each(?))",
+  ).bind(JSON.stringify([...new Set(entries.map((e) => e.thread))])).all<{ id: string; content_html: string }>();
+  for (const r of rows.results) titles.set(r.id, linkLabel(r.content_html, "thread"));
+  return success({ entries: entries.map((e) => ({ ...e, title: titles.get(e.thread) ?? "" })) });
+};
+const dismissEditorialEntryOperation = async (context: OperationContext, input: OperationInput) =>
+  (await dismissEntry(context.env.DB, input.path.id, nowIso())) ? success({ ok: true }) : failure('not-found', { error: "no open entry by that id" });
+
+/**
+ * The standard actions on blocked threads (§9.3): notices and marks for any
+ * number of threads, withdrawal for one. Each thread gets the result it would
+ * get alone.
+ */
+const editorialActionOperation = async (context: OperationContext, input: OperationInput) => {
+  const body = input.body as { action: "notice" | "mark" | "withdraw"; threads: string[] };
+  if (body.action === "withdraw" && body.threads.length !== 1) return failure('invalid-input', { error: "withdraw one thread at a time" });
+  const db = context.env.DB;
+  if (body.action === "withdraw") {
+    const item = await getItemAs(db, body.threads[0], context.access);
+    if (!item || item.kind !== "thread" || item.status !== "public") return failure('not-found', { error: `${body.threads[0]} is not a published thread` });
+    const version = await withdraw(db, item, null);
+    // The ordinary withdrawal's notification (withdrawItemOperation): re-sent
+    // from the last real version's references, since the endcap has none (§2.3.6).
+    await sendMentionsFor(context, item.id, item.version, { force: true });
+    return success({ results: [{ thread: item.id, ok: true, version }] });
+  }
+  // One result per thread, in the order given; each thread is read when its turn
+  // comes, so it gets exactly what the action would give it alone.
+  const origin = body.action === "notice" ? siteOrigin(await getSettings(db), context.url, normalizeMount(context.env.MOUNT)) : "";
+  const results: ActionResult[] = [];
+  for (const id of body.threads) {
+    const item = await getItemAs(db, id, context.access);
+    if (!item || item.kind !== "thread" || item.status !== "public") { results.push({ thread: id, ok: false, error: `${id} is not a published thread` }); continue; }
+    const [result] = body.action === "mark"
+      ? await markForEditing(db, [item], nowIso())
+      : await applyNotices(db, [item], origin, noticeRepublisher(context));
+    results.push(result);
+  }
+  return success({ results });
 };
 
 /**
@@ -816,6 +937,8 @@ const SETTINGS_KEYS = [
   "reader_mark_read",
   "agentic_driver",
   "agentic_frequency",
+  "quote_refresh",
+  "quote_refresh_limit",
   "agentic_title",
   "changelog_summary_prompt",
   "picker_typing",
@@ -841,6 +964,7 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
   for (const key of SETTINGS_KEYS) {
     if (typeof body[key] === "string") patch[key] = body[key] as string;
   }
+  if (typeof body.quote_refresh_limit === "number") patch.quote_refresh_limit = String(body.quote_refresh_limit);
   for (const key of ["accept_mentions", "update_check", "show_responses_default", "highlight_generated_default", "auto_change_notes", "change_category_in_note", "update_notice_ack", "links_collections", "links_opml", "links_blogroll", "social_avatar", "links_blygger_org", "links_blygger_com", "hopper_feeds", "bg_model_imported", "bg_flag_disagreement", "agentic_hidden"] as const) {
     if (typeof body[key] === "boolean") patch[key] = body[key] ? "on" : "off";
   }
@@ -854,6 +978,8 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
   if (typeof patch.default_visibility === "string" && !["public", "private"].includes(patch.default_visibility)) return failure('invalid-input', { error: "defaultVisibility must be public or private" });
   if (typeof patch.agentic_driver === "string" && !["off", "external", "resident"].includes(patch.agentic_driver)) return failure('invalid-input', { error: "agenticDriver must be off, external or resident" });
   if (typeof patch.agentic_frequency === "string" && !["hourly", "daily", "weekly"].includes(patch.agentic_frequency)) return failure('invalid-input', { error: "agenticFrequency must be hourly, daily or weekly" });
+  if (typeof patch.quote_refresh === "string" && !(REFRESH_FREQUENCIES as readonly string[]).includes(patch.quote_refresh)) return failure('invalid-input', { error: `quoteRefresh must be one of ${REFRESH_FREQUENCIES.join(", ")}` });
+  if (typeof patch.quote_refresh_limit === "string" && !REFRESH_LIMITS.map(String).includes(patch.quote_refresh_limit)) return failure('invalid-input', { error: `quoteRefreshLimit must be one of ${REFRESH_LIMITS.join(", ")}` });
   for (const [field, key] of [["changelogDisplay", "changelog_display"], ["readerChangelogDisplay", "reader_changelog_display"]] as const) {
     if (typeof patch[key] === "string" && !(CHANGELOG_DISPLAYS as readonly string[]).includes(patch[key])) return failure('invalid-input', { error: `${field} must be latest, history or summary` });
   }
@@ -1124,6 +1250,11 @@ export const itemOperations = {
   listStaleThreads: listStaleThreadsOperation,
   getItemFreshness: getItemFreshnessOperation,
   refreshItem: refreshItemOperation,
+  runQuoteRefresh: runQuoteRefreshOperation,
+  listRefreshRuns: listRefreshRunsOperation,
+  listEditorialQueue: listEditorialQueueOperation,
+  dismissEditorialEntry: dismissEditorialEntryOperation,
+  editorialAction: editorialActionOperation,
   generateItem: generateItemOperation,
   withdrawItem: withdrawItemOperation,
   pinItem: pinItemOperation,

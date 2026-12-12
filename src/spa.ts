@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import script from '../build/studio-spa.txt';
 import style from '../build/studio-spa-style.txt';
 import {
@@ -133,8 +133,8 @@ export function studioSpa(mount: string) {
     `<link rel="authorization_endpoint" href="${b}/auth/oauth2/authorize">` +
     `<link rel="oauth-metadata" href="${b}/auth/.well-known/openid-configuration">` +
     `<link rel="stylesheet" href="${b}/app.css">`;
-  const shell = (body: string, spa = false, theme = '') =>
-    `<!doctype html><html lang="en" class="js" data-theme="${theme ? 'fixed' : 'auto'}"><head>${head(`blyg studio${spa ? '' : ' — login'}`, Boolean(theme))}${theme}</head><body>${body}${spa ? `<script defer src="${b}/app.js"></script>` : ''}</body></html>`;
+  const shell = (body: string, spa = false, theme = '', site = '') =>
+    `<!doctype html><html lang="en" class="js" data-theme="${theme ? 'fixed' : 'auto'}"><head>${head(escapeHtml(`blyg studio${site ? ` — ${site}` : ''}${spa ? '' : ' — login'}`), Boolean(theme))}${theme}</head><body>${body}${spa ? `<script defer src="${b}/app.js"></script>` : ''}</body></html>`;
   const spaShell = shell(
     `<div id="studio-root" data-mount="${escapeHtml(mount)}" data-api-base="${escapeHtml(deploymentPaths(mount).api)}"></div>`,
     true,
@@ -158,11 +158,20 @@ export function studioSpa(mount: string) {
       return ''; // settings unreadable: the stylesheet's own light/dark pair
     }
   };
-  const login = (error = '', next = base, oauthQuery?: string, theme = '') =>
+  // The login page names the blyg and its address, as the tab does (src/ui/tab.ts):
+  // an owner of several blygs, sent here by a client asking for access, must be
+  // able to tell which one is asking (Venkat, session 97).
+  const loginSite = async (c: Context<{ Bindings: Env }>) => {
+    let title = '';
+    try { title = (await getSettings(c.env.DB)).site_title; } catch { /* settings unreadable: the address alone */ }
+    return { title, address: new URL(c.req.url).host + mount + '/' };
+  };
+  const login = (error = '', next = base, oauthQuery?: string, theme = '', site: { title: string; address: string } = { title: '', address: '' }) =>
     shell(
-      `<main class="login"><h1>blyg studio</h1>${error ? `<p role="alert" class="banner banner-alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="${b}/login"><input type="hidden" name="return_to" value="${escapeHtml(next)}">${oauthQuery === undefined ? '' : `<input type="hidden" name="oauth_query" value="${escapeHtml(oauthQuery)}">`}<p><input type="password" name="password" placeholder="password" aria-label="password" autofocus required></p><p><button type="submit" class="btn btn-primary">log in</button></p></form></main>`,
+      `<main class="login"><h1>${escapeHtml(site.title || 'blyg studio')}</h1>${site.address ? `<p class="login-address">${escapeHtml(site.address)} · studio sign-in</p>` : ''}${oauthQuery === undefined ? '' : '<p>Sign in to continue: a client is asking for access to this blyg.</p>'}${error ? `<p role="alert" class="banner banner-alert">${escapeHtml(error)}</p>` : ''}<form method="post" action="${b}/login"><input type="hidden" name="return_to" value="${escapeHtml(next)}">${oauthQuery === undefined ? '' : `<input type="hidden" name="oauth_query" value="${escapeHtml(oauthQuery)}">`}<p><input type="password" name="password" placeholder="password" aria-label="password" autofocus required></p><p><button type="submit" class="btn btn-primary">log in</button></p></form></main>`,
       false,
       theme,
+      site.title,
     );
   app.get('/app.js', (c) =>
     c.body(script, 200, {
@@ -221,11 +230,11 @@ export function studioSpa(mount: string) {
     if (oauthQuery !== undefined) {
       const server = await authorizationServer(c.req.url, c.env);
       if (!await verifyOAuthQueryParams(oauthQuery, (await server.$context).secret)) return c.json({ error: 'invalid_request' }, 400);
-      return c.html(login('', base, oauthQuery, await loginTheme(c.env)));
+      return c.html(login('', base, oauthQuery, await loginTheme(c.env), await loginSite(c)));
     }
     return await verifySession(c.env, c.req.header('cookie'))
       ? c.redirect(base)
-      : c.html(login('', returnTo(c.req.query('return_to')), undefined, await loginTheme(c.env)));
+      : c.html(login('', returnTo(c.req.query('return_to')), undefined, await loginTheme(c.env), await loginSite(c)));
   });
   app.post('/login', async (c) => {
     if (c.req.header('origin') && c.req.header('origin') !== new URL(c.req.url).origin || c.req.header('sec-fetch-site') === 'cross-site') return c.json({ error: 'cross-origin login denied' }, 403);
@@ -235,7 +244,7 @@ export function studioSpa(mount: string) {
     const server = query === null ? undefined : await authorizationServer(c.req.url, c.env);
     if (query !== null && (typeof query !== 'string' || !await verifyOAuthQueryParams(query, (await server!.$context).secret))) return c.json({ error: 'invalid_request' }, 400);
     if (!(await checkPassword(c.env, String(form.get('password') ?? ''))))
-      return c.html(login('Wrong password.', returnTo(form.get('return_to')), query === null ? undefined : String(query), await loginTheme(c.env)), 403);
+      return c.html(login('Wrong password.', returnTo(form.get('return_to')), query === null ? undefined : String(query), await loginTheme(c.env), await loginSite(c)), 403);
     const authenticatedAt = Date.now();
     const ownerCookie = await issueSessionCookie(c.env, authenticatedAt);
     if (server && typeof query === 'string') {

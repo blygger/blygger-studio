@@ -16,7 +16,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import type { Settings } from '../../sdk/dist/browser.js';
 import { settings } from './data.ts';
 import { Button, Failure, mount, useChrome, useSettings } from './components.tsx';
-import { CHANGELOG_DISPLAY_OPTIONS, MODE_OPTIONS, ModelField, ModelSettings, READER_MARK_READ_OPTIONS, READER_ORDER_OPTIONS, StudioThemeField, parseLinks, useAiModels } from './settings.tsx';
+import { CHANGELOG_DISPLAY_OPTIONS, MODE_OPTIONS, ModelField, ModelSettings, READER_MARK_READ_OPTIONS, READER_ORDER_OPTIONS, QUOTE_REFRESH_OPTIONS, StudioThemeField, parseLinks, useAiModels } from './settings.tsx';
 import { DiscoverSheet } from './discover.tsx';
 import { whatsNew } from './whats-new.ts';
 import { CLIENT } from '../client.ts';
@@ -33,7 +33,7 @@ type Key =
   | "feedOrder"
   | 'readerOrder' | 'readerMarkRead' | 'readerChangelogDisplay' | 'agenticTitle'
   | "pickerTyping" | "autoChangeNotes" | "aiModelTk" | "aiModelChangelog" | "aiModelFeed" | 'aiModelHelpers' | 'aiModelClassify' | 'changeCategoryInNote' | "aiStylePrompt"
-  | "acceptMentions" | "showResponsesDefault" | "updateCheck" | 'hopperFeeds';
+  | "acceptMentions" | "showResponsesDefault" | "updateCheck" | 'hopperFeeds' | 'quoteRefresh';
 type Draft = Pick<Settings, Key>;
 
 const LABELS: Record<Key, string> = {
@@ -67,6 +67,7 @@ const LABELS: Record<Key, string> = {
   showResponsesDefault: 'Show responses under posts',
   updateCheck: 'Tell me when a new release is out',
   hopperFeeds: 'Give each public collection its own RSS feed',
+  quoteRefresh: 'Re-bake stale quotes',
 };
 
 // The radio settings, with Settings' own choices: [value, label, hint].
@@ -76,6 +77,7 @@ const CHOICES: Partial<Record<Key, readonly (readonly [string, string, string])[
   readerChangelogDisplay: CHANGELOG_DISPLAY_OPTIONS,
   readerOrder: READER_ORDER_OPTIONS,
   readerMarkRead: READER_MARK_READ_OPTIONS,
+  quoteRefresh: QUOTE_REFRESH_OPTIONS,
 };
 
 const STEPS: { id: string; title: string; intro: string; keys: Key[] }[] = [
@@ -85,7 +87,7 @@ const STEPS: { id: string; title: string; intro: string; keys: Key[] }[] = [
   { id: 'home', title: 'Home page', intro: 'Blygger keeps time two ways: what is new, and what keeps mattering. Your home page shows one of them; feeds and the archive are always newest first. Once you have published a thread, you can make it a static front page instead, from its ⋯ menu.', keys: ["feedOrder"] },
   { id: 'reading', title: 'Reading', intro: 'How your reader orders and keeps track of what you follow. The Background lens and its rules are in Settings.', keys: ['readerOrder', 'readerMarkRead', 'readerChangelogDisplay', 'agenticTitle'] },
   { id: 'writing', title: 'Writing and AI', intro: 'How the editor behaves, and which models do the AI work. With no model chosen, nothing calls one.', keys: ["pickerTyping", "autoChangeNotes", "aiModelTk", "aiModelChangelog", "aiModelFeed", 'aiModelHelpers', 'aiModelClassify', 'changeCategoryInNote', "aiStylePrompt"] },
-  { id: 'network', title: 'Others', intro: 'How your blyg meets other blygs, and whether it checks for updates.', keys: ["acceptMentions", "showResponsesDefault", "updateCheck", 'hopperFeeds'] },
+  { id: 'network', title: 'Others', intro: 'How your blyg meets other blygs, keeps its quotes fresh, and checks for updates.', keys: ["acceptMentions", "showResponsesDefault", "updateCheck", 'hopperFeeds', 'quoteRefresh'] },
 ];
 /** After Review: Discover, once the settings are saved. */
 const READ_STEP = 'Read';
@@ -132,6 +134,9 @@ function Wizard({ initial, onlyNew }: { initial: Settings; onlyNew: boolean }) {
     const copy = Object.fromEntries(ALL_KEYS.map((key) => [key, initial[key]])) as Draft;
     // As Settings does: an unset zone starts as this device's.
     if (!copy.timezone) copy.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    // A new blyg starts with quote refresh on, and the review lists it among what setup turned on;
+    // an upgraded one keeps it off until the owner chooses (blygger-spec docs/quote-refresh-plan.md §8.6).
+    if (initial.setup !== 'done' && copy.quoteRefresh === 'manual') copy.quoteRefresh = 'daily';
     return copy;
   });
   const [links, setLinks] = useState(linksText(initial.authorLinks));
@@ -370,6 +375,7 @@ function Wizard({ initial, onlyNew }: { initial: Settings; onlyNew: boolean }) {
         {check("showResponsesDefault", 'Each post can override this in its editor.')}
         {check("updateCheck", 'Reads the release feed once a day; nothing about your blyg is sent.')}
         {check('hopperFeeds', 'Each public collection gets a feed at h/<slug>/feed.xml. Off by default; subscribing to someone else\'s collection works either way.')}
+        {choices('quoteRefresh', 'When a post you quoted changes, quote refresh republishes your thread with the new words and flags each change on the Stale Refs tab for a second look. A few threads a run, as ordinary new versions with a generated note.')}
       </>
     ),
   };
