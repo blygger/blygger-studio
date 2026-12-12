@@ -58,6 +58,10 @@ run*. **New installs start daily** (setup lists it
 among what it turns on); **an upgraded node starts on Run now only** until the
 owner chooses, and the what's-new walk-through asks. Database-only: the
 importer keeps imports current, so a run never probes an origin.
+Each run records its **largest gap** between two consecutive publishes
+(`largestGapMs`, shown in the run list). Runs publish about a second apart, and
+readers count gaps of up to 15 s as one batch. The gap is a guided target, measured but
+not enforced (blygger-spec RFC-9).
 
 **The editorial queue** (§9.4). Every quote a run re-bakes leaves a flag with
 its text before and after, read from the two published versions, each quote

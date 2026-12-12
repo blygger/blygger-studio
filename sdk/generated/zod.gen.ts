@@ -951,7 +951,8 @@ export const zRefreshRunRecord = z.object({
     errors: z.array(z.object({
         thread: z.string(),
         error: z.string()
-    }))
+    })),
+    largestGapMs: z.int().nullable()
 });
 
 export const zEditorialQueueEntry = z.object({

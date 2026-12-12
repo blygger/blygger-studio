@@ -1261,6 +1261,10 @@ export type RefreshRunRecord = {
         thread: string;
         error: string;
     }>;
+    /**
+     * Largest gap in milliseconds between two consecutive publishes of the run, null with fewer than two. A guided target (about a second; readers tolerate 15 s), recorded, never enforced.
+     */
+    largestGapMs: number | null;
 };
 
 export type EditorialQueueEntry = {

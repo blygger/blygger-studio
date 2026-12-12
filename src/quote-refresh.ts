@@ -60,6 +60,12 @@ export interface RefreshRun {
   /** Threads held back by the per-origin mention cap, for the next run. */
   deferred: string[];
   errors: { thread: string; error: string }[];
+  /**
+   * Largest gap in ms between consecutive publishes of the run (their versions'
+   * `published_at`), null with fewer than two. Recorded, never asserted: the
+   * train bound is a guided target (RFC-9 tier 2, first-refusal-plan §8.2).
+   */
+  largestGapMs: number | null;
 }
 
 export interface RunOptions {
@@ -101,7 +107,8 @@ async function inRunOrder(db: D1Database, items: ItemRow[]): Promise<ItemRow[]> 
  * plan's re-baked quotes, so the record is what happened (§9.6 law 4).
  */
 export async function runQuoteRefresh(db: D1Database, options: RunOptions, republish: Republish): Promise<RefreshRun> {
-  const run: Omit<RefreshRun, "finished"> = { id: crypto.randomUUID(), trigger: options.trigger, started: options.now().toISOString(), threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [] };
+  const run: Omit<RefreshRun, "finished"> = { id: crypto.randomUUID(), trigger: options.trigger, started: options.now().toISOString(), threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [], largestGapMs: null };
+  let lastPublished: number | null = null;
   const sent = new Map<string, number>(), closed = new Set<string>();
   const only = options.threads ? new Set(options.threads) : null;
   const candidates = (await staleCandidates(db)).filter((item) => !only || only.has(item.id));
@@ -135,6 +142,11 @@ export async function runQuoteRefresh(db: D1Database, options: RunOptions, repub
       for (const [origin, ids] of targets) sent.set(origin, (sent.get(origin) ?? 0) + ids.size);
       run.threads++;
       run.quotes += refreshed.length;
+      const published = Date.parse((await db.prepare("SELECT published_at FROM versions WHERE item_id = ? AND version = ?").bind(item.id, outcome.version).first<{ published_at: string }>())?.published_at ?? "");
+      if (Number.isFinite(published)) {
+        if (lastPublished !== null) run.largestGapMs = Math.max(run.largestGapMs ?? 0, published - lastPublished);
+        lastPublished = published;
+      }
       // Both versions are immutable, so a later publish cannot supply either text.
       const before = bakedQuoteList(await versionHtml(db, item.id, item.version));
       const after = bakedQuoteList(await versionHtml(db, item.id, outcome.version));
@@ -150,9 +162,9 @@ export async function runQuoteRefresh(db: D1Database, options: RunOptions, repub
   }
   const record: RefreshRun = { ...run, finished: options.now().toISOString() };
   await db.prepare(
-    `INSERT INTO quote_refresh_runs (id, trigger, started, finished, threads, quotes, flags, skipped_json, deferred_json, errors_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(record.id, record.trigger, record.started, record.finished, record.threads, record.quotes, record.flags, JSON.stringify(record.skipped), JSON.stringify(record.deferred), JSON.stringify(record.errors)).run();
+    `INSERT INTO quote_refresh_runs (id, trigger, started, finished, threads, quotes, flags, skipped_json, deferred_json, errors_json, largest_gap_ms)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(record.id, record.trigger, record.started, record.finished, record.threads, record.quotes, record.flags, JSON.stringify(record.skipped), JSON.stringify(record.deferred), JSON.stringify(record.errors), record.largestGapMs).run();
   return record;
 }
 
@@ -164,10 +176,11 @@ async function versionHtml(db: D1Database, id: string, version: number): Promise
 /** The latest runs, newest first: what the Updates page reports (plan §5). */
 export async function listRefreshRuns(db: D1Database, limit = 30): Promise<RefreshRun[]> {
   const rows = await db.prepare("SELECT * FROM quote_refresh_runs ORDER BY started DESC, rowid DESC LIMIT ?").bind(limit).all<{
-    id: string; trigger: RefreshTrigger; started: string; finished: string; threads: number; quotes: number; flags: number; skipped_json: string; deferred_json: string; errors_json: string;
+    id: string; trigger: RefreshTrigger; started: string; finished: string; threads: number; quotes: number; flags: number; skipped_json: string; deferred_json: string; errors_json: string; largest_gap_ms: number | null;
   }>();
   return rows.results.map((r) => ({
     id: r.id, trigger: r.trigger, started: r.started, finished: r.finished, threads: r.threads, quotes: r.quotes, flags: r.flags,
     skipped: JSON.parse(r.skipped_json), deferred: JSON.parse(r.deferred_json), errors: JSON.parse(r.errors_json),
+    largestGapMs: r.largest_gap_ms ?? null,
   }));
 }

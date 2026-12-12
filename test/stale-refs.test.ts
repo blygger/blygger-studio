@@ -2,6 +2,7 @@
 // daemon's own run (src/quote-refresh.ts), given every thread with no per-run
 // limit, or one thread. The run's laws are the refresh-run oracle's; this file
 // checks the route's options reach it.
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { apiJson, login } from "./helpers.ts";
 
@@ -25,7 +26,7 @@ const version = async (cookie: string, id: string) => (await apiJson(cookie, "GE
 const run = async (cookie: string, body?: unknown) => {
   const res = await apiJson(cookie, "POST", "/blyg/api/quote-refresh/run", body);
   expect(res.status).toBe(200);
-  return res.json as { threads: number; quotes: number; skipped: { thread: string; reason: string }[]; deferred: string[] };
+  return res.json as { id: string; threads: number; quotes: number; skipped: { thread: string; reason: string }[]; deferred: string[]; largestGapMs: number | null };
 };
 
 describe("Stale Refs: the run's options", () => {
@@ -60,6 +61,20 @@ describe("Stale Refs: the run's options", () => {
     const rest = await run(cookie, { all: true });
     expect(rest.threads).toBe(2);
     for (const id of threads) expect(await version(cookie, id)).toBe(2);
+  });
+
+  it("records the run's largest gap between publishes, from the versions' own times, and none for a single publish", async () => {
+    // A guided target, not a law (RFC-9 tier 2): the run records it and nothing asserts a bound.
+    const cookie = await login();
+    await run(cookie, { all: true });
+    const [a, b, c] = await staleThreads(cookie, 3);
+    expect((await run(cookie, { threads: [a] })).largestGapMs).toBeNull();
+    const r = await run(cookie, { threads: [b, c] });
+    expect(r.threads).toBe(2);
+    const at = async (id: string) => Date.parse((await env.DB.prepare("SELECT published_at FROM versions WHERE item_id = ? AND version = 2").bind(id).first<{ published_at: string }>())!.published_at);
+    expect(r.largestGapMs).toBe(Math.abs((await at(c)) - (await at(b))));
+    const listed = (await apiJson(cookie, "GET", "/blyg/api/quote-refresh/runs")).json.runs as { id: string; largestGapMs: number | null }[];
+    expect(listed.find((x) => x.id === r.id)?.largestGapMs).toBe(r.largestGapMs);
   });
 
   it("refuses more than 50 threads in one request", async () => {

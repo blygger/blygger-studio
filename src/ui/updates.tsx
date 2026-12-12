@@ -126,6 +126,7 @@ function runLine(run: RefreshRunRecord, timeZone: string): string {
     run.skipped.length ? `${run.skipped.length} left for you` : '',
     run.deferred.length ? `${run.deferred.length} deferred` : '',
     run.errors.length ? plural(run.errors.length, 'error') : '',
+    run.largestGapMs != null ? `largest gap ${(run.largestGapMs / 1000).toFixed(1)} s` : '',
   ].filter(Boolean).join(' · ');
 }
 

@@ -96,6 +96,7 @@ export const RefreshRunSchema = z.object({
   skipped: z.array(z.object({ thread: z.string(), reason: z.enum(["unpublished edits", "blocked"]), quotes: z.array(blockingQuote).optional() })).describe("Threads the run would not republish."),
   deferred: z.array(z.string()).describe("Threads held back by the per-origin mention cap, for the next run."),
   errors: z.array(z.object({ thread: z.string(), error: z.string() })),
+  largestGapMs: z.number().int().nullable().describe("Largest gap in milliseconds between two consecutive publishes of the run, null with fewer than two. A guided target (about a second; readers tolerate 15 s), recorded, never enforced."),
 }).openapi("RefreshRunRecord");
 export const EditorialQueueEntrySchema = z.object({
   id: z.string(), kind: z.enum(["flag", "blocked"]), thread: z.string(), title: z.string().describe("The thread as a link to it would be named."), runId: z.string().nullable(), created: z.string(),
