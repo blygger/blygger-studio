@@ -106,7 +106,7 @@ export async function runQuoteRefresh(db: D1Database, options: RunOptions, repub
   const only = options.threads ? new Set(options.threads) : null;
   const candidates = (await staleCandidates(db)).filter((item) => !only || only.has(item.id));
   for (const item of await inRunOrder(db, candidates)) {
-    for (let attempt = 0; ; attempt++) {
+    for (const attempt of Array.from({ length: REPLANS + 1 }, (_, k) => k)) {
       const report = await threadFreshness(db, item);
       const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
       if (blocking.length) {

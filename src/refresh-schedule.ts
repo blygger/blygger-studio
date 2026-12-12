@@ -41,8 +41,6 @@ const MAX_SHIFT_MINUTES = 180;
 function repeated(at: Date, timeZone: string, parts: Record<string, string>): boolean {
   const wall = (p: Record<string, string>) => `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
   const now = wall(parts);
-  for (let back = 15; back <= MAX_SHIFT_MINUTES; back += 15) {
-    if (wall(localParts(new Date(at.getTime() - back * 60_000), timeZone)) === now) return true;
-  }
-  return false;
+  return Array.from({ length: MAX_SHIFT_MINUTES / 15 }, (_, k) => (k + 1) * 15)
+    .some((back) => wall(localParts(new Date(at.getTime() - back * 60_000), timeZone)) === now);
 }

@@ -53,17 +53,19 @@ function activeDirectives(md: string): ActiveDirective[] {
     const lines = region.text.split("\n");
     const inert = codeRanges(region.text);
     const starts = lineOffsets(lines);
-    for (let i = 0; i < lines.length; i++) {
-      const at = region.offset + starts[i];
-      if (inRanges(inert, starts[i]) || region.skip(at) || comments.some((c) => at >= c.start && at < c.end)) continue;
-      const m = DIRECTIVE_LINE.exec(lines[i]);
+    const outside = (j: number) => { const at = region.offset + starts[j]; return region.skip(at) || comments.some((c) => at >= c.start && at < c.end); };
+    // Loops run over fixed ranges, so no index arithmetic can run away.
+    let resume = 0;
+    for (const [i, line] of lines.entries()) {
+      if (i < resume) continue;
+      if (inRanges(inert, starts[i]) || outside(i)) continue;
+      const m = DIRECTIVE_LINE.exec(line);
       if (!m) continue;
-      let next = attachedQuote(lines, i).next;
-      // A passage stops at a scope or a comment that follows it.
-      while (next > i + 1 && (region.skip(region.offset + starts[next - 1]) || comments.some((c) => region.offset + starts[next - 1] >= c.start && region.offset + starts[next - 1] < c.end))) next--;
-      const last = next - 1;
-      out.push({ id: m[1], start: at, end: region.offset + starts[last] + lines[last].length, generated: region.generated });
-      i = last;
+      const next = attachedQuote(lines, i).next;
+      // A passage stops at a scope or a comment that follows it: its last line is the last one inside neither.
+      const last = Array.from({ length: next - i - 1 }, (_, k) => next - 1 - k).find((j) => !outside(j)) ?? i;
+      out.push({ id: m[1], start: region.offset + starts[i], end: region.offset + starts[last] + lines[last].length, generated: region.generated });
+      resume = last + 1;
     }
   }
   return out.sort((a, b) => a.start - b.start);
