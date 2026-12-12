@@ -553,8 +553,21 @@ function useEntryActions({
         thumb: signal?.thumb === thumb ? null : thumb,
       }).when('settled');
     });
-  const stub = () =>
-    source ? run(() => openDraft({ mode: 'response', source })) : undefined;
+  // With a passage selected in this entry, the stub opens quoting just that
+  // passage; the server checks it against the snapshot publish will check, and
+  // one it can't find opens the whole post instead, to choose in the editor.
+  const stub = (passage?: string) =>
+    source
+      ? run(async () => {
+          if (!passage) return openDraft({ mode: 'response', source });
+          try {
+            await openDraft({ mode: 'response', source, selection: passage });
+          } catch {
+            toast('That passage could not be matched to the version this node holds, so the stub quotes the whole post. Choose the passage in the stub editor.');
+            await openDraft({ mode: 'response', source });
+          }
+        })
+      : undefined;
   const linkPost = () =>
     void run(() => openDraft({ contentMd: `[[${id}]]\n\n`, kind: 'fragment' }));
   const forkPage = () => {
@@ -887,12 +900,29 @@ function Tomb({ entry }: { entry: Reading }) {
   ) : null;
 }
 /**
+ * The text selected inside the entry `from` sits in, if any: a passage of its
+ * body (the card's or the full view's `.entry-body`), with no formula in it,
+ * since a partial quote can't include one (#105). Read when the stub button
+ * is pressed, before the tap can clear the selection.
+ */
+function selectedPassage(from: Element): string | undefined {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return undefined;
+  const body = from.closest('.entry, .reading-article')?.querySelector('.entry-body');
+  const range = selection.getRangeAt(0);
+  if (!body || !body.contains(range.commonAncestorContainer)) return undefined;
+  if ([...body.querySelectorAll('math')].some((formula) => range.intersectsNode(formula))) return undefined;
+  return selection.toString().trim() || undefined;
+}
+
+/**
  * The action row, the same on the card and in the full view: line-icon
  * thumbs, then edit / stub ↗ / + add to hopper… as quiet text, then ⋯.
  * Small to look at; every control is still a 40px target (.act).
  */
 function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
   const { imported, id, signal } = a;
+  const passage = useRef<string | undefined>(undefined);
   return (
     <div className="entry-bar">
       {imported
@@ -922,7 +952,15 @@ function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
             data-action="stub"
             data-sub={imported?.subscriptionId ?? OWN_SUB}
             data-remote={id}
-            onClick={() => void a.stub()}
+            title="Respond. Select a passage first to quote only that."
+            // Read the selection before the press can clear it, and keep it alive.
+            onPointerDown={(event) => { passage.current = selectedPassage(event.currentTarget); }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              const picked = passage.current ?? selectedPassage(event.currentTarget);
+              passage.current = undefined;
+              void a.stub(picked);
+            }}
           >
             stub ↗
           </Button>}

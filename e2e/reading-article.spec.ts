@@ -172,3 +172,30 @@ test('the card action row is compact: line-icon thumbs, quiet labels, 40px targe
   }
   expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(46);
 });
+
+test('a passage selected in an entry is what stub ↗ quotes; with nothing selected it quotes the whole post', async ({ page }) => {
+  await login(page);
+  const tag = `Quotable${Date.now()}`;
+  const [id] = await longThreads(page, [tag]);
+  await page.goto('/studio/reading');
+  const entry = card(page, `${tag} heading`).first();
+  await expect(entry).toBeVisible();
+  // Select one sentence of the second paragraph, as a reader would with the mouse.
+  const passage = `${tag} paragraph 2, long enough that the card clamps it and needs a way in to the rest.`;
+  await entry.locator('.entry-body').evaluate((body, text) => {
+    const node = [...body.querySelectorAll('p')].find((p) => p.textContent === text)!.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, text.length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  }, passage);
+  await entry.getByRole('button', { name: 'stub ↗', exact: true }).click();
+  await expect(page).toHaveURL(/\/studio\/edit\//);
+  await expect(page.locator('#md-input')).toHaveValue(`![[${id}]]\n> ${passage}\n\n`);
+
+  await page.goto('/studio/reading');
+  await card(page, `${tag} heading`).first().getByRole('button', { name: 'stub ↗', exact: true }).click();
+  await expect(page).toHaveURL(/\/studio\/edit\//);
+  await expect(page.locator('#md-input')).toHaveValue(`![[${id}]]\n\n`);
+});

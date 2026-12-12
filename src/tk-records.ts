@@ -129,7 +129,14 @@ function store(records: Records): StoredRecords {
 /** The records to store when `text` replaces the working copy of `item`; null when nothing changes. */
 export function realign(item: Held, text: string): StoredRecords | null {
   const records = storedRecords(item);
-  if (!records) return null;
+  // No records, but a positional column of empty slots (a restored version
+  // whose scopes carried none): the slots belong to the old text, so a save
+  // that can be read clears them. One that can't be read moves nothing.
+  if (!records) {
+    const empty = !!item.tk_provenance_json && item.tk_provenance_json !== "[]" && !storedPositions(item).some(Boolean);
+    if (!empty || parseScopes(text).errors.length) return null;
+    return { provenance: null, records: null };
+  }
   const next = assign(records, text);
   return next ? store(next) : { provenance: item.tk_provenance_json, records: JSON.stringify(records) };
 }

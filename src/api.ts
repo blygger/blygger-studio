@@ -60,6 +60,7 @@ import { checkForkTarget, resolveForkSource } from "./fork.ts";
 import { flattenFork } from "./fork-flatten.ts";
 import { blygItemUrl } from "./importer/util.ts";
 import { siteOrigin } from "./protocol.ts";
+import { learnRemotePage } from "./stub-page.ts";
 import { parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
 import { unrequestedOutputDirectives } from './tk.ts';
 import { realign } from './tk-records.ts';
@@ -67,7 +68,7 @@ import { parseTangles, partBody, rewriteTangles, tangleLabel, type TangleSpan } 
 import { directiveOwnLine, linkInline } from './grammar.ts';
 import { CommentPublishError, withoutComments } from './comments.ts';
 import { runGenerateScope } from "./tk-generate.ts";
-import type { ItemRow, SubscriptionRow } from "./types.ts";
+import type { ItemRow, StubOf, SubscriptionRow } from "./types.ts";
 import { CHANGELOG_DISPLAYS } from "./types.ts";
 import { BLOCKING, REBAKED, staleReport, threadFreshness } from "./freshness.ts";
 import { listRefreshRuns, MENTION_CAP_PER_ORIGIN, REFRESH_LIMITS, runQuoteRefresh, type RefreshOutcome, type Republish } from "./quote-refresh.ts";
@@ -124,10 +125,23 @@ const createItemOperation = async (context: OperationContext, input: OperationIn
     const parsed = parseStubOf(body.stubOf);
     if (!parsed.ok) return failure('invalid-input', { error: parsed.reason });
     stub = parsed.stub;
+    await learnStubPage(context, stub);
   }
   const item = await createDraft(context.env.DB, body.contentMd ?? "", kind, stub);
   return created(itemResource(item, await authoredKind(context.env.DB, item)), `${deploymentPaths(context.env.MOUNT).api}/items/${item.id}`);
 };
+
+/**
+ * A stub naming another blyg's item: learn its page in the background, so the
+ * citation that publish freezes links to the page, not the item document
+ * (src/stub-page.ts). Our own items and plain-web targets need nothing.
+ */
+async function learnStubPage(context: OperationContext, stub: StubOf): Promise<void> {
+  if (!("origin" in stub)) return;
+  const ours = siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT));
+  if (stub.origin === ours) return;
+  context.defer(learnRemotePage(context.env.DB, mentionFetchFor(context.env), stub.origin, stub.id));
+}
 
 /**
  * The fork action (§2.4): start a new draft from a pinned version, own or
@@ -185,6 +199,7 @@ const updateItemOperation = async (context: OperationContext, input: OperationIn
       const parsed = parseStubOf(body.stubOf);
       if (!parsed.ok) return failure('invalid-input', { error: parsed.reason });
       stubJson = JSON.stringify(parsed.stub);
+      await learnStubPage(context, parsed.stub);
     }
   }
   const changesDraft = body.contentMd !== undefined || body.kind !== undefined || "stubOf" in body;

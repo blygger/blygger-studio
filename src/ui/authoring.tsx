@@ -51,7 +51,7 @@ import type { EditorRegion } from './editor-regions.ts';
 import { HandlePicker } from './contacts.tsx';
 import { editSyndication } from './syndication.tsx';
 import { ownEntry, ownIds, Shelf, shelfLabel, toggleShelf, useShelf } from './shelf.tsx';
-import { applyEdit, breakEdit, codeBlockEdit, formulaEdit, indentEdit, onFormatKey } from './format-shortcuts.ts';
+import { applyEdit, blockquoteEdit, breakEdit, codeBlockEdit, formulaEdit, indentEdit, onFormatKey } from './format-shortcuts.ts';
 import { BracketPicker } from './picker.tsx';
 import { MoreTools } from './more-tools.tsx';
 import { revealCaret, setTextAt } from './caret.ts';
@@ -63,7 +63,7 @@ import { insertLink, isUrl, linkToast } from './links.ts';
 import { itemTitle, permalink, plainText, textWithLink } from './plain-text.ts';
 import { OcrScan } from './ocr.tsx';
 import { addStubQuote, passageCount, quoteCount, stubQuoteForm, withStubQuote } from './stub-quote.ts';
-import { CodeBlock, EnterFocus, Formula, ExitFocus, Image as ImageIcon, IndentIn, IndentOut, LineBreak, LinkIcon, More, Scan, Sparkle, Swap } from './icons.tsx';
+import { CodeBlock, Quote, EnterFocus, Formula, ExitFocus, Image as ImageIcon, IndentIn, IndentOut, LineBreak, LinkIcon, More, Scan, Sparkle, Swap } from './icons.tsx';
 import { SearchBox, SearchResults, store, stored } from './search.tsx';
 import './authoring.css';
 
@@ -2785,6 +2785,7 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
             ['indent', <IndentIn />, 'move list item in', 'Move the list item under the cursor in a level, making it a sublist (Tab)'],
             ['outdent', <IndentOut />, 'move list item out', 'Move the list item under the cursor out a level (Shift+Tab)'],
             ['break', <LineBreak />, 'line break', 'Break the line without ending the paragraph, for verse'],
+            ['quote', <Quote />, 'blockquote', 'Blockquote the selected lines with > : an ordinary quote, not a verified quote of an item. Press again to take it off'],
             ['code', <CodeBlock />, 'code block', 'Put the selected lines in a code block, or start an empty one'],
             ['formula', <Formula />, 'formula', 'Write a formula in LaTeX between dollars: $x^2$ inline, $$…$$ on its own lines'],
           ] as const).map(([kind, icon, label, title]) => (
@@ -2799,11 +2800,12 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
                   const [from, to] = [el.selectionStart, el.selectionEnd];
                   const change =
                     kind === 'break' ? breakEdit(el.value, from, to)
+                    : kind === 'quote' ? blockquoteEdit(el.value, from, to)
                     : kind === 'code' ? codeBlockEdit(el.value, from, to)
                     : kind === 'formula' ? formulaEdit(el.value, from, to)
                     : indentEdit(el.value, from, to, kind === 'outdent');
                   if (change) applyEdit(el, change);
-                  else toast(kind === 'indent' ? 'Put the cursor on a list item that has another above it.' : 'Put the cursor on an indented list item.');
+                  else toast(kind === 'quote' ? 'A quote cannot go inside a code block.' : kind === 'indent' ? 'Put the cursor on a list item that has another above it.' : 'Put the cursor on an indented list item.');
                 }}
               >
                 {icon}

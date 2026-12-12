@@ -96,6 +96,11 @@ export const LineBreak = () => (
     <path d="M19 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4" />
   </Svg>
 );
+export const Quote = () => (
+  <Svg>
+    <path d="M4 6v12M9 9h11M9 13h11M9 17h7" />
+  </Svg>
+);
 export const CodeBlock = () => (
   <Svg>
     <path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14" />

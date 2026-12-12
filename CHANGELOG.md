@@ -20,6 +20,48 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
+
+**Select a passage, then stub.** In Reading, on a card or in the full view,
+select text in a post and press **stub ↗**: the stub opens quoting just that
+passage, as `>` lines under `![[id]]`. With nothing selected it quotes the whole
+post, as before. The server checks the passage against the snapshot publish
+will check; if it can't be matched (a selection across a formula, or one that
+spans more than the post's text), the stub opens on the whole post with a note
+to choose the passage in the stub editor. This brings back what 0.31.0 took out,
+without its pill or menu row: the stub button reads the selection. The stub
+editor's own passage choosing is unchanged.
+
+**Blockquote button.** The editor's tool row has a blockquote button beside the
+code-block button. It puts `> ` before each selected line, or the caret's line,
+and pressed on lines that are all quoted it takes one level off. This is an
+ordinary quote, not a verified quote of an item: the button always leaves a
+blank line above the quote, so `>` lines can't attach to a `![[id]]` line above
+as a partial transclusion, and one below, so the next paragraph doesn't run
+into the quote. Refused inside a code block.
+
+**"In response to" links a page, not JSON.** A stub published for a post the
+node doesn't import (made through the API, or published before the next poll
+brought the post in) froze its citation link as the target's item document, so
+public pages sent readers to raw JSON. Seen on two blygs on 2026-12-12. When a
+stub names another blyg's item the node doesn't hold, the studio now reads that
+item's document once, in the background, and keeps its `page`; publish freezes
+the page into the citation. Already-published stubs keep their frozen citation
+on the wire (§5.9; pinned files never change), but this node's own HTML pages
+show the page once it is known.
+
+**Generation records after a restore** (0.79.1 regression). Restoring a
+version whose only scope carried no record, then saving text with no scopes,
+left the restored empty slot in the working copy's records, so the owner API
+showed `provenance: [null]` for a draft with no scopes. Nothing wrong was
+published. A readable save now clears empty slots; an unreadable one still
+moves nothing. Found by the `item-lifecycle` oracle's random seeds, and now
+one of its constructed histories.
+
+**Migrations:** `0074_remote_pages` (a studio-private table of learned pages;
+derived, so backups leave it out). Contract and SDK unchanged.
+
+
 ## 0.79.1 — Generated text stays marked when scopes move
 
 **A publish could mark the wrong words as generated** (#226, Aneesh Sathe). The

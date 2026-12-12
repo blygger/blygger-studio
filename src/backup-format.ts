@@ -18,7 +18,7 @@ export const CREDENTIAL_TABLES: ReadonlySet<string> = new Set([
 
 /** Derived state: search is rebuilt from restored source rows by migration 0050's triggers, and met_origins by the next daily discovery (0066). */
 export const DERIVED_TABLES: ReadonlySet<string> = new Set([
-  'met_origins', 'search_documents', 'search_fts', 'search_fts_data', 'search_fts_idx', 'search_fts_docsize', 'search_fts_config',
+  'met_origins', 'remote_pages', 'search_documents', 'search_fts', 'search_fts_data', 'search_fts_idx', 'search_fts_docsize', 'search_fts_config',
 ]);
 
 /** Everything not on the allow-list stays on the node. */
