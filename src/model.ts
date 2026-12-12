@@ -14,7 +14,7 @@ import { mathErrors, renderMarkdown } from "./markdown.ts";
 import { MathPublishError } from "./math.ts";
 import { mathFailures, withMathFailures } from "./math-render.ts";
 import { annotateGenerated, applyGeneratedWrappers, parseScopes, stripToOutput, TkPublishError, unresolvedScopes } from "./tk.ts";
-import { alignedProvenance, realign } from "./tk-records.ts";
+import { realign, storedPositions } from "./tk-records.ts";
 import { PRIVATE_TAINT_REASON } from "./private-access.ts";
 import { CommentPublishError, parseComments, sameOutsideComments, type CommentRange } from "./comments.ts";
 import { recordPublishInteractions } from "./interactions.ts";
@@ -353,7 +353,7 @@ export async function saveWorkingCopy(db: D1Database, id: string, contentMd: str
  * Which record is whose after an edit is tk-records.ts's to decide (studio#226).
  */
 export function getTkProvenance(item: ItemRow): (ScopeProvenance | null)[] {
-  return alignedProvenance(item);
+  return storedPositions(item);
 }
 
 /**

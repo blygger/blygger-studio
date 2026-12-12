@@ -2,7 +2,8 @@
 // written by /generate for one scope; the author then edits the text freely, so
 // a record is found again by what its scope says, never by where it stands. This
 // file is the one place that decides it: every write of a working copy goes
-// through `realign`, and every read through `alignedProvenance`.
+// through `realign` or `withGenerated`, which keep the positional column aligned
+// for every reader.
 
 import { parseScopes, type TkScope } from "./tk.ts";
 import type { ItemRow, ScopeProvenance } from "./types.ts";
@@ -28,7 +29,8 @@ type Held = Pick<ItemRow, "content_md" | "tk_provenance_json" | "tk_records_json
 const shown = (scope: TkScope): RecordedScope => ({ i: scope.instruction, o: scope.output?.trim() ?? null, p: null });
 const worded = (o: string | null): o is string => o !== null && o !== "";
 
-function storedPositions(item: Held): (ScopeProvenance | null)[] {
+/** Each scope's record, in scope order: the column every write keeps aligned to the text. */
+export function storedPositions(item: Pick<ItemRow, "tk_provenance_json">): (ScopeProvenance | null)[] {
   if (!item.tk_provenance_json) return [];
   try {
     const parsed = JSON.parse(item.tk_provenance_json);
@@ -39,12 +41,8 @@ function storedPositions(item: Held): (ScopeProvenance | null)[] {
 }
 
 function storedRecords(item: Held): Records | null {
-  if (item.tk_records_json) {
-    try {
-      const parsed = JSON.parse(item.tk_records_json);
-      if (Array.isArray(parsed?.scopes) && Array.isArray(parsed?.kept)) return parsed;
-    } catch { /* seeded below */ }
-  }
+  // Only realign and withGenerated write this column.
+  if (item.tk_records_json) return JSON.parse(item.tk_records_json) as Records;
   // A copy from before migration 0073, or one just restored: its records stand by position.
   const positions = storedPositions(item);
   if (!positions.some(Boolean)) return null;
@@ -58,10 +56,7 @@ function likeness(a: string, b: string): number {
   const longer = Math.max(a.length, b.length), shorter = Math.min(a.length, b.length);
   if (!shorter) return 0;
   // Counted over a fixed range, never a loop on a condition: no single change can make it endless.
-  const run = (match: (k: number) => boolean) => {
-    const stop = Array.from({ length: shorter }, (_, k) => k).findIndex((k) => !match(k));
-    return stop === -1 ? shorter : stop;
-  };
+  const run = (match: (k: number) => boolean) => Array.from({ length: shorter + 1 }, (_, k) => k).find((k) => k === shorter || !match(k))!;
   const head = run((k) => a[k] === b[k]);
   const tail = run((k) => k < shorter - head && a[a.length - 1 - k] === b[b.length - 1 - k]);
   return (head + tail) / longer;
@@ -72,10 +67,11 @@ function likeness(a: string, b: string): number {
  * the grammar cannot be read: a half-typed scope says nothing about the others,
  * so nothing moves until it can. In order:
  *
- * 1. the same instruction and output. A second copy of a scope has its record too;
+ * 1. the same instruction and output as a generated scope: it, or a copy of it;
  * 2. the same output as a record kept aside (pasted back, or undone);
- * 3. edited in place: the same output or instruction, or an output alike. Scopes the
- *    author wrote compete here, so they keep their own lack of a record.
+ * 3. the best pair left, each record to one scope: the same instruction and output
+ *    first, then the same output, the same instruction, or an output alike. Scopes
+ *    the author wrote compete here, so they keep their own lack of a record.
  *
  * A scope none of these finds has no record. A scope with no output has none either:
  * the words the record is about are gone.
@@ -90,14 +86,9 @@ function assign(records: Records, text: string): Records | null {
   const same = (a: RecordedScope, b: RecordedScope) => a.i === b.i && a.o === b.o;
 
   now.forEach((scope, n) => {
-    if (!open(n)) return;
-    const found = was.find((w) => !used.has(w) && same(w, scope));
-    if (found) { from[n] = found; used.add(found); }
-  });
-  now.forEach((scope, n) => {
     if (!open(n) || !worded(scope.o)) return;
     const copied = was.find((w) => w.p && same(w, scope));
-    if (copied) { from[n] = copied; return; }
+    if (copied) { from[n] = copied; used.add(copied); return; }
     const at = kept.map((k) => k.o).lastIndexOf(scope.o);
     if (at !== -1) from[n] = kept.splice(at, 1)[0];
   });
@@ -114,11 +105,7 @@ function assign(records: Records, text: string): Records | null {
 
   const next = now.map((scope, n) => ({ ...scope, p: worded(scope.o) ? from[n]?.p ?? null : null }));
   // A record no scope carries waits for its words to come back.
-  for (const w of was) {
-    if (!w.p || !worded(w.o)) continue;
-    const carried = next.some((_, n) => from[n] === w && next[n].p);
-    if (!carried && !kept.some((k) => same(k, w))) kept.push(w);
-  }
+  for (const w of was) if (w.p && !next.some((s, n) => from[n] === w && s.p)) kept.push(w);
   return { scopes: next, kept: kept.slice(-MAX_KEPT) };
 }
 
@@ -147,11 +134,4 @@ export function withGenerated(item: Held, n: number, output: string, p: ScopePro
   const records = assign(held, item.content_md)!;
   records.scopes[n] = { i: records.scopes[n].i, o: output.trim(), p };
   return store(records);
-}
-
-/** Each scope's record, in scope order. A copy whose grammar cannot be read answers as it last could. */
-export function alignedProvenance(item: Held): (ScopeProvenance | null)[] {
-  if (!item.tk_records_json) return storedPositions(item);
-  const records = storedRecords(item);
-  return (records && assign(records, item.content_md)?.scopes.map((s) => s.p)) ?? storedPositions(item);
 }

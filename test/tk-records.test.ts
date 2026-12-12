@@ -7,7 +7,7 @@ import type { ProviderFetchLike } from "../src/ai/provider.ts";
 import { apiJson, BASE, login } from "./helpers.ts";
 import { putSettings, createDraft, getItem, publish, restoreVersion } from "../src/model.ts";
 import { runGenerateScope } from "../src/tk-generate.ts";
-import { alignedProvenance, realign } from "../src/tk-records.ts";
+import { realign, storedPositions } from "../src/tk-records.ts";
 
 beforeEach(() => putSettings(env.DB, { ai_model: "claude-opus-5" }));
 const says = (text: string): ProviderFetchLike => async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ model: "claude-opus-5", content: [{ type: "text", text }] }) });
@@ -51,7 +51,7 @@ it("a delegated draft client, which cannot see private items, moves the record t
     const sent = await SELF.fetch(`${BASE}/blyg/api/items/${item.id}`, { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ contentMd, expectedRevision: (await at()).revision }) });
     expect(sent.status).toBe(200);
   }
-  expect(alignedProvenance(await at()).map(model)).toEqual([null, "claude-opus-5"]);
+  expect(storedPositions(await at()).map(model)).toEqual([null, "claude-opus-5"]);
 });
 
 it("no resource carries the stored records", async () => {
@@ -72,7 +72,7 @@ it("discarding changes gives back the published scopes with their records", asyn
   await restoreVersion(env.DB, (await getItem(env.DB, item.id))!, 1);
   const back = (await getItem(env.DB, item.id))!;
   expect(back.content_md).toBe(`${H}\n\n${G}`);
-  expect(alignedProvenance(back).map(model)).toEqual([null, "claude-opus-5"]);
+  expect(storedPositions(back).map(model)).toEqual([null, "claude-opus-5"]);
 });
 
 const M = { sources: [], model: "m" };
@@ -82,7 +82,7 @@ const after = (item: ReturnType<typeof held>, ...texts: string[]) => {
     const next = realign(item, text);
     item = { content_md: text, tk_provenance_json: next ? next.provenance : item.tk_provenance_json, tk_records_json: next ? next.records : item.tk_records_json } as typeof item;
   }
-  return alignedProvenance(item as never).map(model);
+  return storedPositions(item as never).map(model);
 };
 
 it("a draft from before the records were kept is read by position, then follows its scope", () => {
