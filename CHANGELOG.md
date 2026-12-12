@@ -42,6 +42,9 @@ the right text is marked. This release cannot recover a record that was already
 overwritten: discard to the published version, or regenerate, or mark the text
 with `[TK]impyrt=…[/TK]`.
 
+A stored record that cannot be read is set aside, and the scopes are read by
+position, instead of blocking every later save of that post.
+
 Oracle: `tk-provenance`.
 
 **Migrations:** `0073_tk_records` (one new column on `items`; no data change).

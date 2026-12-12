@@ -41,8 +41,14 @@ export function storedPositions(item: Pick<ItemRow, "tk_provenance_json">): (Sco
 }
 
 function storedRecords(item: Held): Records | null {
-  // Only realign and withGenerated write this column.
-  if (item.tk_records_json) return JSON.parse(item.tk_records_json) as Records;
+  // Only realign and withGenerated write this column. One that cannot be read
+  // falls back to the positions, so it never blocks a save.
+  if (item.tk_records_json) {
+    try {
+      const parsed = JSON.parse(item.tk_records_json) as Records;
+      if (Array.isArray(parsed?.scopes) && Array.isArray(parsed?.kept)) return parsed;
+    } catch { /* read by position below */ }
+  }
   // A copy from before migration 0073, or one just restored: its records stand by position.
   const positions = storedPositions(item);
   if (!positions.some(Boolean)) return null;
