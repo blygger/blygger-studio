@@ -3,12 +3,12 @@
   "pin": "0.0.7",
   "resolved": "https://registry.npmjs.org/@tanstack/oracles/-/oracles-0.0.7.tgz",
   "integrity": "sha512-50AswcGeqU695++Rse0XB++MUJAzAJ2yukWU0ZGwJ/8EM4IuwEjF8dNvra1fWfcYsilI8GUKMEX2Zj26fi29Tw==",
-  "patchSha256": "8e6c59274b936741b288d0899942da250ab829106fbe916a6e2afe3c9083aaa8",
+  "patchSha256": "7e2b983f644f0665e2eba18bb4a1c0f7f8723d0ee8ed557e164378e919c77526",
   "files": [
     {
       "path": "oracle-gaps/args.mjs",
       "beforeSha256": "1b9295a52393ea3f88665d042dae0803317b09e5059acb88390483d05abb1738",
-      "afterSha256": "8caca7779fca97928ede055c3bdaae0d6727db2aac93cafb5092666b0dd7dd8c"
+      "afterSha256": "3423a63bac09eefe9332360bf475b6d6ba93f41ec5b86153c4a99e5667c02402"
     },
     {
       "path": "oracle-gaps/report.mjs",
@@ -18,12 +18,12 @@
     {
       "path": "oracle-gaps/check.mjs",
       "beforeSha256": "44b6957f06a9d4992ef94b54b68faecf1294f3a724329a5fed45eeec78138931",
-      "afterSha256": "0c58a9f254e30893c5d620ec0686f3415cba590805debefabbb13b75cda07d4d"
+      "afterSha256": "3f7f802c5e66cab7acdce3e7c63be87ca0615259f00b60e31ae97b3c99ef6f47"
     },
     {
       "path": "oracle-gaps/index.mjs",
       "beforeSha256": "a771aec71c00cdab1dd3193d70907546eb0ea400e139b73cfbc02e8d2f056bae",
-      "afterSha256": "cf890670a2a56bc7fabde4393ddd00f0b38192d9fba375ad5f625b0eef562c3f"
+      "afterSha256": "341c0df4ba27298b16ed609f62882ae73b69e3ceef6ac96e15215159ce8ea625"
     }
   ],
   "packageFiles": [

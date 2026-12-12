@@ -75,8 +75,10 @@ provide a small runtime lifecycle integration rather than bake in those details.
 
 ## Scheduling
 
-`scripts/worker-oracle-dispatch.patch` replaces static file partitions with a
-shared queue, ordered by prior file duration when available.
+`scripts/worker-oracle-dispatch.patch` is a tested optional artifact for
+upstreaming. Routine wrappers do not apply it. A manual installation can replace
+static file partitions with its shared queue, ordered by prior file duration
+when available. Baseline derivation recognizes and reverses that installation.
 
 Potential law:
 
@@ -92,3 +94,22 @@ and derivation code. Keep this branch on 0.0.7 until that release is selected.
 The Cloudflare capture bridge remains an adopter integration; the upgrade also
 exposes a separate framework need for explicit runtime capabilities because
 Workerd cannot mutate Node builtin namespaces or run Node child processes.
+
+The 0.0.7 Worker integration also bridges guarded replay witnesses from
+`dist/esm/oracle-replay-witness.js` to the exact host-selected temporary channel.
+Workerd filesystem writes alone cannot supply the host CLI with that witness.
+
+## Open classification policy: captured work
+
+The current downstream certificate covers declared JSON choices and the rest of
+the recorded public trace and ordinary assertions. It does not compare the
+framework's captured call count. A direct helper probe with identical fixed
+evidence and an allowed message change certifies a baseline of 10 calls and a changed program of 20 calls.
+The existing oracle's bounded JSON/ordinary-assertion law does not settle whether
+those instrumentation counts belong in an allowed-choice certificate.
+
+Potential law 2 therefore needs a work-policy decision: require identical work
+counts, forbid only increases, or retain output-only certification. Preserve the
+current certificate policy in the 0.0.7 compatibility upgrade. Adopting a stronger
+work contract and its oracle is separate upstream work. No work gap is claimed
+closed by this proposal.

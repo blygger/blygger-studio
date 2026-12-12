@@ -21,9 +21,9 @@ function take(name: string) {
 }
 const runtime = take('--runtime') ?? 'worker';
 const runtimes = {
-  worker: { config: 'vitest.worker-oracles.config.ts', prefix: 'WORKER_ORACLE', source: 'src/oauth-storage.ts,src/mention-groups.ts' },
-  studio: { config: 'vitest.oracles.config.ts', prefix: 'STUDIO_ORACLE', source: 'sdk/conditional-reads.ts,src/ui/cursor-query.ts,src/ui/read-batch.ts,src/conditional-operation.ts,sdk/index.ts,src/ui/data.ts,src/ui/read-recovery.ts,src/cursor-page.ts,scripts/oracle-gaps/allowed-observations.mjs,scripts/oracle-gaps/allowed-evidence.mjs,scripts/ci-time-budget.ts' },
-  browser: { config: 'vitest.browser-oracles.config.ts', prefix: 'BROWSER_ORACLE', source: 'src/ui/authoring.tsx,src/ui/draft.ts,src/ui/paced-write.ts,src/ui/search.tsx' },
+  worker: { tsconfig: 'tsconfig.json', config: 'vitest.worker-oracles.config.ts', prefix: 'WORKER_ORACLE', source: 'src/oauth-storage.ts,src/mention-groups.ts' },
+  studio: { tsconfig: 'tsconfig.oracles.json', config: 'vitest.oracles.config.ts', prefix: 'STUDIO_ORACLE', source: 'sdk/conditional-reads.ts,src/ui/cursor-query.ts,src/ui/read-batch.ts,src/conditional-operation.ts,sdk/index.ts,src/ui/data.ts,src/ui/read-recovery.ts,src/cursor-page.ts,scripts/oracle-gaps/allowed-observations.mjs,scripts/oracle-gaps/allowed-evidence.mjs,scripts/ci-time-budget.ts' },
+  browser: { tsconfig: 'tsconfig.oracles.json', config: 'vitest.browser-oracles.config.ts', prefix: 'BROWSER_ORACLE', source: 'src/ui/authoring.tsx,src/ui/draft.ts,src/ui/paced-write.ts,src/ui/search.tsx' },
 };
 if (!(runtime in runtimes)) throw new Error(`Unknown oracle runtime: ${runtime}`);
 const selected = runtimes[runtime as keyof typeof runtimes];
@@ -89,8 +89,8 @@ if (studioShard !== undefined) {
 }
 const runner = baselineOnly ? await prepareFormattingBaselineRunner() : resolve('node_modules/@tanstack/oracles');
 const child = spawn(process.execPath, [join(runner, 'oracle-gaps/index.mjs'),
-  '--package', '.', '--source', source, '--config', config,
-  '--env-prefix', selected.prefix, '--seed', seed, '--contexts', contexts, '--out', output,
+  '--no-store', '--package', '.', '--source', source, '--config', config,
+  '--tsconfig', selected.tsconfig, '--env-prefix', selected.prefix, '--seed', seed, '--contexts', contexts, '--out', output,
   ...(runtime !== 'studio' ? [] : baselineOnly ? ['--pool', 'forks'] : ['--pool', 'forks', '--mutants', studioMutants]), ...args], {
   stdio: 'inherit', env: { ...process.env, ...(baselineFiles ? { BLYG_ORACLE_FILES: baselineFiles.join(',') } : files ? { BLYG_ORACLE_FILES: files } : {}),
     WRANGLER_LOG_PATH: join(output, 'wrangler.log') },

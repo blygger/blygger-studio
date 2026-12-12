@@ -50,6 +50,7 @@ const sources = baselineRequested ? (await import('./formatting-baseline-plan.ts
 // Parse the exact final invocation with the installed pin. Its parser accepts
 // inline and bare flag spellings too; a substring scan cannot enforce cold mode.
 const cliArgs = [
+  '--no-store', '--tsconfig', 'tsconfig.ui.json',
   '--out', defaultOut, '--package', '.', '--source', sources,
   '--config', 'vitest.oracle.config.ts', '--mutants', 'test-ui/editor-oracle-mutants',
   '--contexts', !selected || selected === 'workflows' ? '1' : '2', '--test-timeout', '60000', '--hang-limit', '60000', ...args,

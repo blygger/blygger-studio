@@ -337,3 +337,26 @@ with zero nondeterminism. Its one sampled mutation is compiler-invalid, with
 zero gaps; this is not a complete Worker mutation audit. The migration inventory
 check also passes. The heavy checks ran on Arca. This upgrade changes test
 infrastructure only.
+
+### Review follow-up
+
+Independent GPT, Claude and Gemini reviews found that 0.0.7 also enables
+persistent evidence in non-daemon runs. All invocation wrappers now require
+`--no-store`; derived baseline runs force it and reject mutation/reuse controls.
+The baseline receipt rejects reused evidence or missing computed passes.
+Worker replay forwards both witness settings and bridges only the host-selected
+channel. Its guarded CLI succeeds for a completed matching property and refuses
+a property absent from the selected file. Capture adaptation recognizes only
+framework/session modules and retains all hash guards. LIFO teardown drains
+closing rows, and supervised aborts clean the build session. Each runtime selects
+its own TypeScript project, including for mutation validity evidence.
+
+After the review fixes, Arca passes 38 focused protocol/adapter tests and
+three Worker contract controls (all compiler-invalid, zero gaps). The native
+Worker/D1 pagination control separately produces a real `complete walk` kill
+and reproduces its captured failing history through the gap runner. Guarded
+framework CLI replays also succeed at two seeds and reject an unmatched property.
+The original full Worker evidence has `reused: 0, computed: 118`; the original
+CI-budget report also records zero reused evidence. These are distinct checks.
+The existing output-only allowed-choice policy stays unchanged, with its
+captured-work question retained in upstream issue 453.

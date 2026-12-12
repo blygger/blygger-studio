@@ -304,7 +304,7 @@
      // 3–5. Mutants.
      const results = []
 +    // Use the adopter's configured project, with the uninstrumented overlay.
-+    const typeValidator = createAsyncMutationTypeValidator({ projectRoot: pkg })
++    const typeValidator = createAsyncMutationTypeValidator({ projectRoot: pkg, tsconfigPath: options.tsconfig })
      const started = Date.now()
 +    try {
      // Results are appended as they finish, so a stopped survey keeps them.

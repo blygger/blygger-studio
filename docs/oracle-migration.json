@@ -1,6 +1,6 @@
 {
   "baseCommit": "28b0c8d642a87e5810ad6eabd95c2d1714c53396",
-  "frameworkCommit": "97a4e7a8e4b870c269bff297a16bf8435d258640",
+  "frameworkCommit": "8b8a3d1ee4dcfffcc331069c9d2026e39d054902",
   "policy": "Preserve every existing law, input grammar, witness, assertion, production driver, cleanup behavior, mutation control, and replay capability. The suite migration changes no production behavior. Setup separately removes the expired mounted API alias and audience with maintainer approval.",
   "suites": [
     {
@@ -910,5 +910,7 @@
       ]
     }
   ],
-  "preservationArtifact": "docs/oracle-preservation.json"
+  "preservationArtifact": "docs/oracle-preservation.json",
+  "originalFrameworkCommit": "97a4e7a8e4b870c269bff297a16bf8435d258640",
+  "frameworkVersion": "0.0.7"
 }

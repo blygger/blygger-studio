@@ -22,15 +22,15 @@
  function optionsOf(args, cwd) {
    if (args.help) return { help: true }
 +  if (args[`baseline-only`] &&
-+      [`only`, `sample`, `diff-base`, `owner-order`].some((key) => args[key] !== undefined))
++      [`only`, `sample`, `diff-base`, `gaps-of`, `audit-reuse`, `daemon`, `stop-daemon`].some((key) => args[key] !== undefined))
 +    throw new Refusal(
-+      `--baseline-only cannot select mutants, a diff, or an owner order`,
-+      `Remove --only, --sample, --diff-base, and --owner-order; baseline mode runs every discovered oracle file twice.`,
++      `--baseline-only cannot use mutation selection, reuse audits, or daemon controls`,
++      `Remove --only, --sample, --diff-base, --gaps-of, --audit-reuse, --daemon, and --stop-daemon; baseline mode executes every discovered oracle file twice.`,
 +    )
    if (!args.package)
      throw new Refusal(
        `--package is required`,
-@@ -318,6 +325,7 @@
+@@ -318,10 +325,11 @@
      pkg,
      envPrefix,
      daemon: args.daemon === true,
@@ -38,6 +38,11 @@
      // A cold run that computes every unit and keeps no store (D2, 2026-12-04):
      // the reference of incremental equals cold. Refused with --daemon, whose
      // store is its purpose (parseArgs).
+-    noStore: args[`no-store`] === true,
++    noStore: args[`baseline-only`] === true || args[`no-store`] === true,
+     // Ordinary (non-oracle) test files run only when asked: they never close
+     // a gap, and only report whether they would have caught a survivor.
+     ordinary: args.ordinary === true,
 --- a/oracle-gaps/report.mjs
 +++ b/oracle-gaps/report.mjs
 @@ -31,6 +31,7 @@
@@ -159,9 +164,9 @@
      }
      stopIfGone()
 +    if (options.baselineOnly &&
-+        (options.only !== undefined || options.sample !== undefined || options.diffBase !== undefined || options.ownerOrder !== undefined))
++        (options.only !== undefined || options.sample !== undefined || options.diffBase !== undefined || options.gapsOf !== undefined || options.auditReuse !== undefined || options.daemon || options.stop))
 +      throw new Refusal(
-+        `baseline-only checks cannot select mutants, a diff, or an owner order`,
++        `baseline-only checks cannot use mutation selection, reuse audits, or daemon controls`,
 +        `Run both full baselines without those selectors.`,
 +      )
 +    if (options.baselineOnly) {
@@ -319,3 +324,12 @@
  //     [--config <file>]       (the Vitest config, relative to <dir>; default
  //                              the one Vitest discovers; the baseline names
  //                              the config it loaded, or says it found none)
+@@ -464,7 +465,7 @@
+       decided = true
+       // An abort or a kill of the child skips its own cleanup, and the CLI
+       // outlives it, so a supervised run leaves no session directory.
+-      if (child) removeSession(pkg, child.pid)
++      if (child) removeSession(join(pkg, `build`), child.pid)
+       // The relay can still hold the end of what the run wrote: a line longer
+       // than the pipe's buffer waits for a slow reader, and an exit drops it,
+       // while the stream log, written at once, keeps it whole. So the CLI

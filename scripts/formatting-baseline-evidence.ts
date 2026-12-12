@@ -35,6 +35,7 @@ export function requireFormattingCheckPurpose(report: any, baselineOnly: boolean
   if (!baselineOnly) return;
   if (requestedOptions && JSON.stringify(report.options) !== JSON.stringify({ ...requestedOptions, only: requestedOptions.only && [...requestedOptions.only] })) throw new Error('Formatting baseline report options differ from the requested invocation');
   if (typeof report.provisional !== 'boolean' || !Array.isArray(report.nondeterministic) || report.mutationAudit?.status !== 'not-run' || report.results !== null || !Array.isArray(report.oracleFiles) || report.oracleFiles.length === 0 || report.oracleFiles.some((file: unknown) => typeof file !== 'string' || !file) || new Set(report.oracleFiles).size !== report.oracleFiles.length || !Array.isArray(report.baselinePasses) || report.baselinePasses.length !== 2 || !expectedFiles?.length || JSON.stringify([...report.oracleFiles].sort()) !== JSON.stringify([...expectedFiles].sort())) throw new Error('Formatting baseline report has an invalid discovered scope or mutation status');
+  if (report.evidence?.reused !== 0 || report.evidence?.computed !== report.oracleFiles.length * 2) throw new Error('Formatting baseline requires two fresh executed passes without reused evidence');
   let firstKeys: string[] | undefined;
   let firstCapture: Map<string, any> | undefined;
   const differences: string[] = [];

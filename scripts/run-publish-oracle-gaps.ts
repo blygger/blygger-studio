@@ -34,7 +34,7 @@ const authored = join(output, 'authored'); mkdirSync(authored);
 for (const control of controls) writeFileSync(join(authored, `${control.id}.json`), JSON.stringify({ source: sources[0], ...control, author: 'studio#178 row 5 defects, session 86' }, null, 2));
 const only = take('--only') ?? controls.map(control => `authored:${control.id}`).join(',');
 const child = spawn(process.execPath, [resolve('node_modules/@tanstack/oracles/oracle-gaps/index.mjs'),
-  '--package', '.', '--source', sources.join(','), '--config', 'vitest.browser-publish-oracles.config.ts',
+  '--no-store', '--tsconfig', 'tsconfig.oracles.json', '--package', '.', '--source', sources.join(','), '--config', 'vitest.browser-publish-oracles.config.ts',
   '--env-prefix', 'BROWSER_ORACLE', '--seed', seed, '--mutants', authored,
   '--only', only, '--contexts', '1', '--test-timeout', '1800000', '--mutant-limit', '1800000', '--out', output, ...args], {
   stdio: 'inherit', env: { ORACLE_GAPS_BAIL: '1', ...process.env, WRANGLER_LOG_PATH: join(output, 'wrangler.log') },

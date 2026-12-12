@@ -32,7 +32,7 @@ writeFileSync(join(authored, 'save-rejection.json'), JSON.stringify({
   author: 'existing source control from verify-save-oracle-mutations.ts',
 }, null, 2));
 const child = spawn(process.execPath, [resolve('node_modules/@tanstack/oracles/oracle-gaps/index.mjs'),
-  '--package', '.', '--source', 'src/ui/authoring.tsx,src/ui/draft.ts,src/ui/paced-write.ts',
+  '--no-store', '--tsconfig', 'tsconfig.oracles.json', '--package', '.', '--source', 'src/ui/authoring.tsx,src/ui/draft.ts,src/ui/paced-write.ts',
   '--config', 'vitest.browser-oracles.config.ts', '--env-prefix', 'BROWSER_ORACLE', '--seed', seed,
   '--mutants', authored, '--only', selected, '--contexts', '1', '--test-timeout', '90000', '--mutant-limit', '120000', '--out', output, ...args], {
   stdio: 'inherit', env: { ...process.env, WRANGLER_LOG_PATH: join(output, 'wrangler.log') },
