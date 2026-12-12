@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm install --prefix build/oauth-inspector --no-audit --no-fund @modelcontextprotocol/inspector@2.17.0
@@ -47,24 +47,24 @@ jobs:
       other-mutations: ${{ steps.scope.outputs.other-mutations }}
       worker-auth: ${{ steps.scope.outputs.worker-auth }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
       - id: scope
         run: node scripts/ci-scope.ts "${{ github.event_name }}" "${{ github.base_ref }}"
   source-check:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run typecheck
@@ -99,12 +99,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: bash scripts/check-ram-tmp.sh npm --ignore-scripts test -- --config=vitest.ci-worker.config.ts --maxWorkers=2 --shard=3/3
@@ -116,12 +116,12 @@ jobs:
     outputs:
       upgrade: ${{ steps.upgrade.outcome }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - id: install
         run: npm ci --legacy-peer-deps
@@ -149,11 +149,11 @@ jobs:
     env:
       STUDIO_SHARD: '1'
     steps: &studio-oracle-steps
-      - uses: actions/checkout@v4
-      # Node 22.18's node:sqlite truncates text at NUL.
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      # Node 22.24.0's node:sqlite truncates text at NUL.
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24.19.0
+          node-version: 24.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run test:oracles:studio -- --contexts 4 --studio-shard "${{ env.STUDIO_SHARD }}" --out build/studio-oracle-shard
@@ -174,11 +174,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      # Node 22.18's node:sqlite truncates text at NUL.
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      # Node 22.24.0's node:sqlite truncates text at NUL.
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24.19.0
+          node-version: 24.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run test:oracles:studio -- --baseline-only --contexts 4 --out build/studio-oracle-baseline
@@ -193,10 +193,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: bash scripts/check-ram-tmp.sh npm run test:oracles:conditional:worker
@@ -212,10 +212,10 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - name: Run Worker oracles with RAM-backed temporary databases
@@ -257,10 +257,10 @@ jobs:
       matrix:
         shard: [1, 3, 2, 4]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -281,12 +281,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - id: scope
         run: node scripts/ci-scope.ts "${{ github.event_name }}" "${{ github.base_ref }}"
@@ -305,10 +305,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - uses: ./.github/actions/install-chromium
@@ -325,10 +325,10 @@ jobs:
     # Use Playwright's preinstalled WebKit system dependencies.
     container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npx playwright install webkit
@@ -349,10 +349,10 @@ jobs:
         pair: [1, 2, 3, 4]
     name: mutations (auth-security-worker-${{ matrix.pair }})
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - name: Run the two Worker control shards
@@ -380,10 +380,10 @@ jobs:
     env:
       MUTATION_SUITE: oracle
     steps: &mutation-steps
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
           cache: npm
       - run: npm ci --legacy-peer-deps
       - if: env.MUTATION_SUITE == 'auth-security-browser'
@@ -433,16 +433,16 @@ jobs:
     permissions:
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             .github/workflows/
             scripts/ci-time-budget.ts
           sparse-checkout-cone-mode: false
-      # 22.18 runs the TypeScript script directly (type stripping), with no install.
-      - uses: actions/setup-node@v4
+      # Node runs the TypeScript script directly with type stripping.
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22.18.0
+          node-version: 22.24.0
       # Run time along the needs graph, so runner queues shared with other runs drop out (#229).
       - name: Require Check's critical path to run within 22 minutes
         # `bash` adds pipefail, so a failed jobs API page fails here, not as a missing lane.

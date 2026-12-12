@@ -42,7 +42,7 @@ await BlyggerApi.getItem({client, path: {id}});
 await BlyggerApi.createItem({client, body: {contentMd: 42}});
 `);
   for (const [module, resolution, extra] of [["NodeNext", "NodeNext", []], ["ESNext", "Bundler", ["--customConditions", "browser"]]] as const) {
-    execFileSync(process.execPath, [resolve("node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--target", "ES2022", "--lib", "ES2022,DOM,DOM.Iterable", "--module", module, "--moduleResolution", resolution, ...extra, "types.ts"], { cwd: consumer, stdio: "inherit" });
+    execFileSync(process.execPath, [resolve("node_modules/@typescript/native/bin/tsc"), "--noEmit", "--strict", "--target", "ES2022", "--lib", "ES2022,DOM,DOM.Iterable", "--module", module, "--moduleResolution", resolution, ...extra, "types.ts"], { cwd: consumer, stdio: "inherit" });
   }
   writeFileSync(join(consumer, "browser.js"), "import * as sdk from '@blygger/sdk'; import { zItem } from '@blygger/sdk/schemas'; globalThis.consumerSdk = sdk; globalThis.consumerSchema = zItem;");
   const bundle = await build({ absWorkingDir: consumer, entryPoints: ["browser.js"], platform: "browser", bundle: true, format: "iife", write: false, metafile: true });

@@ -107,3 +107,30 @@ These laws cover permission classification, remembered consent and the controlle
 Decision #31 and the user ruling keep delegated tokens valid after owner-password reset. `test/owner-reset.oracle.test.ts` checks manual API/MCP access, native OAuth access and refresh, stable grant deadlines and listing, old owner-cookie denial, and explicit revoke-all. It also supplies native browser cookies to `prompt=none` after reset. Those cookies must not replace a valid owner session: the provider must return `login_required` without a code.
 
 The generated authorization grammar now includes password reset as a separate action. The independent model keeps its credential state unchanged. Signing-secret rotation and revoke-all still advance model generation. Mutations restore password coupling or allow stale native cookies, and must fail the corresponding law. These boundaries are independent of the provider/schema configuration cache.
+
+### Renewed Studio sign-in
+
+`auth-lifecycle-renewed-owner` checks the fixed grant deadline from [Client access](client-access.md#oauth-and-mcp-status). A new grant expires 30 days after the current password sign-in. Each earlier grant keeps the deadline for its sign-in. The 16 histories vary the second sign-in around the earlier deadline, retain or discard the earlier provider cookie, and open consent immediately or one hour later. The check compares the listed deadline for each client and exercises the earlier grant's refresh at its deadline. The renewed grant still works at that point.
+
+`oauth-validation-reauthentication` also checks remembered consent and the listed grant deadline when the provider creates its session on either side of a whole-second boundary. The test moves the clock during the owner lookup in the real Worker route. The reference answer uses the single scheduled password sign-in time.
+
+On `81efb15`, the earlier cookie caused the new grant to inherit the old deadline before expiry and prevented a successful exchange at expiry. The first renewal patch lost remembered consent in both 20 ms password continuations. Both 0 ms cases succeeded. The deadline check now keeps client identity, and a calibration swaps the two clients' deadlines to show the checker catches it.
+
+The two oracle files passed 185 cases with the review fixes. Dating a replacement from the later request failed the listed deadline check in the one-hour wait case. Reading the clock again during password continuation failed the remembered consent check in the 20 ms case.
+
+`oauth-flow` checks the owner decision to keep both approval pages usable during one Studio sign-in. It opens two approval pages with either one client or two clients, and submits approvals in both orders. In the overlap cases both requests send the same earlier provider cookie. The driver holds both initial reads until each sees that there is no replacement yet. In the sequential cases the browser applies the first response before it starts the second request. The model expects each callback to carry its own state and code, each code to yield usable access, and both grants to show the deadline of the renewed sign-in.
+
+Before the session-sharing fix, all eight original overlap cases failed at the approval callback while the sequential cases passed. Sharing only while the earlier session was live still failed in four more overlap cases, where the requests arrived just after provider session expiry. The final checks use the same earlier cookie on both requests in either case.
+
+All 24 two-tab histories passed with the final Worker changes. Replacing the first selected session and discarding the expired earlier session each caused an approval callback to fail at the expected checkpoint.
+
+The focused replay also checks whether the oracles catch earlier behaviors.
+
+```sh
+node --import tsx scripts/run-oracle-gaps.ts --runtime worker \
+  --files test/auth-lifecycle.oracle.test.ts,test/oauth-validation.oracle.test.ts,test/oauth-flow.oracle.test.ts \
+  --source src/oauth.ts --mutants test/fixtures/oauth-grant-mutants \
+  --only authored:reuse-previous-provider-session,authored:resample-signed-login-clock,authored:date-replacement-from-bridge-creation,authored:renew-each-tab-separately,authored:replace-the-first-tab-session,authored:forget-expired-provider-cookie
+```
+
+The law and model are independent of provider output (ORC-001–003). The public consent, exchange, Client access, API, and refresh results reach named checks (ORC-005). Each client label maps to its registered client ID, and the timing and client distinctions are visible in the results (ORC-008–009). Cleanup restores the clock and fixture storage (ORC-010). Listing deadlines and exercising refresh give separate observations of grant expiry (ORC-011). Adjacent deadline and clock cases, deadline-swap and lost-approval calibrations, and the replay above record the review evidence (ORC-006, ORC-012–013). These properties use finite enumeration and a local Worker with the real provider (ORC-004, ORC-007, ORC-014–016). The two-tab oracle requires both requests to carry the earlier provider cookie.

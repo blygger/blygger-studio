@@ -1,0 +1,50 @@
+[
+  {
+    "id": "reuse-previous-provider-session",
+    "source": "src/oauth.ts",
+    "find": "if (session?.user.id === 'owner' && (!authenticatedAt ||\n      Math.floor(new Date(session.session.createdAt).getTime() / 1000) === authenticatedAt.getTime() / 1000)) {",
+    "replace": "if (session?.user.id === 'owner') {\n    void authenticatedAt;",
+    "intent": "A live provider session is reused after a later password sign-in.",
+    "author": "local grant issuance review"
+  },
+  {
+    "id": "resample-signed-login-clock",
+    "source": "src/oauth.ts",
+    "find": "new Date(ctx.body.authenticatedAt)",
+    "replace": "new Date(Date.now())",
+    "intent": "Read the clock again during one password continuation.",
+    "author": "prep-pr review"
+  },
+  {
+    "id": "date-replacement-from-bridge-creation",
+    "source": "src/oauth.ts",
+    "find": "await sessionAuthenticatedAt(env, ctx.headers?.get('cookie') ?? undefined);\n          if (!authenticatedAt)",
+    "replace": "ctx.headers?.get('cookie')?.includes('better-auth.session_token') ? new Date(Date.now()) : await sessionAuthenticatedAt(env, ctx.headers?.get('cookie') ?? undefined);\n          if (!authenticatedAt)",
+    "intent": "Date a replacement session from the later request rather than the preceding password sign-in.",
+    "author": "prep-pr review"
+  },
+  {
+    "id": "renew-each-tab-separately",
+    "source": "src/oauth.ts",
+    "find": "const body: z.infer<typeof ownerSessionBody> = authenticatedAt ? { reuseReplacement: true } : {};",
+    "replace": "const body: z.infer<typeof ownerSessionBody> = {};",
+    "intent": "Create an independent replacement for each approval request.",
+    "author": "Codex (two-tab approval review)"
+  },
+  {
+    "id": "replace-the-first-tab-session",
+    "source": "src/oauth.ts",
+    "find": "ON CONFLICT(key) DO UPDATE SET value = CASE\n                  WHEN oauth_records.expires > ? AND EXISTS (SELECT 1 FROM \"session\" WHERE id = oauth_records.value)\n                  THEN oauth_records.value ELSE excluded.value END, expires = excluded.expires",
+    "replace": "ON CONFLICT(key) DO UPDATE SET value = CASE\n                  WHEN oauth_records.expires > ? THEN excluded.value ELSE excluded.value END, expires = excluded.expires",
+    "intent": "Let the later write change the session selected for the same sign-in.",
+    "author": "Codex (two-tab approval review)"
+  },
+  {
+    "id": "forget-expired-provider-cookie",
+    "source": "src/oauth.ts",
+    "find": "const body: z.infer<typeof ownerSessionBody> = authenticatedAt ? { reuseReplacement: true } : {};",
+    "replace": "const body: z.infer<typeof ownerSessionBody> = authenticatedAt && session?.user.id === 'owner' ? { reuseReplacement: true } : {};",
+    "intent": "Create separate replacements if the earlier provider session expires before its approval requests arrive.",
+    "author": "Codex (two-tab approval review)"
+  }
+]

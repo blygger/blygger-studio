@@ -75,6 +75,11 @@ one('does not refresh owner authentication age merely by recreating a provider b
 one('includes the owner authentication time when an OIDC request makes it essential', 'authentication-time');
 one('explains offline access visibly before asking the owner to grant it', 'offline-consent');
 rows(['login', 'max_age'], 'completes password reauthentication and resumes the pending OIDC %s request', 'reauthentication', 'value');
+for (const value of ['login', 'max_age']) {
+  for (const delay of [0, 20]) {
+    one(`keeps remembered consent when the ${value} password continuation takes ${delay}ms to create its session`, 'reauthentication', { value, age: delay });
+  }
+}
 one('requires reauthentication for max_age=0 despite an existing owner session', 'max-age');
 
 type Expected = { checkpoint: string; alternatives: unknown[] };
@@ -128,7 +133,19 @@ function model(plan: Plan): Expected[] {
     case 'bridge-age': case 'max-age': return [exact('password authentication required', { status: 302, path: '/blyg/studio/login' })];
     case 'authentication-time': return [approval(), exact('OIDC authentication time', { type: 'number', noLaterThanIssuance: true })];
     case 'offline-consent': return [exact('visible offline explanation', true)];
-    case 'reauthentication': return [exact('password continuation redirect', { status: 302, path: '/blyg/studio/login' }), exact('password continuation page', { status: 200, passwordField: true, returnTo: true }), exact('password continuation posted', 302), exact('password continuation resumed', { status: 200, consent: true, handle: true }), exact('password continuation approval', { status: 302, state: 'oracle-state', error: null, code: true }), exact('password continuation exchange', 200)];
+    case 'reauthentication': return [
+      exact('password continuation redirect', { status: 302, path: '/blyg/studio/login' }),
+      exact('password continuation page', { status: 200, passwordField: true, returnTo: true }),
+      ...(plan.age !== undefined ? [exact('provider session timing reached', true)] : []),
+      exact('password continuation posted', 302),
+      exact('password continuation resumed', { status: 200, consent: true, handle: true }),
+      exact('password continuation approval', { status: 302, state: 'oracle-state', error: null, code: true }),
+      exact('password continuation exchange', 200),
+      ...(plan.age !== undefined ? [
+        exact('remembered consent after password continuation', { status: 302, code: true, error: null }),
+        exact('grant deadline after password continuation', [30 * 86400]),
+      ] : []),
+    ];
     default: throw new Error('Unknown protocol history kind: ' + plan.kind);
   }
 }
@@ -156,7 +173,7 @@ function recordLocalRefusal(response: Response, f: Awaited<ReturnType<typeof flo
 // in the plan, never the wall clock or a decoded production claim as authority.
 async function driver(plan: Plan, observe: Observe) {
   await withOracleStorage(async () => {
-    const timed = ['code-age', 'access-age', 'grant-age', 'bridge-age'].includes(plan.kind);
+    const timed = ['code-age', 'access-age', 'grant-age', 'bridge-age'].includes(plan.kind) || (plan.kind === 'reauthentication' && plan.age !== undefined);
     const now = Math.floor(Date.now() / 1000) * 1000;
     await withOracleCleanup(async () => {
       if (timed) { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); }
@@ -197,12 +214,44 @@ async function driver(plan: Plan, observe: Observe) {
           const page = await f.request(loginURL.href, { headers: { cookie } }), html = await page.text(), returnTo = html.match(/name="return_to" value="([^"]+)"/)?.[1].replaceAll('&amp;', '&'); observe('password continuation page', { status: page.status, passwordField: html.includes('type="password"'), returnTo: Boolean(returnTo) });
           const fields = new URLSearchParams({ password: env.OWNER_PASSWORD, return_to: returnTo! });
           for (const [input] of html.matchAll(/<input[^>]*>/g)) { if (!input.includes('type="hidden"')) continue; const name = input.match(/name="([^"]+)"/)?.[1], value = input.match(/value="([^"]*)"/)?.[1]; if (name && value !== undefined) fields.set(name, value.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'")); }
-          const posted = await f.request('/blyg/studio/login', { method: 'POST', headers: { cookie, Origin: f.base }, body: fields }); observe('password continuation posted', posted.status);
+          const signInAt = now + 1990;
+          let clockAdvanced = false;
+          const database = new Proxy(env.DB, {
+            get(target, key) {
+              if (key === 'prepare') return (sql: string) => {
+                // The native owner lookup follows the password check and the
+                // Studio cookie signing. Hold the clock on the chosen side
+                // of the second boundary before the native session is made.
+                if (!clockAdvanced && /\bfrom\s+"user"/i.test(sql)) {
+                  vi.setSystemTime(signInAt + (plan.age ?? 0));
+                  clockAdvanced = true;
+                }
+                return target.prepare(sql);
+              };
+              const value = Reflect.get(target, key);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          });
+          if (plan.age !== undefined) vi.setSystemTime(signInAt);
+          const posted = await f.request('/blyg/studio/login', { method: 'POST', headers: { cookie, Origin: f.base }, body: fields }, plan.age === undefined ? env : { ...env, DB: database });
+          if (plan.age !== undefined) observe('provider session timing reached', clockAdvanced);
+          observe('password continuation posted', posted.status);
           const cookies = new Map(cookie.split('; ').map(value => [value.split('=')[0], value]));
           for (const value of posted.headers.getSetCookie()) { const entry = value.split(';')[0]; cookies.set(entry.split('=')[0], entry); }
           const resumed = await f.request(new URL(posted.headers.get('location')!, f.base).href, { headers: { cookie: [...cookies.values()].join('; ') } }), consent = await resumed.text(), handle = consent.match(/name="handle" value="([^"]+)"/)?.[1]; observe('password continuation resumed', { status: resumed.status, consent: consent.includes('Allow'), handle: Boolean(handle) });
           for (const value of resumed.headers.getSetCookie()) { const entry = value.split(';')[0]; cookies.set(entry.split('=')[0], entry); }
           const decision = await f.request(f.issuer + '/consent', { method: 'POST', headers: { cookie: [...cookies.values()].join('; '), Origin: f.base }, body: new URLSearchParams([['handle', handle!], ['decision', 'allow'], ['scope', 'owner:read'], ['scope', 'owner:draft']]) }), callback = new URL(decision.headers.get('location')!); observe('password continuation approval', { status: decision.status, state: callback.searchParams.get('state'), error: callback.searchParams.get('error'), code: Boolean(callback.searchParams.get('code')) }); observe('password continuation exchange', (await f.token(callback.searchParams.get('code')!)).status);
+          if (plan.age !== undefined) {
+            const silent = await authorize(f, url => url.searchParams.set('prompt', 'none'), [...cookies.values()].join('; '));
+            const location = silent.headers.get('location');
+            const parameters = location ? new URL(location).searchParams : null;
+            observe('remembered consent after password continuation', { status: silent.status, code: Boolean(parameters?.get('code')), error: parameters?.get('error') ?? null });
+            const listing = await f.request('/blyg/api/authorizations', { headers: { cookie: [...cookies.values()].join('; ') } });
+            const grants = await listing.json() as { items: { clientId: string; expiresAt: number }[] };
+            observe('grant deadline after password continuation', grants.items
+              .filter(grant => grant.clientId === f.client.client_id)
+              .map(grant => grant.expiresAt - Math.floor(signInAt / 1000)));
+          }
           break;
         }
         default: throw new Error('Unknown protocol history kind: ' + plan.kind);
@@ -450,7 +499,7 @@ oracleProperty({
 
 oracleProperty({
   id: "oauth-validation-reauthentication", owns: ['src/oauth.ts', 'src/oauth-routes.ts'],
-  law: { statement: "For every declared request history, password reauthentication resumes the pending prompt login or max_age consent request and completes a bound code exchange.", authority: "OIDC Core AuthRequest; docs/oauth-protocol-hardening.md password continuation", limits: "Original finite reauthentication histories and receiving checkpoints; not complete OAuth/OIDC conformance or arbitrary schedules." },
+  law: { statement: "For every declared request history, password reauthentication resumes the pending prompt login or max_age consent request and completes a bound code exchange.", authority: "OIDC Core AuthRequest; docs/oauth-protocol-hardening.md password continuation", limits: "Finite prompt=login and max_age continuations, including same-client remembered consent immediately after one controlled second boundary; no complete OAuth/OIDC conformance or arbitrary schedules." },
   histories: histories.filter(plan => ['reauthentication'].includes(plan.kind)), label: plan => plan.name, model, driver,
   check: checkProtocol,
   calibrations: [{ name: "password continuation loses consent", law: "protocol bindings", history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === "password continuation resumed" ? { ...entry, value: { status: 200, consent: false, handle: true } } : entry) }],

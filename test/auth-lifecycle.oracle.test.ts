@@ -9,6 +9,7 @@
  * GET /api/settings // → denied at access expiry or after root-secret cutover
  * POST /oauth2/token // → offline grant usable at T-1, denied at fixed deadline T
  * POST /studio/login // → no cookie with missing root configuration
+ * POST /oauth2/token after owner sign-in and consent // → grant dated from that sign-in
  * ```
  * Revoking a refresh credential is not revoking its signed access token. Attempted
  * refresh reuse invokes Blygger's stronger grant-family policy. RFC7009 §2.1 allows
@@ -26,7 +27,9 @@
  * All original finite cases and table rows remain. Storage expiry is a scheduling
  * locator, not an independent configured-duration proof; issuance checks one hour
  * and the offline walk checks the fixed thirty-day grant. No full OIDC profile or
- * every concurrent refresh schedule is claimed.
+ * every concurrent refresh schedule is claimed. Renewed password sessions are
+ * exercised around the original grant deadline, with and without the old
+ * provider cookie, over the public Worker routes.
  */
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { vi } from 'vitest';
@@ -253,6 +256,144 @@ oracleProperty({
   }), check: compare,
   calibrations: [{ name: 'renewal extends the absolute grant', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: corruptStatus('renewed access at deadline') }],
 });
+// An old provider cookie can still be live after the password session that
+// created it expires. The neighboring histories distinguish a grant that is
+// issued with too little time from one that is refused outright. Dropping that
+// cookie is the control. All approvals are fresh and exchanged immediately.
+const firstLoginSecond = Date.UTC(2026, 10, 1) / 1000;
+const grantLifetimeSeconds = 30 * 86400;
+const renewalHistories = [-1, 0, 1, 86400].flatMap(offset =>
+  ['retained', 'discarded'].flatMap(providerCookie =>
+    [0, 3600].map(waitSeconds => ({ offset, providerCookie, waitSeconds })),
+  ),
+);
+type Renewal = typeof renewalHistories[number];
+const previousDeadline = firstLoginSecond + grantLifetimeSeconds;
+const renewalSecond = (plan: Renewal) => previousDeadline + plan.offset;
+const previousGrantIsLive = (plan: Renewal) => renewalSecond(plan) + plan.waitSeconds < previousDeadline;
+
+oracleProperty({
+  id: 'auth-lifecycle-renewed-owner',
+  owns: ['src/oauth.ts#ownerHeaders', 'src/oauth-routes.ts#oauthRoutes'],
+  law: {
+    statement: 'For every declared owner sign-in and consent history, a fresh bound code exchanges into a grant whose fixed deadline follows the current password sign-in, and previous grants retain their deadlines.',
+    authority: 'docs/client-access.md OAuth and MCP status; RFC6749 §§4.1.2–4.1.3; OAuth code exchange and fixed grant deadline laws',
+    limits: 'Enumerates the adjacent seconds and one day around the old deadline, with and without a prior provider cookie and with immediate or delayed consent, using public API OAuth and the local Worker clock.',
+  },
+  histories: renewalHistories,
+  label: plan => `signs in at old deadline offset ${plan.offset}s, cookie ${plan.providerCookie}, waits ${plan.waitSeconds}s`,
+  // Deadlines follow password events in the history. The provider cookie and
+  // the delay before the first consent do not enter the expected result.
+  model: plan => [
+    fact('initial grant exchange', 200),
+    fact('renewed owner sign-in', 302),
+    fact('new consent page', { status: 200, pending: true }),
+    fact('new consent callback', { status: 302, code: true }),
+    fact('new grant exchange', { status: 200, access: true, refresh: true, error: null }),
+    fact('new grant access', 200),
+    fact('listed grant deadlines', [
+      ...(previousGrantIsLive(plan) ? [{ grant: 'previous', expiresAt: previousDeadline }] : []),
+      { grant: 'renewed', expiresAt: renewalSecond(plan) + grantLifetimeSeconds },
+    ]),
+    fact('previous grant refresh', previousGrantIsLive(plan) ? 200 : 400),
+    ...(previousGrantIsLive(plan) ? [
+      fact('previous grant refresh at deadline', 400),
+      fact('renewed grant access at previous deadline', 200),
+    ] : []),
+  ],
+  // Use the real mounted sign-in, authorize, consent and token handlers. A new
+  // client registration requires a new approval even if the old consent is live.
+  driver: async (plan, observe) => withLifecycleStorage(observe, async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(firstLoginSecond * 1000);
+      const f = await flow({ afterOwnerLogin: () => vi.setSystemTime((firstLoginSecond + 29 * 86400) * 1000) });
+      const oldApproval = await f.decide('browser-a', true);
+      const previous = await f.token(new URL(oldApproval.headers.get('location')!).searchParams.get('code')!);
+      observe('initial grant exchange', previous.status);
+      const original = await previous.json() as { refresh_token?: string };
+      if (!original.refresh_token) return;
+
+      vi.setSystemTime(renewalSecond(plan) * 1000);
+      const heldCookie = plan.providerCookie === 'retained' ? f.binding : '';
+      const login = await f.request('/blyg/studio/login', {
+        method: 'POST', headers: { cookie: heldCookie, Origin: f.base },
+        body: new URLSearchParams({ password: env.OWNER_PASSWORD }),
+      });
+      observe('renewed owner sign-in', login.status);
+      const storedCookies = new Map<string, string>();
+      for (const value of heldCookie.split('; ').filter(Boolean)) storedCookies.set(value.split('=')[0], value);
+      const acceptCookies = (response: Response) => {
+        for (const value of response.headers.getSetCookie()) {
+          const entry = value.split(';')[0];
+          storedCookies.set(entry.split('=')[0], entry);
+        }
+      };
+      const browserCookies = () => [...storedCookies.values()].join('; ');
+      acceptCookies(login);
+      vi.setSystemTime((renewalSecond(plan) + plan.waitSeconds) * 1000);
+      const registration = await f.request(f.issuer + '/oauth2/register', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [f.redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }),
+      });
+      const client = await registration.json() as { client_id: string };
+      const authorize = new URL(f.authorize);
+      authorize.searchParams.set('client_id', client.client_id);
+      const consent = await f.request(authorize.href, { headers: { cookie: browserCookies(), 'Sec-Fetch-Site': 'none' } });
+      const handle = (await consent.text()).match(/name="handle" value="([^"]+)"/)?.[1];
+      observe('new consent page', { status: consent.status, pending: Boolean(handle) });
+      if (!handle) return;
+      acceptCookies(consent);
+      const approval = await f.request(f.issuer + '/consent', {
+        method: 'POST', headers: { cookie: browserCookies(), Origin: f.base },
+        body: new URLSearchParams([['handle', handle], ['decision', 'allow'], ['scope', 'owner:read'], ['scope', 'owner:draft']]),
+      });
+      const location = approval.headers.get('location');
+      const code = location && new URL(location).searchParams.get('code');
+      observe('new consent callback', { status: approval.status, code: Boolean(code) });
+      if (!code) return;
+      const exchange = await f.token(code, { client_id: client.client_id });
+      const tokens = await exchange.json() as { access_token?: string; refresh_token?: string; error?: string };
+      observe('new grant exchange', { status: exchange.status, access: Boolean(tokens.access_token), refresh: Boolean(tokens.refresh_token), error: tokens.error ?? null });
+      if (!tokens.access_token) return;
+      observe('new grant access', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + tokens.access_token } })).status);
+      const grants = await f.request('/blyg/api/authorizations', { headers: { cookie: browserCookies() } });
+      const listing = await grants.json() as { items: { clientId: string; expiresAt?: number }[] };
+      const grantNames = new Map([[f.client.client_id, 'previous'], [client.client_id, 'renewed']]);
+      observe('listed grant deadlines', listing.items.map(grant => ({
+        grant: grantNames.get(grant.clientId) ?? 'unexpected', expiresAt: grant.expiresAt ?? null,
+      })).sort((left, right) => left.grant.localeCompare(right.grant)));
+
+      const refreshPrevious = (token: string) => f.request(f.issuer + '/oauth2/token', {
+        method: 'POST',
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: token, resource: f.base + '/blyg/api' }),
+      });
+      const refreshed = await refreshPrevious(original.refresh_token);
+      observe('previous grant refresh', refreshed.status);
+      if (refreshed.ok) {
+        const successor = await refreshed.json() as { refresh_token: string };
+        vi.setSystemTime(previousDeadline * 1000);
+        observe('previous grant refresh at deadline', (await refreshPrevious(successor.refresh_token)).status);
+        observe('renewed grant access at previous deadline', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + tokens.access_token } })).status);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  }),
+  check: compare,
+  calibrations: [{
+    name: 'the two grants exchange deadlines',
+    law: 'native lifecycle authority',
+    history: { enumerated: 0 },
+    corrupt: trace => trace.map(entry => entry.checkpoint === 'listed grant deadlines'
+      ? { ...entry, value: [
+        { grant: 'previous', expiresAt: previousDeadline - 1 + grantLifetimeSeconds },
+        { grant: 'renewed', expiresAt: previousDeadline },
+      ] }
+      : entry),
+  }],
+});
+
 const verifiers = [undefined, '', 'b'.repeat(43)].map(verifier => ({ verifier }));
 oracleProperty({
   id: 'auth-lifecycle-verifier', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth-routes.ts'],
