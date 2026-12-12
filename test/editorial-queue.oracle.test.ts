@@ -87,7 +87,7 @@ import { apiJson, login } from './helpers.ts';
 
 // ---- Histories -------------------------------------------------------------
 type Instruction = { op: number; a: number; b: number; flag: boolean };
-const instruction = fc.record({ op: fc.integer({ min: 0, max: 15 }), a: fc.nat(2), b: fc.integer({ min: 0, max: 127 }), flag: fc.boolean() });
+const instruction = fc.record({ op: fc.integer({ min: 0, max: 16 }), a: fc.nat(2), b: fc.integer({ min: 0, max: 127 }), flag: fc.boolean() });
 const histories = fc.array(instruction, { minLength: 1, maxLength: 12 });
 
 type Source = 0 | 1 | 2; // 0, 1 own fragments; 2 imported from "Them"
@@ -108,6 +108,7 @@ type Action =
   | { op: 'notice racing a save'; thread: number }
   | { op: 'edit thread'; thread: number }
   | { op: 'notice, publish fails'; thread: number }
+  | { op: 'notice, a save, publish fails'; thread: number }
   | { op: 'fix and publish'; thread: number }
   | { op: 'withdraw thread'; thread: number }
   | { op: 'editorial withdraw'; thread: number };
@@ -194,7 +195,7 @@ const view = (state: State): (ThreadView | null)[] => state.threads.map((t, k) =
 });
 
 /** The standard notice for thread k, alone: its result, applied to the state. */
-function applyNotice(state: State, versions: Versions, k: number, mode: 'plain' | 'race' | 'fail'): Result {
+function applyNotice(state: State, versions: Versions, k: number, mode: 'plain' | 'race' | 'fail' | 'save then fail'): Result {
   const race = mode === 'race';
   const t = live(state, k);
   if (!t) return 'not a published thread';
@@ -206,6 +207,8 @@ function applyNotice(state: State, versions: Versions, k: number, mode: 'plain' 
   if (race) return 'changed';
   // The rewrite is saved, the publish fails, and the working copy it replaced is put back.
   if (mode === 'fail') { t.revision += 2; return 'publish failed'; }
+  // An editor's save lands after the rewrite is saved and before the publish fails: the save wins, and nothing is put back over it.
+  if (mode === 'save then fail') { t.edits++; t.dirty = true; t.revision += 2; return 'publish failed'; }
   const noticed = quotes(t).filter(l => BLOCKING.includes(status(state, versions, l.quote, l.baked))).length;
   t.lines = t.lines.map(l => { if (!('quote' in l)) return l; const s = status(state, versions, l.quote, l.baked); return BLOCKING.includes(s) ? { notice: notice(state, l.quote, s) } : l; });
   // Each notice is a new scope after the pasted one; provenance takes a null for it, and the pasted entry stays first.
@@ -268,6 +271,7 @@ function apply(state: State, versions: Versions, action: Action): StepView {
     case 'notice': results = action.threads.map(k => applyNotice(state, versions, k, 'plain')); break;
     case 'notice racing a save': results = [applyNotice(state, versions, action.thread, 'race')]; break;
     case 'notice, publish fails': results = [applyNotice(state, versions, action.thread, 'fail')]; break;
+    case 'notice, a save, publish fails': results = [applyNotice(state, versions, action.thread, 'save then fail')]; break;
     case 'edit thread': { const t = state.threads[action.thread]!; t.edits++; t.dirty = true; t.revision++; break; }
     case 'fix and publish': { const t = state.threads[action.thread]!; t.lines = t.lines.filter(l => !('quote' in l) || quotable(state, versions, l.quote)); t.edits++; t.revision++; publishThread(state, action.thread); break; }
     case 'withdraw thread': withdrawThread(state, action.thread); break;
@@ -318,6 +322,7 @@ function decode(ins: Instruction, state: State, versions: Versions): Action | nu
     case 13: return t ? { op: 'notice racing a save', thread: k } : null;
     case 14: return t ? { op: 'notice, publish fails', thread: k } : null;
     case 15: return t && ins.flag ? { op: 'editorial withdraw', thread: k } : null;
+    case 16: return t ? { op: 'notice, a save, publish fails', thread: k } : null;
   }
   return null;
 }
@@ -475,6 +480,20 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
           finally { await env.DB.prepare('DROP TRIGGER IF EXISTS oracle_publish_fails').run(); }
           break;
         }
+        case 'notice, a save, publish fails': {
+          // The editor's save lands just after the notice writes the rewrite (a trigger on that write makes it, with the
+          // working copy's TK state as it was), and the database then refuses the thread's next version.
+          const t = state.threads[action.thread]!, id = threads[action.thread];
+          const saved = textOf(action.thread, { lines: t.lines, edits: t.edits + 1 }).replace(/'/g, "''");
+          await env.DB.prepare(`CREATE TRIGGER oracle_save_lands AFTER UPDATE OF content_md ON items WHEN NEW.id = '${id}' AND NEW.content_md <> OLD.content_md BEGIN UPDATE items SET content_md = '${saved}', tk_provenance_json = OLD.tk_provenance_json, dirty = 1, revision = revision + 1 WHERE id = NEW.id; END`).run();
+          await env.DB.prepare(`CREATE TRIGGER oracle_publish_fails BEFORE INSERT ON versions WHEN NEW.item_id = '${id}' BEGIN SELECT RAISE(ABORT, 'oracle: publish refused'); END`).run();
+          try { results = await action$({ action: 'notice', threads: [action.thread] }); }
+          finally {
+            await env.DB.prepare('DROP TRIGGER IF EXISTS oracle_save_lands').run();
+            await env.DB.prepare('DROP TRIGGER IF EXISTS oracle_publish_fails').run();
+          }
+          break;
+        }
         case 'fix and publish': {
           const t = state.threads[action.thread]!;
           const lines = t.lines.filter(l => !('quote' in l) || quotable(state, versions, l.quote));
@@ -550,7 +569,7 @@ function check(plan: Plan, trace: readonly Observation[], expected: StepView[]) 
 const STATES = [
   'marked with an import', 'flag from a run', 'flag from a retained pin', 'flags for two passages of one source', 'owner publish before flags', 'flag dismissed', 'dismissed twice',
   'blocked by a run', 'marked by the owner', 'mark refused', 'closed by a publish', 'closed by withdrawal',
-  'notice applied', 'notice refused for edits', 'notice refused for nothing blocked', 'notice for one of two passages', 'second notice keeps the first', 'repeat notice refused', 'notice lost to a save', 'notice publish failed',
+  'notice applied', 'notice refused for edits', 'notice refused for nothing blocked', 'notice for one of two passages', 'second notice keeps the first', 'repeat notice refused', 'notice lost to a save', 'notice publish failed', 'a save between the notice and its failed publish',
   'notice for an own withdrawal', 'notice for an import withdrawal', 'notice for a gone source', 'notice for an ambiguous source', 'notice for a removed passage',
   'bulk of two', 'bulk with a withdrawn thread', 'bulk in reverse order', 'editorial withdrawal requeues', 'notice after pasted text',
 ];
@@ -577,6 +596,7 @@ function reached(plan: Plan, _trace: readonly Observation[], expected: StepView[
     if (a.op === 'editorial withdraw' && expected[i].requeued) out.add('editorial withdrawal requeues');
     if (a.op === 'notice racing a save' && r[0] === 'changed') out.add('notice lost to a save');
     if (a.op === 'notice, publish fails' && r[0] === 'publish failed') out.add('notice publish failed');
+    if (a.op === 'notice, a save, publish fails' && r[0] === 'publish failed') out.add('a save between the notice and its failed publish');
     if (a.op === 'notice') {
       if (r.includes(true)) out.add('notice applied');
       if (r.includes('unpublished edits')) out.add('notice refused for edits');
@@ -611,7 +631,7 @@ function reached(plan: Plan, _trace: readonly Observation[], expected: StepView[
 // op 0 publish (see decode), 1 new version (b%3 source; (b>>2)%3: 0 keeps both passages, 1 removes 'Drop.', 2 removes 'Lose.'),
 // 2 withdraw source (flag; a=1 retains an import's v1), 3 run (flag: the owner publishes before flags), 4 dismiss, 5 mark /
 // 6 notice (b: thread bitmask; flag reverses), 7 edit, 8 fix and publish, 9 withdraw thread (flag), 10 second subscription
-// (flag), 11 unsubscribe (flag), 12 dismiss again, 13 notice racing a save, 14 notice whose publish fails, 15 editorial withdraw (flag).
+// (flag), 11 unsubscribe (flag), 12 dismiss again, 13 notice racing a save, 14 notice whose publish fails, 15 editorial withdraw (flag), 16 a save between the notice's write and its failed publish.
 // New versions of source 0: b=0 keeps both, b=6 removes 'Drop.', b=9 removes 'Lose.'; of source 2: b=2 keeps, b=5 removes 'Drop.'.
 const I = (op: number, a: number, b: number, flag: boolean): Instruction => ({ op, a, b, flag });
 /** Thread 0 quoting source 0's 'Drop.' and then its 'Lose.'. */
@@ -632,6 +652,7 @@ const constructed = [
   { name: 'a notice in a thread that opens with pasted generated text', enters: ['notice applied', 'notice after pasted text'], build: () => [I(0, 0, 64 + 1, false), I(0, 1, 1, false), I(2, 0, 0, true), I(6, 0, 3, false)] },
   { name: 'a save lands while a notice is applied', enters: ['notice lost to a save'], build: () => [I(0, 0, 1, false), I(2, 0, 0, true), I(13, 0, 0, false)] },
   { name: 'the notice\'s publish fails', enters: ['notice publish failed'], build: () => [I(0, 0, 1, false), I(2, 0, 0, true), I(14, 0, 0, false)] },
+  { name: 'a save between the notice and its failed publish', enters: ['a save between the notice and its failed publish'], build: () => [I(0, 0, 64 + 1, false), I(2, 0, 0, true), I(16, 0, 0, false)] },
   { name: 'a mixed batch with a withdrawn thread, then an editorial withdrawal', enters: ['bulk with a withdrawn thread', 'bulk of two', 'editorial withdrawal requeues'], build: () => [I(0, 0, 4, false), I(0, 1, 4, false), I(0, 2, 4, false), I(9, 0, 0, true), I(2, 0, 2, true), I(5, 0, 3, true), I(6, 0, 3, false), I(15, 2, 0, true)] },
 ];
 
@@ -639,7 +660,7 @@ oracleProperty({
   id: 'editorial-queue',
   owns: ['src/editorial-queue.ts', 'src/quote-refresh.ts#runQuoteRefresh', 'src/api.ts#noticeRepublisher', 'src/api.ts#editorialActionOperation', 'src/blocker-notice.ts#noticeText', 'src/blockers.ts#blockerClass'],
   law: {
-    statement: 'For every history of source versions (each holding some of two passages), withdrawals (with and without a retained pin), second subscriptions and unsubscriptions, thread publishes (one source may be quoted for two passages), edits, fixes and withdrawals, quote-refresh runs (with an owner publish landing before flags are read), dismissals and the standard actions (in any order, including withdrawn threads, with a save landing during a notice, and with the notice’s publish failing): the open flags are exactly one per quote occurrence a run re-baked and nobody dismissed, with its origin and that occurrence\'s text in the version before the run and the version the run published (flags); the open blocked entries are exactly one per thread a run found blocked or the owner marked, since its last publish or withdrawal and not dismissed, naming each blocking quote by class and origin, marking a thread with nothing blocked is refused, and dismissing an entry that is not open answers false (the backlog); every thread\'s working copy, revision, published version, quotes and generated spans are the model\'s after every action: a notice replaces exactly the blocked occurrences, cumulatively, a refusal changes nothing, a save during a notice wins, a failed publish puts the working copy back (notices); an action on several threads gives one result per thread in the order given, each the result it would get alone (bulk); the editorial withdrawal queues the last real version\'s mentions again (withdrawal).',
+    statement: 'For every history of source versions (each holding some of two passages), withdrawals (with and without a retained pin), second subscriptions and unsubscriptions, thread publishes (one source may be quoted for two passages), edits, fixes and withdrawals, quote-refresh runs (with an owner publish landing before flags are read), dismissals and the standard actions (in any order, including withdrawn threads, with a save landing during a notice, and with the notice’s publish failing, alone or after a save): the open flags are exactly one per quote occurrence a run re-baked and nobody dismissed, with its origin and that occurrence\'s text in the version before the run and the version the run published (flags); the open blocked entries are exactly one per thread a run found blocked or the owner marked, since its last publish or withdrawal and not dismissed, naming each blocking quote by class and origin, marking a thread with nothing blocked is refused, and dismissing an entry that is not open answers false (the backlog); every thread\'s working copy, revision, published version, quotes and generated spans are the model\'s after every action: a notice replaces exactly the blocked occurrences, cumulatively, a refusal changes nothing, a save during a notice wins, a failed publish puts the working copy back unless a save has landed since (notices); an action on several threads gives one result per thread in the order given, each the result it would get alone (bulk); the editorial withdrawal queues the last real version\'s mentions again (withdrawal).',
     authority: 'blygger-spec docs/quote-refresh-plan.md §8.1, §8.7, §9.3, §9.4, §9.6 laws 5, 9, 10, 11; spec §2.3.6; Decision by Venkat Rao (GitHub vgururao), 2026-12-07: one queue for flags and blocked entries, the four laws, withdraw never in bulk, the notice drops the quoted words, retained pins re-baked and flagged; Kyle Mathews\'s review of #228.',
     limits: 'No decision model, so every flag is not-judged. Quoted sources are fragments. A failed publish comes from a database trigger refusing the next version. Revisions and versions count from each thread\'s first publish. Two own fragments, one imported item, three threads, twelve instructions.',
   },

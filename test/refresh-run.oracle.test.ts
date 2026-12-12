@@ -451,7 +451,7 @@ function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
 }
 
 // ---- Reach -----------------------------------------------------------------
-const STATES = ['twenty-one quotes of one target under a cap of twenty', 'repeated quotes of one target', 'distinct targets over the cap', 'distinct targets at the cap', 'retained pin without the passage blocked', 'import advanced before the commit', 'advance pushes a thread over the cap', 'equal publication times', 'named run in reverse order', 'retained pin re-baked', 'at the cap exactly', 'republish interrupted', 'blocked import', 'republished by a run', 'two threads in one run', 'limit reached', 'deferred by the cap', 'origin closed for a fitting thread', 'skipped for edits', 'blocked by a withdrawn source', 'blocked by a dropped passage', 'second run picks up', 'own and imported refreshed together', 'one thread refreshed alone', 'a run for one thread leaves the rest'];
+const STATES = ['twenty-one quotes of one target under a cap of twenty', 'repeated quotes of one target', 'distinct targets over the cap', 'distinct targets at the cap', 'retained pin without the passage blocked', 'import advanced before the commit', 'advance pushes a thread over the cap', 'equal publication times', 'named run in reverse order', 'retained pin re-baked', 'at the cap exactly', 'republish interrupted', 'blocked import', 'republished by a run', 'two threads in one run', 'limit reached', 'deferred by the cap', 'origin closed for a fitting thread', 'skipped for edits', 'blocked by a withdrawn source', 'blocked by a dropped passage', 'second run picks up', 'own and imported refreshed together', 'one thread refreshed alone', 'a run for one thread leaves the rest', 'a current quote beside a stale one'];
 function reached(_plan: Plan, _trace: readonly Observation[], expected: Expected) {
   const out = new Set<string>();
   const plan = _plan.actions.filter(a => a.op === 'run') as { limit: number; cap: number; only?: number[] }[];
@@ -491,6 +491,8 @@ function reached(_plan: Plan, _trace: readonly Observation[], expected: Expected
   }
   for (const versions of Object.values(expected.threads)) for (const [j, v] of versions.entries()) {
     if (v.generated && v.quotes.length >= 2) out.add('own and imported refreshed together');
+    // The record counts re-baked quotes only, so a quote already current must not be counted (found in independent review of #228).
+    if (v.generated && j > 0 && v.quotes.some((q, n) => versions[j - 1].quotes[n] === q) && v.quotes.some((q, n) => versions[j - 1].quotes[n] !== q)) out.add('a current quote beside a stale one');
     if (v.generated && j > 0 && v.quotes.some((q, n) => q.endsWith('@v1') && versions[j - 1].quotes[n] !== q)) out.add('retained pin re-baked');
   }
   return out;
@@ -524,6 +526,7 @@ const constructed = [
   // Source 2: v2 drops the passage, v3 restores it, the thread quotes v3's passage, the origin withdraws keeping v2.
   { name: 'a retained pin without the quoted passage', enters: ['retained pin without the passage blocked', 'blocked import', 'blocked by a withdrawn source'], build: () => [I(1, 0, 2, false), I(1, 0, 2, true), I(0, 0, 4, true), I(3, 0, 20, true), RUN(1, 1)] },
   { name: 'an import advances between plan and commit at the cap', enters: ['import advanced before the commit', 'advance pushes a thread over the cap', 'deferred by the cap'], build: () => [I(0, 0, 12, false), I(2, 0, 2, false), I(11, 0, 1, false)] },
+  { name: 'one of two quotes stale', enters: ['a current quote beside a stale one', 'republished by a run'], build: () => [I(0, 0, 3, false), I(1, 0, 0, true), RUN(1, 1)] },
   { name: 'equal times, a named run in reverse order', enters: ['equal publication times', 'named run in reverse order', 'two threads in one run'], build: () => [I(0, 0, 1, false), I(12, 1, 2, false), I(1, 0, 0, true), I(1, 0, 1, true), I(9, 0, 3, true)] },
 ];
 
