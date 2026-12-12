@@ -43,6 +43,7 @@ export function hiddenWorkingCopySql(alias = "i"): string {
 const MASKED: Record<string, (alias: string) => string> = {
   content_md: (a) => `COALESCE((SELECT v.content_md FROM versions v WHERE v.item_id = ${a}.id AND v.version = ${a}.version), '')`,
   tk_provenance_json: () => "NULL",
+  tk_records_json: () => "NULL",
   // The mark is itself a signal that a hidden working copy exists.
   private_taint: () => "0",
 };

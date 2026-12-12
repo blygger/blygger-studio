@@ -6,9 +6,10 @@ import { installWorkingCopy } from './item-revision.ts';
 import { generate, markDocument, platformProviderFetch, ProviderError, AiBudgetError, type ProviderFetchLike } from "./ai/provider.ts";
 import { ID, LINK_INLINE, stripGeneratedGrammar } from "./grammar.ts";
 import { selectionText } from "./markdown.ts";
-import { getSettings, getTkProvenance } from "./model.ts";
+import { getSettings } from "./model.ts";
 import { composeStubCite } from "./stub.ts";
 import { parseScopes, setScopeOutput } from "./tk.ts";
+import { withGenerated } from "./tk-records.ts";
 import { outsideOtherComments } from "./comments.ts";
 import { resolveTarget, type ResolvedTarget } from "./transclusion.ts";
 import { hydrate, pageSource, type HydrationFailure } from "./tk-hydrate.ts";
@@ -156,10 +157,7 @@ export async function runGenerateScope(
   }
   result = { ...result, text: stripGeneratedGrammar(result.text, (id) => kept.has(id)) };
   const updatedMd = setScopeOutput(item.content_md, scope, result.text);
-  const provenance = getTkProvenance(item);
-  while (provenance.length < scopes.length) provenance.push(null);
-  provenance.length = scopes.length;
-  provenance[scopeIndex] = { sources: sources.map(({ text: _text, ...ref }) => ref), model: result.model, at, ...(tainted ? { private: true as const } : {}) };
-  const revision = await installWorkingCopy(env.DB, item, updatedMd, JSON.stringify(provenance), tainted);
+  const record = { sources: sources.map(({ text: _text, ...ref }) => ref), model: result.model, at, ...(tainted ? { private: true as const } : {}) };
+  const revision = await installWorkingCopy(env.DB, item, updatedMd, withGenerated(item, scopeIndex, result.text, record), tainted);
   return { ok: true, text: result.text, model: result.model, content_md: updatedMd, revision };
 }

@@ -13,6 +13,8 @@ export const ItemRowSchema = z.object({
   content_md: z.string(),
   dirty: z.number(),
   tk_provenance_json: z.string().nullable(),
+  /** Studio-private: what each record was written for (migration 0073, src/tk-records.ts). Never on a resource. */
+  tk_records_json: z.string().nullable(),
   /** Server-written private taint (migration 0065): 1 while the working copy holds text drawn from a private snapshot. */
   private_taint: z.number(),
   show_responses: z.number(),

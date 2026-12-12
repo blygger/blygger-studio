@@ -1,6 +1,7 @@
 export type Provenance = { sources: unknown[]; model: string } | null;
 export type Snapshot = { content: string; source: string; provenance: Provenance[]; pinned: boolean; kind: "fragment" | "thread" | "withdrawn" };
-export type Model = { revision: number; content: string; provenance: Provenance[]; status: "draft" | "public" | "withdrawn"; dirty: boolean; kind: "fragment" | "thread"; versions: Snapshot[] };
+/** `kept`: a generation record is held aside for a scope whose words are gone (tk-records.ts, studio#226). */
+export type Model = { revision: number; content: string; provenance: Provenance[]; kept: boolean; status: "draft" | "public" | "withdrawn"; dirty: boolean; kind: "fragment" | "thread"; versions: Snapshot[] };
 export type Action = { op: "edit" | "publish" | "withdraw" | "restore" | "pin"; value?: string; version?: number; generate?: string };
 // History is append-only. Publication and withdrawal add snapshots; restore never
 // rewinds the counter. Working copy content and public status remain separate because an
@@ -12,16 +13,24 @@ export type Action = { op: "edit" | "publish" | "withdraw" | "restore" | "pin"; 
 // source. Discarding changes (restoring the current version) gives the source back
 // and leaves the copy clean; restoring an older version gives its published text,
 // unpublished (Decision by Venkat Rao (GitHub vgururao), 2026-11-25: studio#184).
-// A generated scope's provenance cache travels with the source: an edit that
-// names none keeps the cache it had, generation records the scope's model, and
-// restoring an older version, whose text has no scopes, clears it.
+// A generated scope's provenance travels with its words (tk-records.ts, studio#226):
+// generation records the scope's model; an edit that drops those words sets the
+// record aside, and the copy's positional cache then holds a null for each scope it
+// has (an edit's scopes are ungenerated, so none carries the words back); a copy that
+// never held a record keeps none. Restoring a version gives back that version's
+// cache and holds nothing aside; an older version's text has no scopes.
 const SCOPE = /\[TK\](?:impyrt=([\s\S]*?)|[\s\S]*?\[=\]([\s\S]*?))\[\/TK\]/g;
 export const published = (text: string) => text.replace(SCOPE, (_m, imported: string | undefined, output: string | undefined) => imported ?? output ?? "");
 export const FIXTURE_MODEL = "lifecycle-fixture-model";
 export function step(model: Model, action: Action) {
   if (action.op !== "pin" || !model.versions[action.version! - 1].pinned) model.revision++;
   if (action.op === "edit") {
+    const changed = action.value !== model.content;
     model.content = action.value!; model.dirty = true;
+    if (changed) {
+      model.kept = model.kept || model.provenance.some(Boolean);
+      model.provenance = model.kept ? (model.content.match(/\[TK\]/g) ?? []).map(() => null) : [];
+    }
     // Generation is a second write: the scope's output and its provenance.
     if (action.generate !== undefined) { model.revision++; model.content = model.content.replace("[/TK]", `[=]${action.generate}[/TK]`); model.provenance = [{ sources: [], model: FIXTURE_MODEL }]; }
   }
@@ -30,14 +39,14 @@ export function step(model: Model, action: Action) {
   if (action.op === "restore") {
     const discard = action.version === model.versions.length, target = model.versions[action.version! - 1];
     model.content = discard ? target.source : target.content;
-    model.provenance = discard ? [...target.provenance] : [];
+    model.provenance = discard ? [...target.provenance] : []; model.kept = false;
     model.dirty = !discard;
   }
   if (action.op === "pin") model.versions[action.version! - 1].pinned = true;
 }
 
 export type Plan = { kind: Model['kind']; actions: Action[] };
-export const initial = (kind: Model['kind']): Model => ({ revision: 1, content: 'initial', provenance: [], status: 'draft', dirty: true, kind, versions: [] });
+export const initial = (kind: Model['kind']): Model => ({ revision: 1, content: 'initial', provenance: [], kept: false, status: 'draft', dirty: true, kind, versions: [] });
 export type Instruction = { choice: number; version: number; text: number; scope?: 'impyrt' | 'generated' };
 /** An edit's text: empty, plain, the same words disclosed as pasted model text, or a scope a model writes them into. */
 const editText = (token: Instruction) => token.text % 4 === 0 ? '' : token.scope === 'impyrt' ? `[TK]impyrt=text ${token.text}[/TK]` : token.scope === 'generated' ? `[TK]write text ${token.text}[/TK]` : `text ${token.text}`;

@@ -31,6 +31,12 @@ export const SINCE: Record<string, string> = {
 /** Per release, newest first: what changed for the owner, in a line each. */
 export const HIGHLIGHTS: { version: string; items: string[] }[] = [
   {
+    version: '0.79.1',
+    items: [
+      'Text a model wrote stays marked as generated, and yours does not become marked, when you add, move or delete [TK] scopes around it. If you have published a post with more than one, check that the right text is marked.',
+    ],
+  },
+  {
     version: '0.79.0',
     items: [
       'A reply now says what it answers: "in response to" leads its card and its full view in Reading, with the opening lines of that post when the reply quotes none of it.',
