@@ -28,7 +28,7 @@ writeFileSync(join(authored, 'search-lookahead.json'), JSON.stringify({
   author: 'original ETag search regression, e2e/parity.spec.ts receiving witness',
 }, null, 2));
 const child = spawn(process.execPath, [resolve('node_modules/@tanstack/oracles/oracle-gaps/index.mjs'),
-  '--no-store', '--tsconfig', 'tsconfig.oracles.json', '--package', '.', '--source', 'src/ui/search.tsx', '--config', 'vitest.browser-search-oracles.config.ts',
+  '--tsconfig', 'tsconfig.oracles.json', '--package', '.', '--source', 'src/ui/search.tsx', '--config', 'vitest.browser-search-oracles.config.ts',
   '--env-prefix', 'BROWSER_ORACLE', '--seed', seed, '--mutants', authored,
   '--only', 'authored:search-lookahead', '--contexts', '1', '--test-timeout', '90000', '--mutant-limit', '120000', '--out', output, ...args], {
   stdio: 'inherit', env: process.env,

@@ -89,7 +89,7 @@ if (studioShard !== undefined) {
 }
 const runner = baselineOnly ? await prepareFormattingBaselineRunner() : resolve('node_modules/@tanstack/oracles');
 const child = spawn(process.execPath, [join(runner, 'oracle-gaps/index.mjs'),
-  '--no-store', '--package', '.', '--source', source, '--config', config,
+  '--package', '.', '--source', source, '--config', config,
   '--tsconfig', selected.tsconfig, '--env-prefix', selected.prefix, '--seed', seed, '--contexts', contexts, '--out', output,
   ...(runtime !== 'studio' ? [] : baselineOnly ? ['--pool', 'forks'] : ['--pool', 'forks', '--mutants', studioMutants]), ...args], {
   stdio: 'inherit', env: { ...process.env, ...(baselineFiles ? { BLYG_ORACLE_FILES: baselineFiles.join(',') } : files ? { BLYG_ORACLE_FILES: files } : {}),

@@ -119,7 +119,7 @@ export function verifyOracleMutation(root: string, sandbox: string, control: Ora
     // Run their receiving test directly so no second mutation is applied.
     const args = mode === 'manual-red'
       ? [join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--config', config, control.test]
-      : [join(root, 'node_modules/@tanstack/oracles/oracle-gaps/index.mjs'), '--no-store', '--package', sandbox, '--source', sources.join(','), '--config', config,
+      : [join(root, 'node_modules/@tanstack/oracles/oracle-gaps/index.mjs'), '--package', sandbox, '--source', sources.join(','), '--config', config,
         '--env-prefix', prefix, '--seed', receipt?.seed ?? String(control.replay?.seed ?? 20261001), '--contexts', '2', '--out', out,
         '--mutants', mutants, '--only', 'authored:' + id];
     const child = spawnSync(process.execPath, args, { cwd: sandbox, encoding: 'utf8', timeout: 180_000,

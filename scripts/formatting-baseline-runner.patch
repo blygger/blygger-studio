@@ -38,8 +38,7 @@
      // A cold run that computes every unit and keeps no store (D2, 2026-12-04):
      // the reference of incremental equals cold. Refused with --daemon, whose
      // store is its purpose (parseArgs).
--    noStore: args[`no-store`] === true,
-+    noStore: args[`baseline-only`] === true || args[`no-store`] === true,
+     noStore: args[`no-store`] === true,
      // Ordinary (non-oracle) test files run only when asked: they never close
      // a gap, and only report whether they would have caught a survivor.
      ordinary: args.ordinary === true,

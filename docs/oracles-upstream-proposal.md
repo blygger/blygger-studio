@@ -65,8 +65,9 @@ cleanup fails. Scratch files stay under build/, and Vite loads config natively.
 
 Potential laws:
 
-3. For every baseline-only run, every selected oracle file runs twice at its
-   declared budget, and its report cannot claim mutation coverage or gap closure.
+3. For every baseline-only run, every selected oracle file has two unmutated
+   pass results at its declared budget, using computed or valid reused evidence.
+   Its report cannot claim mutation coverage or gap closure.
 4. For every acquired application fixture, release is attempted exactly once,
    including after a failed unit; completed unit evidence survives release failure.
 

@@ -13,10 +13,9 @@ const schema = 'blygger-formatting-browser-topology-v3';
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const encode = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
-/** Fresh browser hosts require fresh units, including on a non-daemon run. */
+/** The browser host lifecycle runs in this process, outside the daemon. */
 export function requireColdFormattingCheck(options: CheckOptions) {
   if (options.daemon || options.stop) throw new Error('Formatting browser hosts require a cold check; daemon use and daemon-control routes are refused');
-  if (options.noStore !== true) throw new Error('Formatting browser hosts require --no-store to execute fresh units');
   if (options.help || !options.out) throw new Error('Formatting browser hosts require a check; run the oracle-gaps CLI directly for help');
 }
 

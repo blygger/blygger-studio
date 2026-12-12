@@ -3,12 +3,12 @@
   "pin": "0.0.7",
   "resolved": "https://registry.npmjs.org/@tanstack/oracles/-/oracles-0.0.7.tgz",
   "integrity": "sha512-50AswcGeqU695++Rse0XB++MUJAzAJ2yukWU0ZGwJ/8EM4IuwEjF8dNvra1fWfcYsilI8GUKMEX2Zj26fi29Tw==",
-  "patchSha256": "7e2b983f644f0665e2eba18bb4a1c0f7f8723d0ee8ed557e164378e919c77526",
+  "patchSha256": "a15e197cd4c346bcefb8dcf42a3674ab7accbb1abe965ff3c8691a1283767a1f",
   "files": [
     {
       "path": "oracle-gaps/args.mjs",
       "beforeSha256": "1b9295a52393ea3f88665d042dae0803317b09e5059acb88390483d05abb1738",
-      "afterSha256": "3423a63bac09eefe9332360bf475b6d6ba93f41ec5b86153c4a99e5667c02402"
+      "afterSha256": "5277355baa50b9cad91153e9f594019b39c3bda98c4f48291aaf2982b279774f"
     },
     {
       "path": "oracle-gaps/report.mjs",

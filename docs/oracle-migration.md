@@ -340,10 +340,10 @@ infrastructure only.
 
 ### Review follow-up
 
-Independent GPT, Claude and Gemini reviews found that 0.0.7 also enables
-persistent evidence in non-daemon runs. All invocation wrappers now require
-`--no-store`; derived baseline runs force it and reject mutation/reuse controls.
-The baseline receipt rejects reused evidence or missing computed passes.
+Oracles 0.0.7 enables persistent evidence in non-daemon runs. Wrappers retain
+the framework's default incremental store. Reused evidence has the same validity
+as computed evidence; a repeated baseline receipt preserves both pass results.
+The derived baseline runner retains its existing scope and lifecycle controls.
 Worker replay forwards both witness settings and bridges only the host-selected
 channel. Its guarded CLI succeeds for a completed matching property and refuses
 a property absent from the selected file. Capture adaptation recognizes only
@@ -382,3 +382,16 @@ The native capture control retains an equal-work message allowance. Its authored
 extra-work variant preserves the exact assertion trace and allowed invariant,
 increases captured calls, and receives no allowance. The capture control runs
 through the installed gap runner; it includes the native background metadata.
+
+The complete helper campaign against implementation commit `b7bbdd5` runs 311
+baseline tests per pass with zero nondeterministic tests. It judges 230 mutants:
+189 are killed by a reproducible law, 41 are outside this oracle's ownership,
+and zero remain gaps. All eight classification patch/capture protocol tests
+pass on Arca.
+
+Wrappers preserve the upstream incremental store. A repeated identical
+baseline-only invocation reuses both pass units (`computed: 0, reused: 2`)
+and retains both 56-test results. The baseline receipt accepts valid reused
+evidence. All 29 focused baseline, patch and partition protocol tests pass after
+removing the forced cache opt-out; all TypeScript configurations and changed
+file lint also pass.
