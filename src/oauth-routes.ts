@@ -4,7 +4,7 @@ import { requestError } from './request-error.ts';
 import { Hono, type Context } from 'hono';
 import { verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import type { Env } from './types.ts';
-import { verifySession } from './auth.ts';
+import { sessionAuthenticatedAt, verifySession } from './auth.ts';
 import { authorizationServer, ownerHeaders, authLocations, credentialVersion, rememberAuthorization, hashCredential, verifyBearer } from './oauth.ts';
 import { OAuthStorage } from './oauth-storage.ts';
 import { OWNER_SCOPES, SCOPE_DESCRIPTIONS } from './permissions.ts';
@@ -84,7 +84,8 @@ export function oauthRoutes() {
     if (!requestParams.has('resource')) requestParams.set('resource', authLocations(c.req.url, c.env).mcp);
     const authorizationRequest = new Request(authorizationURL, c.req.raw);
     if (!requestParams.get('response_type')) return invalidAuthorization(c, requestParams);
-    if (!await verifySession(c.env, c.req.header('cookie'))) {
+    const authenticatedAt = await sessionAuthenticatedAt(c.env, c.req.header('cookie'));
+    if (!authenticatedAt) {
       if ((requestParams.get('prompt') ?? '').split(' ').includes('none')) {
         // Native OAuth cookies do not replace the separate password session.
         // Let the provider validate the client/callback and emit login_required,
@@ -110,7 +111,7 @@ export function oauthRoutes() {
       const headers = new Headers(authorizationRequest.headers); headers.delete('cookie');
       return server.handler(new Request(authorizationRequest, { headers }));
     }
-    const bridge = await ownerHeaders(authorizationRequest, server);
+    const bridge = await ownerHeaders(authorizationRequest, server, authenticatedAt);
     const response = await server.handler(new Request(authorizationRequest, { headers: bridge.headers }));
     const location = response.headers.get('location');
     if (location && new URL(location, c.req.url).pathname === new URL(authLocations(c.req.url, c.env).issuer).pathname + '/consent') {

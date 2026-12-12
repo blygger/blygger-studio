@@ -3,7 +3,7 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeF
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import yaml from 'js-yaml';
+import { load } from 'js-yaml';
 import { expect, test } from 'vitest';
 import { measure, workflowGraph, type LoadWorkflow, type RunJob, type WorkflowFile } from '../scripts/ci-time-budget.ts';
 
@@ -15,7 +15,7 @@ import { measure, workflowGraph, type LoadWorkflow, type RunJob, type WorkflowFi
 // Renovate PRs and took 27m 56s of wall-clock time; attempt 2 ran alone in 15m 10s.
 const contended = JSON.parse(readFileSync('test-ui/fixtures/ci-time-budget/pr-227-contended.json', 'utf8')) as RunJob[];
 const rerun = JSON.parse(readFileSync('test-ui/fixtures/ci-time-budget/pr-227-rerun.json', 'utf8')) as RunJob[];
-const fromDisk: LoadWorkflow = path => yaml.load(readFileSync(path, 'utf8')) as WorkflowFile;
+const fromDisk: LoadWorkflow = path => load(readFileSync(path, 'utf8')) as WorkflowFile;
 const check = workflowGraph('.github/workflows/check.yml', fromDisk);
 const minutes = (ms: number) => ms / 60_000;
 const require = createRequire(import.meta.url);

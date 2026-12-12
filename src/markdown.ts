@@ -19,6 +19,8 @@ const md = new MarkdownIt({ html: false, linkify: true, typographer: false })
   .use(markdownItMark)
   .use(taskListPlugin)
   .use(imageSizePlugin);
+// Keep linking bare domains and complete URLs that contain a username.
+md.linkify.set({ fuzzyLink: true, urlAuth: true });
 
 // Image alt text from every text-bearing child (studio#6). markdown-it 14
 // emits an escape (`\*`) or an entity as a `text_special` token, and the

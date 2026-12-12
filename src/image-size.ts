@@ -1,4 +1,4 @@
-import type MarkdownIt from "markdown-it";
+import type { MarkdownIt } from "markdown-it";
 
 /**
  * Author-sized images (spec 0.4 §16.10, decision #75; ROADMAP row 39): Pandoc's

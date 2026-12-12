@@ -20,6 +20,43 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+**Upgrade requirement.** Install Node.js 22.24.0 or newer before upgrading
+Studio or installing the SDK.
+
+**Dependency updates.** Renovate groups routine upgrades into one pull request
+and limits automatic updates to Saturdays from midnight to 6 a.m. Pacific.
+OSV adds security alerts for direct dependencies.
+
+**Markdown links.** Republishing can drop autolinks for bare hosts with ports
+or shorten autolink destinations at Unicode punctuation. Include the URL scheme
+for a host with a port. Use explicit Markdown links for URLs that contain
+Unicode punctuation. **Migrations:** none.
+
+## 0.78.2 — OAuth approval after signing in again
+
+**Approving a client after signing in to the studio again could fail** (#231,
+Kyle Mathews). Three faults in the hand-over from the studio's password sign-in
+to the OAuth provider:
+
+- **A new grant could take an old deadline.** A provider session left over from
+  an earlier sign-in dated the new grant from that sign-in. Once that deadline
+  passed, the owner approved access in the browser and the client still failed
+  to exchange its code. New grants now run 30 days from the current password
+  sign-in; grants made earlier keep their own deadlines.
+- **A remembered approval could be missed.** One sign-in read the clock twice,
+  for the studio cookie and the provider session; when the two readings fell in
+  different seconds, the next request did not find the approval just saved.
+  Both now use one sign-in time.
+- **Two approval tabs could not both finish.** Tabs that sent the same earlier
+  provider cookie before either response arrived now share one replacement
+  session, chosen in one D1 write, and each keeps its own approval and code. A
+  candidate session whose write did not save is removed; a retry reuses one
+  that did.
+
+Oracles: `auth-lifecycle-renewed-owner`, `oauth-validation-reauthentication`
+and `oauth-flow` (24 two-tab histories); see `docs/auth-oracles.md` § Renewed
+Studio sign-in.
+
 **CI: the Check time budget no longer counts runner queues** (#229). The
 `ci-time-budget` job measured Check from the run's creation, so Checks that
 started together (a Renovate batch, a merge and a follow-up push) queued for
@@ -28,8 +65,9 @@ run times along the slowest `needs` chain, read from the workflow files, and
 leaves queue time out: PR 227's 27m 56s contended run measures 13m 45s, its
 rerun alone 15m 00s. The script refuses what it cannot measure, such as a lane
 no run job matches, so a renamed job fails the step instead of counting as
-zero, and every failure is an `::error::` annotation. CI only: no change to the
-client, contract or SDK. **Migrations:** none.
+zero, and every failure is an `::error::` annotation. CI only.
+
+**Migrations:** none. Contract and SDK unchanged.
 
 ## 0.78.1 — OAuth from another site while signed in
 

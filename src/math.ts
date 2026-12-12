@@ -10,8 +10,7 @@
 // math-render.ts, which the Worker resolves to temml and the browser bundle to
 // a stub (scripts/build-spa.ts), so the renderer never ships to the page that
 // holds the owner's session.
-import type MarkdownIt from "markdown-it";
-import type { StateInline } from "markdown-it";
+import type { MarkdownIt, StateInline } from "markdown-it";
 import { noteMathFailure, refusedTex, renderTex, TEX_MAX } from "./math-render.ts";
 
 export interface MathSpan {

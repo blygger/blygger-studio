@@ -12,7 +12,7 @@ import { atCheckpoint } from './oracle-campaign.ts';
 // options use their own literal expectations rather than claiming that model covers
 // every supplied scope. HTTP requests here do not emulate browser SameSite/Origin
 // behavior; e2e/client-access.spec.ts owns those browser receiving witnesses.
-export async function flow(options: { redirect?: string; authorize?: Record<string, string>; scope?: string } = {}) {
+export async function flow(options: { redirect?: string; authorize?: Record<string, string>; scope?: string; afterOwnerLogin?: () => void } = {}) {
   const model = new OAuthModel();
   const app = makeApp('/blyg'), base = 'https://oauth-oracle.example.test', issuer = base + '/blyg/studio/auth';
   const verifier = 'oracle-verifier-that-is-at-least-forty-three-characters';
@@ -28,6 +28,7 @@ export async function flow(options: { redirect?: string; authorize?: Record<stri
   };
   const login = await request('/blyg/studio/login', { method: 'POST', body: new URLSearchParams({ password: env.OWNER_PASSWORD }) });
   const owner = login.headers.get('set-cookie')!.split(';')[0];
+  options.afterOwnerLogin?.();
   const registered = await request(issuer + '/oauth2/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: '<untrusted client>', redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) });
   atCheckpoint('OAuth public registration', () => expect(registered.status).toBe(201));
   const client = await registered.json() as { client_id: string };
