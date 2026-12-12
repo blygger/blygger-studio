@@ -51,7 +51,8 @@ import {
   TransclusionResolveError,
   withdraw,
   keepsPublishedWords,
-  saveWorkingCopy,
+  QuotePlanChanged,
+  type PlannedQuote,
 } from "./model.ts";
 import { mentionFetchFor } from "./mentions/http.ts";
 import { drainOutbound, enqueueForVersion } from "./mentions/send.ts";
@@ -68,9 +69,9 @@ import { runGenerateScope } from "./tk-generate.ts";
 import type { ItemRow, SubscriptionRow } from "./types.ts";
 import { CHANGELOG_DISPLAYS } from "./types.ts";
 import { BLOCKING, REBAKED, staleReport, threadFreshness } from "./freshness.ts";
-import { listRefreshRuns, MENTION_CAP_PER_ORIGIN, REFRESH_LIMITS, runQuoteRefresh, type Republish } from "./quote-refresh.ts";
+import { listRefreshRuns, MENTION_CAP_PER_ORIGIN, REFRESH_LIMITS, runQuoteRefresh, type RefreshOutcome, type Republish } from "./quote-refresh.ts";
 import { REFRESH_FREQUENCIES } from "./refresh-schedule.ts";
-import { applyNotices, dismissEntry, listEditorialQueue, markForEditing, type RepublishEdited } from "./editorial-queue.ts";
+import { applyNotices, dismissEntry, listEditorialQueue, markForEditing, type ActionResult, type RepublishEdited } from "./editorial-queue.ts";
 import { blockerClass } from "./blockers.ts";
 import { linkLabel } from "./link-label.ts";
 import { draftChangeNote } from "./change-note.ts";
@@ -267,7 +268,7 @@ async function droppedPartsNote(db: D1Database, threadId: string, version: numbe
  * `refresh` take, so a refresh gets exactly a publish's checks and error
  * mapping. Returns the response to send.
  */
-async function publishAndNotify(context: OperationContext, item: ItemRow, note: string | null, extra: Record<string, unknown> = {}, noteGenerated = false, settle?: (version: number) => Promise<void>) {
+async function publishAndNotify(context: OperationContext, item: ItemRow, note: string | null, extra: Record<string, unknown> = {}, noteGenerated = false, settle?: (version: number) => Promise<void>, expect?: readonly PlannedQuote[]) {
   const origin = siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT));
   // §2.4's publish-time check. It lives here rather than inside publish()
   // deliberately: publish() is network-free by design (#26 — quoting follows
@@ -293,7 +294,7 @@ async function publishAndNotify(context: OperationContext, item: ItemRow, note: 
   // Literal prose on the wire, never an error; every client hears (tn-6 section 5.2).
   const { unresolved: unresolvedHandles } = await consumeHandles(context.env.DB, withoutComments(item.content_md));
   try {
-    const version = await publish(context.env.DB, item, note, origin, noteGenerated, { restricted: !seesPrivate(context.access) });
+    const version = await publish(context.env.DB, item, note, origin, noteGenerated, { restricted: !seesPrivate(context.access), ...(expect ? { expect } : {}) });
     // Studio-private bookkeeping must never fail a publish that has happened.
     if (settle) await settle(version).catch((e) => console.error("change class not settled", e));
     // After the category settles: an own version's Background reasons (4a).
@@ -615,13 +616,14 @@ const refreshItemOperation = async (context: OperationContext, input: OperationI
  * already found the thread refreshable, clean and unblocked.
  */
 export function refreshRepublisher(context: OperationContext): Republish {
-  return async (item, note) => {
+  return async (item, note, expect) => {
     try {
       await assertCurrentRevision(context.env.DB, item);
-      const result = await publishAndNotify(context, item, note, {}, true);
+      const result = await publishAndNotify(context, item, note, {}, true, undefined, expect);
       if (result.ok) return { ok: true, version: (result.value as { version: number }).version };
       return { ok: false, error: String(result.value.error ?? result.kind) };
     } catch (e) {
+      if (e instanceof QuotePlanChanged) return { ok: false, error: e.message, changed: true };
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   };
@@ -630,20 +632,33 @@ export function refreshRepublisher(context: OperationContext): Republish {
 /**
  * The standard notice's republish (editorial-queue.ts applyNotices): the
  * rewritten working copy saved and published with a generated note, by the
- * same path as an owner's publish.
+ * same path as an owner's publish. The save is conditional on the revision the
+ * notice was built from, so an editor's save in between wins and the notice is
+ * refused; a publish that fails puts back the working copy it replaced, unless
+ * something has written since. A caller who cannot see a hidden working copy
+ * is refused before anything is written: the rewrite was built from the
+ * public version and would replace words that caller never saw.
  */
 export function noticeRepublisher(context: OperationContext): RepublishEdited {
-  return async (item, contentMd, note) => {
+  return async (item, contentMd, provenance, note) => {
+    const db = context.env.DB;
+    if (await workingCopyHidden(db, context.access, item.id)) return { ok: false, error: "this thread has private edits this access cannot see; the owner must apply the notice" };
+    const written = await db.prepare("UPDATE items SET content_md = ?, tk_provenance_json = ?, dirty = 1, revision = revision + 1 WHERE id = ? AND revision = ?")
+      .bind(contentMd, provenance, item.id, item.revision).run();
+    if (!written.meta.changes) return { ok: false, error: "the thread changed while the notice was being applied; try again" };
+    const saved: ItemRow = { ...item, content_md: contentMd, tk_provenance_json: provenance, dirty: 1, revision: item.revision + 1 };
+    let outcome: RefreshOutcome;
     try {
-      await assertCurrentRevision(context.env.DB, item);
-      await saveWorkingCopy(context.env.DB, item.id, contentMd);
-      const saved = (await getItem(context.env.DB, item.id))!;
       const result = await publishAndNotify(context, saved, note, {}, true);
-      if (result.ok) return { ok: true, version: (result.value as { version: number }).version };
-      return { ok: false, error: String(result.value.error ?? result.kind) };
+      outcome = result.ok ? { ok: true, version: (result.value as { version: number }).version } : { ok: false, error: String(result.value.error ?? result.kind) };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      outcome = { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
+    if (!outcome.ok) {
+      await db.prepare("UPDATE items SET content_md = ?, tk_provenance_json = ?, dirty = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
+        .bind(item.content_md, item.tk_provenance_json, item.dirty, item.id, saved.revision).run();
+    }
+    return outcome;
   };
 }
 
@@ -683,21 +698,29 @@ const dismissEditorialEntryOperation = async (context: OperationContext, input: 
 const editorialActionOperation = async (context: OperationContext, input: OperationInput) => {
   const body = input.body as { action: "notice" | "mark" | "withdraw"; threads: string[] };
   if (body.action === "withdraw" && body.threads.length !== 1) return failure('invalid-input', { error: "withdraw one thread at a time" });
-  const items: ItemRow[] = [];
+  const db = context.env.DB;
+  if (body.action === "withdraw") {
+    const item = await getItemAs(db, body.threads[0], context.access);
+    if (!item || item.kind !== "thread" || item.status !== "public") return failure('not-found', { error: `${body.threads[0]} is not a published thread` });
+    const version = await withdraw(db, item, null);
+    // The ordinary withdrawal's notification (withdrawItemOperation): re-sent
+    // from the last real version's references, since the endcap has none (§2.3.6).
+    await sendMentionsFor(context, item.id, item.version, { force: true });
+    return success({ results: [{ thread: item.id, ok: true, version }] });
+  }
+  // One result per thread, in the order given; each thread is read when its turn
+  // comes, so it gets exactly what the action would give it alone.
+  const origin = body.action === "notice" ? siteOrigin(await getSettings(db), context.url, normalizeMount(context.env.MOUNT)) : "";
+  const results: ActionResult[] = [];
   for (const id of body.threads) {
-    const item = await getItemAs(context.env.DB, id, context.access);
-    if (!item || item.kind !== "thread" || item.status !== "public") return failure('not-found', { error: `${id} is not a published thread` });
-    items.push(item);
+    const item = await getItemAs(db, id, context.access);
+    if (!item || item.kind !== "thread" || item.status !== "public") { results.push({ thread: id, ok: false, error: `${id} is not a published thread` }); continue; }
+    const [result] = body.action === "mark"
+      ? await markForEditing(db, [item], nowIso())
+      : await applyNotices(db, [item], origin, noticeRepublisher(context));
+    results.push(result);
   }
-  if (body.action === "mark") return success({ results: await markForEditing(context.env.DB, items, nowIso()) });
-  if (body.action === "notice") {
-    const origin = siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT));
-    return success({ results: await applyNotices(context.env.DB, items, origin, noticeRepublisher(context)) });
-  }
-  const [item] = items;
-  const version = await withdraw(context.env.DB, item, null);
-  await sendMentionsFor(context, item.id, version, { force: true });
-  return success({ results: [{ thread: item.id, ok: true, version }] });
+  return success({ results });
 };
 
 /**

@@ -395,11 +395,22 @@ function publishedProvenance(item: ItemRow, working: string, ranges: CommentRang
  * before any new item is minted. Everything up to the final batch only reads.
  */
 /** `restricted`: the caller may not see private things, so a hidden item it names resolves as unknown (private-access.ts). */
-export function publish(db: D1Database, item: ItemRow, note: string | null, ourOrigin?: string, noteGenerated = false, opts: { dryRun?: boolean; restricted?: boolean } = {}): Promise<number> {
-  return withMathFailures(() => publishScoped(db, item, note, ourOrigin, noteGenerated, opts.dryRun === true, opts.restricted === true));
+/**
+ * A publish told which quote versions to bake (`expect`) resolved others: an
+ * import advanced since the caller planned. Thrown before anything is written.
+ */
+export class QuotePlanChanged extends Error {
+  constructor() { super("a quoted source changed while the refresh was being planned"); }
 }
 
-async function publishScoped(db: D1Database, item: ItemRow, note: string | null, ourOrigin: string | undefined, noteGenerated: boolean, dryRun: boolean, restricted: boolean): Promise<number> {
+/** One quote a caller expects a publish to bake: the target, at this version. */
+export type PlannedQuote = { id: string; version: number };
+
+export function publish(db: D1Database, item: ItemRow, note: string | null, ourOrigin?: string, noteGenerated = false, opts: { dryRun?: boolean; restricted?: boolean; expect?: readonly PlannedQuote[] } = {}): Promise<number> {
+  return withMathFailures(() => publishScoped(db, item, note, ourOrigin, noteGenerated, opts.dryRun === true, opts.restricted === true, opts.expect));
+}
+
+async function publishScoped(db: D1Database, item: ItemRow, note: string | null, ourOrigin: string | undefined, noteGenerated: boolean, dryRun: boolean, restricted: boolean, expect?: readonly PlannedQuote[]): Promise<number> {
   const now = nowIso();
   const version = item.version + 1;
   const kind = await authoredKind(db, item);
@@ -479,6 +490,7 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
   if (kind === "thread") {
     const resolved = await resolveTransclusions(db, links.text, item.id, annotated, restricted);
     if (resolved.errors.length) throw new TransclusionResolveError(resolved.errors);
+    if (expect && (expect.length !== resolved.transclusions.length || expect.some((q, k) => q.id !== resolved.transclusions[k].id || q.version !== resolved.transclusions[k].version))) throw new QuotePlanChanged();
     contentHtml = spliceLinks(applyGeneratedWrappers(resolved.html, annotated));
     // §5.9 / decision #30: every **remote** entry carries its frozen human
     // half. Stored inside the entry rather than in a column of its own, which
