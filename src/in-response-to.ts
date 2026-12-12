@@ -9,6 +9,7 @@
 // an unheld target keeps its id and origin, and the reader reads it from its
 // own blyg on demand (peekItem).
 import { tupleRead, type IdentityTuple } from "./d1-tuples.ts";
+import { excerptHtml } from "./excerpt-html.ts";
 import { linkLabel } from "./link-label.ts";
 import { excerptFromHtml } from "./markdown.ts";
 import { LEADING_HEADING } from "./preview.ts";
@@ -29,11 +30,15 @@ export interface InResponseTo extends StubTarget {
   quoted: boolean;
   /** The target's opening text, up to EXCERPT_CHARS, from the copy held here, given only when the reply quotes nothing. */
   excerpt: string | null;
+  /** The same opening as HTML, formatting kept (0.80.0), for a reader to render; null with `excerpt`. */
+  excerptHtml: string | null;
   /** Where the held copy reads in this reader: a subscription id, or "~own"; null when not held. */
   sub: string | null;
 }
 
 export const EXCERPT_CHARS = 200;
+/** A reader clamps the HTML itself; this only bounds the payload. */
+export const EXCERPT_HTML_CHARS = 600;
 
 /** Does the reply quote its target? A transclusion of the target, or any blockquote of the reply's own. */
 export function quotesTarget(target: StubTarget, transclusions: unknown, contentHtml: string): boolean {
@@ -44,14 +49,14 @@ export function quotesTarget(target: StubTarget, transclusions: unknown, content
 }
 
 /** The label and, for an unquoted reply, the opening text, from a held copy of the target. */
-export function describeTarget(contentHtml: string, kind: string, quoted: boolean): { label: string; excerpt: string | null } {
-  if (quoted) return { label: linkLabel(contentHtml, kind), excerpt: null };
+export function describeTarget(contentHtml: string, kind: string, quoted: boolean): { label: string; excerpt: string | null; excerptHtml: string | null } {
+  if (quoted) return { label: linkLabel(contentHtml, kind), excerpt: null, excerptHtml: null };
   const heading = LEADING_HEADING.exec(contentHtml);
   const title = heading ? excerptFromHtml(heading[1], 80) : "";
   const body = heading ? contentHtml.slice(heading.index + heading[0].length) : contentHtml;
   const excerpt = excerptFromHtml(body, EXCERPT_CHARS) || null;
   // Beside its own opening lines, a target with no heading is named by kind, not by repeating them.
-  return { label: title || (excerpt ? (kind === "thread" ? "a thread" : "a fragment") : linkLabel(contentHtml, kind)), excerpt };
+  return { label: title || (excerpt ? (kind === "thread" ? "a thread" : "a fragment") : linkLabel(contentHtml, kind)), excerpt, excerptHtml: excerpt ? excerptHtml(body, EXCERPT_HTML_CHARS) : null };
 }
 
 /** Parse stored `stub_of` JSON; null when absent or not a stub reference. */
@@ -101,7 +106,7 @@ export async function resolveInResponseTo(db: D1Database, targets: readonly ((St
   const owned = new Map(ownRows.results.map(r => [r.id, { sub: OWN_SUBSCRIPTION, html: r.content_html ?? "", kind: r.kind }]));
   return targets.map((t) => {
     if (!t) return null;
-    const unheld = { ...t, label: null, sub: null, excerpt: null };
+    const unheld = { ...t, label: null, sub: null, excerpt: null, excerptHtml: null };
     if (!t.id) return unheld;
     const held = (t.origin ? imported.get(JSON.stringify([withSlash(t.origin), t.id])) : undefined) ?? owned.get(t.id);
     return held ? { ...t, ...describeTarget(held.html, held.kind, t.quoted), sub: held.sub } : unheld;

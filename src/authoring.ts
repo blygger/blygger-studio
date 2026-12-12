@@ -1,4 +1,5 @@
 import { privateSource } from "./tk-generate.ts";
+import { excerptHtml } from "./excerpt-html.ts";
 import { excerptFromHtml, plainTextFromHtml, renderMarkdown } from "./markdown.ts";
 import { clampText } from "./preview.ts";
 import { annotateGenerated, applyGeneratedWrappers, parseScopes, previewStrip, type TkScope } from "./tk.ts";
@@ -14,6 +15,8 @@ export interface ScopeSourceSummary {
   /** Present for a remote source: its author is told when the generated text is published. */
   remote?: boolean;
   excerpt?: string;
+  /** The opening as HTML, formatting kept (0.80.0). */
+  excerptHtml?: string;
   reason?: string;
 }
 
@@ -39,7 +42,7 @@ export async function scopeSummariesWithSources(db: D1Database, scopes: TkScope[
         // As generation resolves it: an own private item first, for a caller that may see it (studio#178 R13).
         const kept = privateSources ? await privateSource(db, id) : null;
         if (kept) {
-          sources.push({ id, ok: true, from: "you", excerpt: excerptFromHtml(kept.contentHtml, 60) });
+          sources.push({ id, ok: true, from: "you", excerpt: excerptFromHtml(kept.contentHtml, 60), excerptHtml: excerptHtml(kept.contentHtml, 160) });
           continue;
         }
         const resolved = await resolveTarget(db, id, undefined, !privateSources);
@@ -54,6 +57,7 @@ export async function scopeSummariesWithSources(db: D1Database, scopes: TkScope[
           from: target.origin ? await title(target.origin) : "you",
           ...(target.origin ? { remote: true } : {}),
           excerpt: excerptFromHtml(target.contentHtml, 60),
+          excerptHtml: excerptHtml(target.contentHtml, 160),
         });
       }
       return { ...summary, sources };

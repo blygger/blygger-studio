@@ -10,7 +10,7 @@ import { Toggle, ToggleGroup } from './buttons.tsx';
 import { paletteTrigger, paletteInsert } from '../palette.ts';
 import { setTextAt } from './caret.ts';
 import './picker.css';
-import { ago, canSearchText, SEARCH_PROMPT, store, stored, useSearch } from './search.tsx';
+import { ago, canSearchText, MarkedHtml, SEARCH_PROMPT, store, stored, useSearch } from './search.tsx';
 
 /**
  * The `[[` / `![[` picker (0.29). Typing either bracket form opens a panel at
@@ -361,7 +361,7 @@ export function BracketPicker({
                   pick(hit);
                 }}
               >
-                <span className="picker-excerpt">{hit.excerpt}</span>
+                <MarkedHtml className="picker-excerpt" html={hit.excerptHtml} text={hit.excerpt} q="" />
                 <span className="picker-meta">
                   {hit.source === 'mine' ? <span className="picker-mine">mine</span> : <span>{hit.sourceTitle}</span>} · {hit.kind} · {ago(hit.updated)} · v{hit.version}
                 </span>

@@ -23,6 +23,7 @@ import { markImported, markImportedAround, parseScopes, previewStrip, scopesWith
 import { parseComments, withoutComments } from '../comments.ts';
 import { extractDirectives } from '../directives.ts';
 import { previewFromHtml } from '../preview.ts';
+import { excerptHtml, headingHtml, inlineHtml } from '../excerpt-html.ts';
 import { CHANGE_CATEGORIES, composeNote, noteIsGenerated, recategorize, type ChangeCategory } from '../change-category.ts';
 import type { GenerationSource, ListItemsResponses, Version } from '../../sdk/dist/browser.js';
 import { BlyggerApi, BlyggerApiError, unwrap } from '../../sdk/dist/browser.js';
@@ -1472,18 +1473,23 @@ function ItemRow({
   // Bare [[id]] tokens are not prose: without them, is anything left?
   const prose = links ? previewFromHtml(renderMarkdown(stripped.text.replace(LINK, ''))) : own;
   const ownEmpty = !prose.title && !prose.body;
-  const [resolved, setResolved] = useState<ReturnType<typeof previewFromHtml> | null>(null);
+  const [resolved, setResolved] = useState<{ preview: ReturnType<typeof previewFromHtml>; html: string } | null>(null);
   useEffect(() => {
     if (!ownEmpty || !(count || links)) return;
     let live = true;
     unwrap(BlyggerApi.preview({ client, body: { contentMd: item.contentMd, itemId: item.id, kind: item.kind === 'thread' ? 'thread' : 'fragment' } }))
-      .then((r) => live && setResolved(previewFromHtml(r.html)))
+      .then((r) => live && setResolved({ preview: previewFromHtml(r.html), html: r.html }))
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [ownEmpty, item.contentMd]);
-  const preview = ownEmpty && resolved && (resolved.title || resolved.body) ? resolved : own;
+  const useResolved = ownEmpty && resolved && (resolved.preview.title || resolved.preview.body);
+  const preview = useResolved ? resolved.preview : own;
+  // The same, as written (0.80.0): formatting kept, flowed inline for the row.
+  const shownHtml = useResolved ? resolved.html : html;
+  const titleHtml = inlineHtml(headingHtml(shownHtml));
+  const bodyHtml = inlineHtml(excerptHtml(shownHtml, 160, { dropHeading: true }));
   const doesOnly = count ? `Only quotes ${count} item${count === 1 ? '' : 's'}` : links ? `Only links ${links} item${links === 1 ? '' : 's'}` : null;
   const mutate = (fn: () => Promise<unknown>) =>
     void action.run(async () => {
@@ -1514,11 +1520,13 @@ function ItemRow({
       >
         <span className={`dot ${dot}`} title={item.status} />
         <span className="item-main">
-          <span className={preview.title || preview.body ? 'item-title' : 'item-title empty'}>
-            {preview.title || preview.body || doesOnly || '(empty draft)'}
-          </span>
+          {preview.title || preview.body ? (
+            <span className="item-title" dangerouslySetInnerHTML={{ __html: (preview.title && titleHtml) || bodyHtml }} />
+          ) : (
+            <span className="item-title empty">{doesOnly || '(empty draft)'}</span>
+          )}
           {preview.title && preview.body ? (
-            <span className="item-excerpt">{preview.body}</span>
+            <span className="item-excerpt" dangerouslySetInnerHTML={{ __html: bodyHtml }} />
           ) : null}
           <span className="item-meta">
             {item.kind === 'thread' ? <span className="badge">thread</span> : null}
@@ -2955,7 +2963,7 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
                             source.ok ? (
                               <li key={source.id}>
                                 draws on <strong>{source.from}</strong>
-                                {source.excerpt ? <> · <q>{source.excerpt}</q></> : null}
+                                {source.excerptHtml ? <> · <q dangerouslySetInnerHTML={{ __html: inlineHtml(source.excerptHtml) }} /></> : source.excerpt ? <> · <q>{source.excerpt}</q></> : null}
                                 {source.remote ? <span className="hint"> · its author is told when you publish</span> : null}
                               </li>
                             ) : (

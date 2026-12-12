@@ -702,6 +702,10 @@ export type InResponseTo = {
      * The target's opening text (up to 200 characters) from the copy held here, given only when the reply quotes nothing; null otherwise. For an unheld target the reader may read it with peekItem.
      */
     excerpt: string | null;
+    /**
+     * The same opening as HTML, the target's own words with their formatting and images, clipped with every element closed (0.80.0); null when `excerpt` is. Rendered from sanitized content; a reader clamps it.
+     */
+    excerptHtml?: string | null;
 };
 
 export type AgenticEntry = {
@@ -981,6 +985,10 @@ export type Interaction = {
     backfilled: boolean;
     subscriptionId: string | null;
     label: string | null;
+    /**
+     * The label as inline HTML, the target's own formatting kept (0.80.0).
+     */
+    labelHtml?: string | null;
 };
 
 export type Thumb = {
@@ -990,6 +998,10 @@ export type Thumb = {
     remoteId: string;
     subscriptionId: string | null;
     label: string | null;
+    /**
+     * The label as inline HTML, the target's own formatting kept (0.80.0).
+     */
+    labelHtml?: string | null;
 };
 
 export type AiModels = {
@@ -7872,6 +7884,10 @@ export type PreviewResponses = {
                 remote?: boolean;
                 excerpt?: string;
                 /**
+                 * The source's opening as HTML, formatting kept (0.80.0).
+                 */
+                excerptHtml?: string;
+                /**
                  * Why generate would refuse this source
                  */
                 reason?: string;
@@ -7991,6 +8007,10 @@ export type SearchResponses = {
              */
             private?: true;
             excerpt: string;
+            /**
+             * The opening as HTML: the item's own words with their formatting and images, clipped with every element closed (0.80.0). From sanitized or locally rendered content.
+             */
+            excerptHtml?: string;
             /**
              * The text a `[[id]]` link to this item shows: its opening heading, else a short quoted excerpt. Written as the label by the picker (0.4 §10.1).
              */

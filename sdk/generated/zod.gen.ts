@@ -408,7 +408,8 @@ export const zInResponseTo = z.object({
     label: z.string().nullable(),
     sub: z.string().nullable(),
     quoted: z.boolean(),
-    excerpt: z.string().nullable()
+    excerpt: z.string().nullable(),
+    excerptHtml: z.string().nullish()
 });
 
 /**
@@ -717,7 +718,8 @@ export const zInteraction = z.object({
     hopperName: z.string().nullable(),
     backfilled: z.boolean(),
     subscriptionId: z.string().nullable(),
-    label: z.string().nullable()
+    label: z.string().nullable(),
+    labelHtml: z.string().nullish()
 });
 
 export const zThumb = z.object({
@@ -729,7 +731,8 @@ export const zThumb = z.object({
     origin: z.string(),
     remoteId: z.string(),
     subscriptionId: z.string().nullable(),
-    label: z.string().nullable()
+    label: z.string().nullable(),
+    labelHtml: z.string().nullish()
 });
 
 export const zAiModels = z.object({
@@ -2547,6 +2550,7 @@ export const zPreviewResponse = z.object({
             from: z.string().optional(),
             remote: z.boolean().optional(),
             excerpt: z.string().optional(),
+            excerptHtml: z.string().optional(),
             reason: z.string().optional()
         }))
     })),
@@ -2590,6 +2594,7 @@ export const zSearchResponse = z.object({
         id: z.string(),
         private: z.literal(true).optional(),
         excerpt: z.string(),
+        excerptHtml: z.string().optional(),
         label: z.string(),
         version: z.number(),
         updated: z.string(),

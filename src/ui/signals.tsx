@@ -35,14 +35,14 @@ const host = (origin: string) => {
 };
 
 /** Where a target can be read: its subscription's timeline, when we still follow it. */
-function Target({ label, origin, remoteId, subscriptionId }: { label: string | null; origin: string; remoteId: string; subscriptionId: string | null }) {
+function Target({ label, labelHtml, origin, remoteId, subscriptionId }: { label: string | null; labelHtml?: string | null; origin: string; remoteId: string; subscriptionId: string | null }) {
   const text = label || `${host(origin)} · ${remoteId.slice(0, 8)}`;
+  // The target's opening as written (0.80.0), when the server sends it.
+  const inner = labelHtml ? { dangerouslySetInnerHTML: { __html: labelHtml } } : { children: text };
   return subscriptionId ? (
-    <Link to="/reading" search={{ sub: subscriptionId, offset: 0 }}>
-      {text}
-    </Link>
+    <Link className="signal-target" to="/reading" search={{ sub: subscriptionId, offset: 0 }} {...inner} />
   ) : (
-    <span>{text}</span>
+    <span className="signal-target" {...inner} />
   );
 }
 
@@ -93,7 +93,7 @@ function ThumbSignals({ view, when }: { view: 'liked' | 'disliked'; when: (iso: 
             <li key={`${t.origin}|${t.remoteId}`}>
               <div className="signal-row">
                 <span className="ml">
-                  <Target label={t.label} origin={t.origin} remoteId={t.remoteId} subscriptionId={t.subscriptionId} />
+                  <Target label={t.label} labelHtml={t.labelHtml} origin={t.origin} remoteId={t.remoteId} subscriptionId={t.subscriptionId} />
                   <span className="md">
                     {host(t.origin)} · {when(t.at)}
                   </span>
@@ -127,7 +127,7 @@ function ActivitySignals({ when }: { when: (iso: string) => string }) {
               <li key={r.id} data-kind={r.kind}>
                 <div className="signal-row">
                   <span className="ml">
-                    <Target label={r.label} origin={r.origin} remoteId={r.remoteId} subscriptionId={r.subscriptionId} />
+                    <Target label={r.label} labelHtml={r.labelHtml} origin={r.origin} remoteId={r.remoteId} subscriptionId={r.subscriptionId} />
                     <span className="md">
                       {KIND_LABELS[r.kind]}
                       {r.hopperName ? ` “${r.hopperName}”` : ''}

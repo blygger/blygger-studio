@@ -96,3 +96,34 @@ test('a mention from a blyg not followed and a met blyg render as outside cards:
   await expect(remote.locator('.edition-reason[data-generated=assistant]')).toHaveText('Quoted three times');
   await expect(remote.getByRole('button', { name: 'Subscribe' })).toBeVisible();
 });
+
+test("a card without the assistant's headline shows the poster's own words, formatted, never the words it quotes", async ({ page }) => {
+  await login(page);
+  const stamp = Date.now();
+  const publish = async (body: Record<string, unknown>) => {
+    const id = (await api(page, 'POST', '/items', body)).json.id;
+    expect((await api(page, 'POST', `/items/${id}/publish`, {})).status).toBe(200);
+    return id;
+  };
+  const quoted = await publish({ contentMd: `Someone else's line ${stamp}.` });
+  const reply = await publish({ kind: 'thread', contentMd: `![[${quoted}]]\n\nSpecs are for ~~insects~~ agents, 10^6^ of them, *really* ${stamp}.\n\nA second paragraph.` });
+  const bare = await publish({ kind: 'thread', contentMd: `![[${quoted}]]\n\n` });
+  const { revision } = (await api(page, 'GET', '/agentic/default')).json;
+  expect((await api(page, 'PUT', '/agentic/default', {
+    expectedRevision: revision,
+    edition: { title: `Formatting ${stamp}`, agent: { name: 'e2e assistant' }, sections: [{ title: 'Conversations', kind: 'briefs', entries: [{ sub: '~own', remoteId: reply }, { sub: '~own', remoteId: bare }] }] },
+  })).status).toBe(200);
+
+  await page.goto('/studio/reading?lens=agentic');
+  const cards = page.locator('.edition-entry');
+  const first = cards.nth(0);
+  for (const part of [first.locator('.edition-headline'), first.locator('.edition-excerpt')]) {
+    await expect(part.locator('s')).toHaveText('insects');
+    await expect(part.locator('sup')).toHaveText('6');
+    await expect(part.locator('em')).toHaveText('really');
+    await expect(part).not.toContainText(`Someone else's line ${stamp}`);
+  }
+  await expect(first.locator('.edition-headline')).not.toContainText('A second paragraph');
+  await expect(first.locator('.edition-excerpt')).toContainText('A second paragraph');
+  await expect(cards.nth(1).locator('.edition-headline')).toHaveText('quoting this blyg');
+});

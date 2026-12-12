@@ -50,13 +50,40 @@ the page into the citation. Already-published stubs keep their frozen citation
 on the wire (§5.9; pinned files never change), but this node's own HTML pages
 show the page once it is known.
 
-**Struck text stays struck in excerpts** (Jenna). "Specs are for ~~insects~~
-agents" showed as "Specs are for insects agents" wherever the studio shows a
-post's opening words as plain text, saying the opposite of what was written.
-Excerpts now keep struck text as `~~…~~`: derived feed and page titles, page
-descriptions, hopper feeds, link labels, citation captions, the "in response to"
-opening lines, and search results. The digest's conversation cards show a real
-strike. Comparisons and partial-quote checks still read the plain text.
+**Studio views render posts as written** (Jenna; Venkat). Wherever the studio
+showed a post's opening words, it flattened HTML to plain text and cut it at a
+character count: "Specs are for ~~insects~~ agents" read as "insects agents",
+10^6^ as 106, a formula printed twice, images vanished (an image-only post was
+"untitled"), and a thread's quoted block read as the poster's own words. None
+of those views had a reason to be plain text. They now render the post's own
+words as HTML, formatting, formulas and images included, clipped by height
+with CSS like a Reading card:
+- **Agentic feed cards**, the built-in digest's Happening conversations
+  included: the excerpt, and a headline (when the assistant wrote none) from
+  the first block of the poster's own words. A post that only quotes reads
+  "quoting {source}".
+- **Reading:** "in response to" excerpts (held, and read live from an unheld
+  target's blyg), and entry titles, which keep a heading's formatting.
+- **Search results and the `[[` picker**, searched words still marked.
+- **The compose page's list of your items**, the **"draws on"** line under a
+  generation scope, the **Signals** page, and the **peek** page's heading.
+
+Blocks quoted from other items are left out of excerpts everywhere: they are
+someone else's words. A post that is nothing but a quote keeps its quote.
+
+Plain text stays only where the destination is plain text: derived feed and
+page titles, meta descriptions, hopper feeds, the citation caption frozen into a
+published `stub_of`, the share sheet's text, and the browsing trail's stored
+labels. There, struck text, superscripts, subscripts, formulas and images stay
+visible as `~~…~~`, `^…^`, `~…~`, `$…$` and `[image: alt]`; pure emphasis is
+dropped. The quote-refresh flags' before-and-after diff compares text, as a diff
+should. Comparisons and partial-quote checks read plain text, unchanged.
+
+API (contract 7.7.0, SDK 0.33.0): `excerptHtml` beside `excerpt` on search
+items, `InResponseTo` and scope sources; `labelHtml` beside `label` on
+interactions and thumbs. Each is the item's own words as HTML from sanitized or
+locally rendered content, clipped with every element closed. The plain fields
+are unchanged.
 
 **Generation records after a restore** (0.79.1 regression). Restoring a
 version whose only scope carried no record, then saving text with no scopes,
@@ -67,7 +94,7 @@ moves nothing. Found by the `item-lifecycle` oracle's random seeds, and now
 one of its constructed histories.
 
 **Migrations:** `0074_remote_pages` (a studio-private table of learned pages;
-derived, so backups leave it out). Contract and SDK unchanged.
+derived, so backups leave it out). Private contract 7.7.0, SDK 0.33.0.
 
 
 ## 0.79.1 — Generated text stays marked when scopes move

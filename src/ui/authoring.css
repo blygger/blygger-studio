@@ -122,6 +122,9 @@
 .item-title { font-weight: 600; font-size: .96rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-title.empty { color: var(--ink-soft); font-style: italic; font-weight: 400; }
 .item-excerpt { font-size: .84rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Rows show the opening as written (0.80.0): images and formulas sized to the line. */
+.item-title img, .item-excerpt img, .tk-sources q img { height: 1.2em; width: auto; vertical-align: middle; }
+.item-title math, .item-excerpt math, .tk-sources q math { display: inline; }
 .item-meta { font-size: .75rem; color: var(--ink-soft); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
 .item-meta .unpublished { color: var(--warn); }
 .chev { color: var(--ink-soft); transition: transform .15s; flex: 0 0 auto; font-size: 1.1rem; }

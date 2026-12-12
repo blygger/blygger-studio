@@ -397,9 +397,9 @@ export const signalResource = (row: SignalRow) => SignalSchema.parse({
   at: row.at,
 });
 
-export const InteractionSchema = z.object({ id: z.number().int(), at: z.string(), kind: z.enum(INTERACTION_KINDS), origin: z.string(), remoteId: z.string(), version: z.number().int().nullable(), ownItemId: z.string().nullable(), ownVersion: z.number().int().nullable(), hopperId: z.string().nullable(), hopperName: z.string().nullable(), backfilled: z.boolean(), subscriptionId: z.string().nullable(), label: z.string().nullable() }).openapi("Interaction");
+export const InteractionSchema = z.object({ id: z.number().int(), at: z.string(), kind: z.enum(INTERACTION_KINDS), origin: z.string(), remoteId: z.string(), version: z.number().int().nullable(), ownItemId: z.string().nullable(), ownVersion: z.number().int().nullable(), hopperId: z.string().nullable(), hopperName: z.string().nullable(), backfilled: z.boolean(), subscriptionId: z.string().nullable(), label: z.string().nullable(), labelHtml: z.string().nullable().optional().describe("The label as inline HTML, the target's own formatting kept (0.80.0).") }).openapi("Interaction");
 
-export const ThumbSchema = z.object({ thumb: z.union([z.literal(1), z.literal(-1)]), at: z.string(), origin: z.string(), remoteId: z.string(), subscriptionId: z.string().nullable(), label: z.string().nullable() }).openapi("Thumb");
+export const ThumbSchema = z.object({ thumb: z.union([z.literal(1), z.literal(-1)]), at: z.string(), origin: z.string(), remoteId: z.string(), subscriptionId: z.string().nullable(), label: z.string().nullable(), labelHtml: z.string().nullable().optional().describe("The label as inline HTML, the target's own formatting kept (0.80.0).") }).openapi("Thumb");
 
 export const BrowseStepSchema = z.object({ id: z.number().int(), at: z.string(), trail: z.string(), parentId: z.number().int().nullable(), origin: z.string(), remoteId: z.string(), version: z.number().int().nullable(), via: z.enum(BROWSE_VIA), title: z.string().nullable() }).openapi("BrowseStep");
 
@@ -407,11 +407,11 @@ export const interactionResource = (row: InteractionView) => InteractionSchema.p
   id: row.id, at: row.at, kind: row.kind, origin: row.origin, remoteId: row.remote_id,
   version: row.version, ownItemId: row.own_item_id, ownVersion: row.own_version,
   hopperId: row.hopper_id, hopperName: row.hopper_name, backfilled: row.backfilled === 1,
-  subscriptionId: row.subscription_id, label: row.label,
+  subscriptionId: row.subscription_id, label: row.label, labelHtml: row.label_html ?? null,
 });
 export const thumbResource = (row: Awaited<ReturnType<typeof listThumbs>>[number]) => ThumbSchema.parse({
   thumb: row.thumb, at: row.at, origin: row.origin, remoteId: row.remote_id,
-  subscriptionId: row.subscription_id, label: row.label,
+  subscriptionId: row.subscription_id, label: row.label, labelHtml: row.label_html ?? null,
 });
 export const browseResource = (row: BrowseRow) => BrowseStepSchema.parse({
   id: row.id, at: row.at, trail: row.trail, parentId: row.parent_id, origin: row.origin,

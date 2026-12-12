@@ -17,6 +17,7 @@ import { readingPage } from '../paging.ts';
 import { linkSource } from '../grammar.ts';
 import { linkLabel } from '../link-label.ts';
 import type { ReactNode } from 'react';
+import { excerptHtml } from '../excerpt-html.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from '@tanstack/react-db';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -235,6 +236,7 @@ function splitTitle(html: string, l0: boolean) {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   const first = parsed.body.firstElementChild;
   let title: string | undefined;
+  let titleHtml: string | undefined;
   if (
     first &&
     (/^H[1-6]$/.test(first.tagName) ||
@@ -244,21 +246,22 @@ function splitTitle(html: string, l0: boolean) {
         first.firstElementChild?.tagName === 'A'))
   ) {
     title = first.textContent || undefined;
+    // The title as written (0.80.0): its formatting kept, its own links
+    // unwrapped, since the title links to the post.
+    for (const link of [...first.querySelectorAll('a')]) link.replaceWith(...link.childNodes);
+    titleHtml = title ? first.innerHTML : undefined;
     first.remove();
   }
-  return { title, html: parsed.body.innerHTML };
+  return { title, titleHtml, html: parsed.body.innerHTML };
 }
-function EntryTitle({ title, url, as: Tag = 'h3', className = 'entry-title' }: { title?: string; url?: string; as?: 'h2' | 'h3'; className?: string }) {
+function EntryTitle({ title, titleHtml, url, as: Tag = 'h3', className = 'entry-title' }: { title?: string; titleHtml?: string; url?: string; as?: 'h2' | 'h3'; className?: string }) {
   if (!title) return null;
+  // Rendered as written when its HTML is known (0.80.0); plain text otherwise.
+  const inner = titleHtml ? { dangerouslySetInnerHTML: { __html: titleHtml } } : { children: title };
+  if (!url) return <Tag className={className} {...inner} />;
   return (
     <Tag className={className}>
-      {url ? (
-        <a href={url} target="_blank" rel="noreferrer">
-          {title}
-        </a>
-      ) : (
-        title
-      )}
+      <a href={url} target="_blank" rel="noreferrer" {...inner} />
     </Tag>
   );
 }
@@ -307,7 +310,7 @@ function Body({ html, url, l0, onMore }: { html: string; url?: string; l0: boole
   }, [content.html, self, lens]);
   return (
     <>
-      <EntryTitle title={content.title} url={url} />
+      <EntryTitle title={content.title} titleHtml={content.titleHtml} url={url} />
       <div
         ref={body}
         className={`content entry-body clamped ${overflow ? 'overflowing' : ''}`}
@@ -466,7 +469,9 @@ function InResponseTo({ entry }: { entry: Reading }) {
         </ReaderLink>
         <span className="irt-src"> · {host}</span>
       </p>
-      {target.quoted ? null : target.excerpt ? (
+      {target.quoted ? null : target.excerptHtml ? (
+        <div className="irt-excerpt content" data-irt-excerpt dangerouslySetInnerHTML={{ __html: target.excerptHtml }} />
+      ) : target.excerpt ? (
         <p className="irt-excerpt" data-irt-excerpt>{target.excerpt}</p>
       ) : target.sub === null ? (
         <UnheldExcerpt origin={origin} id={target.id} />
@@ -481,29 +486,19 @@ function InResponseTo({ entry }: { entry: Reading }) {
  * Silent while loading and when the origin cannot answer: the link stays.
  */
 function UnheldExcerpt({ origin, id }: { origin: string; id: string }) {
-  const [text, setText] = useState<string | null>(null);
+  const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    // Peeked items are sanitized by the server (src/peek.ts), as imports are.
     loadPeek(origin, id).then(
-      (item) => live && item.kind !== 'withdrawn' && setText(openingText(item.contentHtml)),
+      (item) => live && item.kind !== 'withdrawn' && setHtml(excerptHtml(item.contentHtml, 600, { dropHeading: true }) || null),
       () => undefined,
     );
     return () => {
       live = false;
     };
   }, [origin, id]);
-  return text ? <p className="irt-excerpt" data-irt-excerpt data-irt-peeked>{text}</p> : null;
-}
-
-/** A target's opening text, its leading heading left to the link: about two lines. */
-function openingText(html: string) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const first = doc.body.firstElementChild;
-  if (first && /^H[1-6]$/.test(first.tagName)) first.remove();
-  const text = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
-  if (text.length <= 200) return text || null;
-  const cut = text.slice(0, 200);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 120)).trimEnd()}…`;
+  return html ? <div className="irt-excerpt content" data-irt-excerpt data-irt-peeked dangerouslySetInnerHTML={{ __html: html }} /> : null;
 }
 
 const hostOf = (origin: string) => {
@@ -1427,7 +1422,7 @@ function Article({ entry, actions, origin }: { entry: Reading; actions: Actions;
         <Tomb entry={entry} />
         <InResponseTo entry={entry} />
         <ChangeLead entry={entry} opened />
-        <EntryTitle title={content.title} url={a.url} as="h2" className="entry-title article-title" />
+        <EntryTitle title={content.title} titleHtml={content.titleHtml} url={a.url} as="h2" className="entry-title article-title" />
         <ReaderBody html={content.html} origin={origin} className="content entry-body article-body" />
         <SourceLink url={a.url} />
         <CopiesElsewhere entries={entry.imported?.syndication} />

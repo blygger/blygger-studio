@@ -125,6 +125,35 @@ export function Marked({ text, q }: { text: string; q: string }) {
   return <>{parts.map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</>;
 }
 
+/**
+ * A hit's opening as written (0.80.0): its own words with their formatting and
+ * images, searched words marked, its links unwrapped because the whole row is a
+ * link. Falls back to the plain excerpt for a server that sends no HTML.
+ */
+export function MarkedHtml({ html, text, q, className }: { html?: string; text: string; q: string; className: string }) {
+  if (!html) return <span className={className}><Marked text={text} q={q} /></span>;
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  for (const link of [...body.querySelectorAll('a')]) link.replaceWith(...link.childNodes);
+  const words = searchWords(q);
+  if (words.length) {
+    const pattern = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement?.closest('math, code, pre')) nodes.push(node as Text);
+    for (const node of nodes) {
+      const parts = (node.textContent ?? '').split(pattern);
+      if (parts.length < 2) continue;
+      node.replaceWith(...parts.map((part, i) => {
+        if (i % 2 === 0) return document.createTextNode(part);
+        const mark = document.createElement('mark');
+        mark.textContent = part;
+        return mark;
+      }));
+    }
+  }
+  return <div className={`${className} content`} dangerouslySetInnerHTML={{ __html: body.innerHTML }} />;
+}
+
 export function hitMeta(hit: Hit): ReactNode {
   return (
     <>
@@ -209,7 +238,7 @@ export function SearchResults({ filters, ownOpens }: { filters: SearchFilters; o
         {hits.map((hit) => {
           const body = (
             <>
-              <span className="search-excerpt"><Marked text={hit.excerpt} q={filters.q} /></span>
+              <MarkedHtml className="search-excerpt" html={hit.excerptHtml} text={hit.excerpt} q={filters.q} />
               <span className="search-meta">{hitMeta(hit)}</span>
             </>
           );
