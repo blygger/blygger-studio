@@ -16,12 +16,15 @@ The REST API is at `{mount}/api`, such as `https://example.com/blyg/api`. MCP is
 | `owner:manage` | Settings, subscriptions, signals, collections and response moderation, including their public effects |
 | `reading:state` | Marking reading entries read or unread (read state is private, reversible bookkeeping) |
 | `owner:private` | The notebook: private items and their private versions, and working copies whose generated text drew on one. `owner:read` does not imply it |
+| `owner:editorial` | The editorial queue: reading the flags and blocked threads that quote refresh leaves for a person or agent, dismissing entries, and marking blocked threads for editing (0.78.0). It publishes nothing: an agent that rewrites a flagged thread also needs `owner:draft`, and `owner:publish` to republish it itself |
 
 **Hidden is not gone.** A token without `owner:private` does not see private items at all: they are left out of every list, search and count, and every operation that names one answers exactly as for an id that does not exist. A draft whose generated text drew on a private item is hidden the same way. A public item with such pending changes stays visible, as its latest public version: its working copy is what is hidden. A client that syncs must not treat an item's absence as its deletion unless its token holds `owner:private`. `GET /capabilities` lists the token's granted scopes in `scopes`; check it before pruning. Tokens minted before contract 7.0.0 lack the scope and must be granted it again.
 
 Hiding covers content, not change signals. Revisions, ETags, `dirty` and cursor expiry can move when the owner edits a hidden item, so a client without `owner:private` can learn that something changed, never what.
 
 **Generation provenance is the server's.** `provenance` is no longer accepted on item create or edit (contract 7.0.0). The studio records it when it generates, and marks text drawn from a private item, which then publishes only privately. Text generated elsewhere is marked in the text: `[TK]impyrt=…[/TK]`, or `[TK]impyrt model-name=…[/TK]`.
+
+**What a client that generates locally cannot yet say** (decision #125, studio#211). Disclosing *that* text is generated is the publishing origin's duty wherever the model ran, and the `impyrt` form does it. Naming *what it drew on* is not possible yet: there is no client-written provenance, so such text publishes with `sources: []` and no `source` mention goes to the blygs it used. The ruled fix is studio grammar, not a body field: an `impyrt` scope will name its sources in its instruction slot (`[TK]impyrt model ![[id]]=text[/TK]`, or a markdown link for a web page), the server will resolve them by §10.2's order, stay the only writer of `sources` and the private mark, and send the mentions at publish. Until that ships, a client that needs its sources disclosed should generate through the studio (`POST /items/{id}/generate`).
 
 Scopes do not imply each other. Choose each permission the client needs. Uploading media attached to an item that has been published requires both drafting and publishing permission, including after withdrawal. Draft-only clients can upload unattached media or attach it to a never-published draft. Editing an item's `responses` field requires both drafting and publishing permission because the public page changes immediately. Choosing the avatar (`avatarMediaId`) requires both managing and publishing permission for the same reason.
 
@@ -61,7 +64,7 @@ This mount-only profile does not meet RFC 9728's host-root protected-resource me
 
 REST and MCP use the same domain operations and Zod definitions. Tools require the operation's permissions; a denied call returns an HTTP 403 scope challenge. The tool list shows permitted operations. `uploadMedia` accepts `body.file` with `filename`, `contentType` and `dataBase64`, plus the REST metadata fields. Its adapter supplies decoded media bytes to the shared operation runner. The same image types and 5 MiB raw-file limit apply; the encoded MCP request must fit within 8 MiB.
 
-For generated text, clients submit `provenance` with one entry per TK scope, using `null` for scopes with no claim. Each claim has `sources: [{ id, version }]`, and optional `model` and `at`. The claim is client-asserted. Publication strips TK authoring syntax and emits the provenance in the public item. See [the oracle coverage record](auth-oracles.md) for verified behavior and open boundaries.
+For generated text, MCP tools follow the same rule as REST: provenance is the server's (contract 7.0.0), recorded when the studio generates; text generated elsewhere is marked with `[TK]impyrt=…[/TK]`. Publication strips TK authoring syntax and emits the provenance in the public item. See [the oracle coverage record](auth-oracles.md) for verified behavior and open boundaries.
 
 ### Cloudflare MCP Portals
 

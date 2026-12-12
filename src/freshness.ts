@@ -76,6 +76,12 @@ export interface ThreadFreshness {
 
 /** Statuses a refresh changes. */
 export const STALE: ReadonlySet<QuoteStatus> = new Set(["refreshable", "behind"]);
+/**
+ * Quotes a refresh re-bakes from what is held: a newer version, or the pinned
+ * version a withdrawn source retained, which a republish bakes anyway (§10.2,
+ * blygger-spec quote-refresh-plan §8.7).
+ */
+export const REBAKED: ReadonlySet<QuoteStatus> = new Set(["refreshable", "retained"]);
 /** Statuses that make any republish fail until the author edits the thread. */
 export const BLOCKING: ReadonlySet<QuoteStatus> = new Set(["passage-missing", "unresolvable"]);
 
@@ -118,12 +124,15 @@ async function quoteFreshness(db: D1Database, entry: Transclusion, threadId: str
   const out = { ...base, ...(origin ? { origin } : {}), held: target.version, live };
   if (live !== null && live > target.version) return { ...out, status: "behind" };
   if (target.version === entry.version) return { ...out, status: "current" };
+  // A republish re-runs the substring check against whatever it would bake, the
+  // retained pin of a withdrawn source included, and fails when the passage is not there.
+  const missing = !!entry.selector && !locateSelection(target.contentHtml, entry.selector.exact);
   if (target.version < entry.version) {
-    return { ...out, status: "retained", reason: `source withdrawn; a republish bakes its pinned v${target.version}` };
+    return missing
+      ? { ...out, status: "passage-missing", reason: `source withdrawn; its retained v${target.version} does not hold the quoted passage` }
+      : { ...out, status: "retained", reason: `source withdrawn; a republish bakes its pinned v${target.version}` };
   }
-  if (entry.selector && !locateSelection(target.contentHtml, entry.selector.exact)) {
-    return { ...out, status: "passage-missing", reason: `the quoted passage is not in v${target.version}` };
-  }
+  if (missing) return { ...out, status: "passage-missing", reason: `the quoted passage is not in v${target.version}` };
   return { ...out, status: "refreshable" };
 }
 

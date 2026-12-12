@@ -1,3 +1,4 @@
+import { bylineFor } from "./byline.ts";
 import { retainedMediaSql, avatarMediaSql } from './media-retention.ts';
 import { assertItemRevision, ItemRevisionConflict } from './item-revision.ts';
 import { authoredVersionKind, versionState } from './version-state.ts';
@@ -165,6 +166,10 @@ export function settingsFromMap(map: Record<string, string>): Settings {
     agentic_frequency: map.agentic_frequency === "hourly" || map.agentic_frequency === "weekly" ? map.agentic_frequency : "daily",
     // The owner may call the tab anything: "Daily digest", "My briefing" (Venkat, session 77).
     agentic_title: map.agentic_title?.trim() || "Agentic feed",
+    // Unset is manual: a node that upgrades keeps its threads as they are until the owner turns refresh on;
+    // setup writes "daily" for a new install (blygger-spec docs/quote-refresh-plan.md §8.6).
+    quote_refresh: (["hourly", "every-6-hours", "daily", "weekly"] as const).find((f) => f === map.quote_refresh) ?? "manual",
+    quote_refresh_limit: ([10, 25, 50, 100, 250] as const).find((n) => String(n) === map.quote_refresh_limit) ?? 25,
     // Default on: an existing deployment's behaviour must not change under it.
     accept_mentions: map.accept_mentions !== "off",
     // On by default (Venkat, session 28). The argument for off was that a
@@ -390,11 +395,22 @@ function publishedProvenance(item: ItemRow, working: string, ranges: CommentRang
  * before any new item is minted. Everything up to the final batch only reads.
  */
 /** `restricted`: the caller may not see private things, so a hidden item it names resolves as unknown (private-access.ts). */
-export function publish(db: D1Database, item: ItemRow, note: string | null, ourOrigin?: string, noteGenerated = false, opts: { dryRun?: boolean; restricted?: boolean } = {}): Promise<number> {
-  return withMathFailures(() => publishScoped(db, item, note, ourOrigin, noteGenerated, opts.dryRun === true, opts.restricted === true));
+/**
+ * A publish told which quote versions to bake (`expect`) resolved others: an
+ * import advanced since the caller planned. Thrown before anything is written.
+ */
+export class QuotePlanChanged extends Error {
+  constructor() { super("a quoted source changed while the refresh was being planned"); }
 }
 
-async function publishScoped(db: D1Database, item: ItemRow, note: string | null, ourOrigin: string | undefined, noteGenerated: boolean, dryRun: boolean, restricted: boolean): Promise<number> {
+/** One quote a caller expects a publish to bake: the target, at this version. */
+export type PlannedQuote = { id: string; version: number };
+
+export function publish(db: D1Database, item: ItemRow, note: string | null, ourOrigin?: string, noteGenerated = false, opts: { dryRun?: boolean; restricted?: boolean; expect?: readonly PlannedQuote[] } = {}): Promise<number> {
+  return withMathFailures(() => publishScoped(db, item, note, ourOrigin, noteGenerated, opts.dryRun === true, opts.restricted === true, opts.expect));
+}
+
+async function publishScoped(db: D1Database, item: ItemRow, note: string | null, ourOrigin: string | undefined, noteGenerated: boolean, dryRun: boolean, restricted: boolean, expect?: readonly PlannedQuote[]): Promise<number> {
   const now = nowIso();
   const version = item.version + 1;
   const kind = await authoredKind(db, item);
@@ -474,6 +490,7 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
   if (kind === "thread") {
     const resolved = await resolveTransclusions(db, links.text, item.id, annotated, restricted);
     if (resolved.errors.length) throw new TransclusionResolveError(resolved.errors);
+    if (expect && (expect.length !== resolved.transclusions.length || expect.some((q, k) => q.id !== resolved.transclusions[k].id || q.version !== resolved.transclusions[k].version))) throw new QuotePlanChanged();
     contentHtml = spliceLinks(applyGeneratedWrappers(resolved.html, annotated));
     // §5.9 / decision #30: every **remote** entry carries its frozen human
     // half. Stored inside the entry rather than in a column of its own, which
@@ -544,8 +561,8 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
   const shown = JSON.stringify(visibleMedia(await listMediaForItem(db, item.id), contentHtml).map((m) => m.id));
   const committed = await db.batch([
     db.prepare(
-      "INSERT INTO versions (item_id, version, content_md, content_html, content_hash, published_at, note, transclusions, generated_json, stub_of, stub_cite, note_generated, kind, links_json, source_md, source_provenance_json) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(content_md, ?), COALESCE(tk_provenance_json, '[]') FROM items WHERE id = ? AND revision = ?",
-    ).bind(item.id, version, strippedMd, contentHtml, hash, now, note, transclusionsJson, generatedJson, stubJson, citeJson, note && noteGenerated ? 1 : 0, kind, linksJson, strippedMd, item.id, item.revision),
+      "INSERT INTO versions (item_id, version, content_md, content_html, content_hash, published_at, note, transclusions, generated_json, stub_of, stub_cite, note_generated, kind, links_json, source_md, source_provenance_json, author_json) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(content_md, ?), COALESCE(tk_provenance_json, '[]'), ? FROM items WHERE id = ? AND revision = ?",
+    ).bind(item.id, version, strippedMd, contentHtml, hash, now, note, transclusionsJson, generatedJson, stubJson, citeJson, note && noteGenerated ? 1 : 0, kind, linksJson, strippedMd, storedByline(settings, origin), item.id, item.revision),
     // Rows still attached at the write, so a removal racing the publish wins.
     db.prepare("INSERT INTO version_media (item_id, version, media_id) SELECT ?, ?, m.id FROM json_each(?) s JOIN media m ON m.id = s.value WHERE m.item_id = ? AND EXISTS (SELECT 1 FROM items WHERE id = ? AND revision = ?)")
       .bind(item.id, version, shown, item.id, item.id, item.revision),
@@ -553,12 +570,21 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
     // keeps citing the older version and differs from what it just published.
     db.prepare("UPDATE items SET status = 'public', kind = ?, version = ?, dirty = 0, updated = ?, stub_of = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
       .bind(kind, version, now, stubJson, item.id, item.revision),
+    // A publish needs every quote to resolve, so a thread waiting on the editorial
+    // queue as blocked is settled by publishing (blygger-spec quote-refresh-plan §9.4).
+    closeBlockedEntry(db, item.id, version, now),
   ]);
   if (!committed[2].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);
   // The owner's private interaction log (src/interactions.ts): stubs, forks and
   // quotes of other blygs' items that this version newly makes.
   await recordPublishInteractions(db, item.id, version, normalizedOrigin(origin));
   return version;
+}
+
+/** Closes a thread's open blocked entry, in the same batch as the write that reached `version`, and only if that write landed. */
+function closeBlockedEntry(db: D1Database, id: string, version: number, now: string): D1PreparedStatement {
+  return db.prepare("UPDATE editorial_queue SET status = 'closed', resolved = ? WHERE kind = 'blocked' AND status = 'open' AND thread_id = ? AND EXISTS (SELECT 1 FROM items WHERE id = ? AND version = ?)")
+    .bind(now, id, id, version);
 }
 
 /** Origins are compared and built as strings everywhere; an empty site_url leaves us with no absolute base to offer. */
@@ -580,10 +606,13 @@ export async function withdraw(db: D1Database, item: ItemRow, note: string | nul
   const version = item.version + 1;
   const hash = await contentHash("");
   const committed = await db.batch([
-    db.prepare("INSERT INTO versions (item_id, version, content_md, content_hash, published_at, note, kind) SELECT ?, ?, '', ?, ?, ?, 'withdrawn' FROM items WHERE id = ? AND revision = ?")
+    // The endcap keeps the byline of the version it ends.
+    db.prepare("INSERT INTO versions (item_id, version, content_md, content_hash, published_at, note, kind, author_json) SELECT ?, ?, '', ?, ?, ?, 'withdrawn', (SELECT author_json FROM versions WHERE item_id = items.id AND version = items.version) FROM items WHERE id = ? AND revision = ?")
       .bind(item.id, version, hash, now, note, item.id, item.revision),
     db.prepare("UPDATE items SET status = 'withdrawn', kind = 'withdrawn', version = ?, dirty = 1, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
       .bind(version, now, item.id, item.revision),
+    // Nobody republishes a withdrawn thread, so nothing on the editorial queue waits for it.
+    closeBlockedEntry(db, item.id, version, now),
   ]);
   if (!committed[1].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);
   return version;
@@ -597,6 +626,11 @@ export async function withdraw(db: D1Database, item: ItemRow, note: string | nul
  * public counter stays 0, so the first public publish is v1. Nothing is
  * resolved or rendered, because nothing here reaches the wire.
  */
+/** The byline a version freezes (migration 0071). With no known origin it stays unstored, and is served from settings as before. */
+function storedByline(settings: Settings, origin: string | undefined): string | null {
+  return origin ? JSON.stringify(bylineFor(settings, normalizedOrigin(origin))) : null;
+}
+
 export async function publishPrivately(db: D1Database, item: ItemRow, note: string | null, ourOrigin?: string): Promise<number> {
   const now = nowIso();
   // Rendered for the owner's reader only: comments and TK markers go as at a
@@ -604,13 +638,14 @@ export async function publishPrivately(db: D1Database, item: ItemRow, note: stri
   // reference stays literal, since a private version refuses nothing.
   const working = parseComments(authoredText(item.content_md)).text;
   const text = stripToOutput(working, parseScopes(working).scopes).text;
+  const settings = await getSettings(db);
   // A private publish needs owner:private, so its caller sees the notebook.
-  const links = await resolveInternalLinks(db, text, normalizedOrigin(ourOrigin ?? (await getSettings(db)).site_url), (err) => escapeHtml(err.directive), false);
+  const links = await resolveInternalLinks(db, text, normalizedOrigin(ourOrigin ?? settings.site_url), (err) => escapeHtml(err.directive), false);
   const html = await withMathFailures(async () => applyInternalLinks(renderMarkdown(links.text), links));
   const version = (await db.prepare("SELECT COALESCE(MAX(version), 0) + 1 AS next FROM private_versions WHERE item_id = ?").bind(item.id).first<{ next: number }>())!.next;
   const committed = await db.batch([
-    db.prepare("INSERT INTO private_versions (item_id, version, content_md, content_html, published_at, note) SELECT id, ?, content_md, ?, ?, ? FROM items WHERE id = ? AND revision = ? AND version = 0")
-      .bind(version, html, now, note, item.id, item.revision),
+    db.prepare("INSERT INTO private_versions (item_id, version, content_md, content_html, published_at, note, author_json) SELECT id, ?, content_md, ?, ?, ?, ? FROM items WHERE id = ? AND revision = ? AND version = 0")
+      .bind(version, html, now, note, storedByline(settings, ourOrigin ?? settings.site_url), item.id, item.revision),
     db.prepare("UPDATE items SET status = 'private', dirty = 0, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND version = 0")
       .bind(now, item.id, item.revision),
   ]);
