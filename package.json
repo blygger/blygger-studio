@@ -77,7 +77,7 @@
     "@hono/zod-openapi": "^1.6.3",
     "@modelcontextprotocol/server": "2.4.0",
     "@tanstack/db": "1.0.0-rc.1.6",
-    "@tanstack/query-core": "^5.108.4",
+    "@tanstack/query-core": "^5.108.7",
     "@tanstack/query-db-collection": "^1.5.3",
     "@tanstack/react-db": "1.0.0-rc.1.6",
     "@tanstack/react-router": "^1.170.46",
