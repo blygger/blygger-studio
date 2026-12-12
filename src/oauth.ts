@@ -1,5 +1,5 @@
 import { deploymentUrls } from './deployment-urls.ts';
-import { betterAuth } from 'better-auth';
+import { betterAuth, type Session } from 'better-auth';
 import { jwt } from 'better-auth/plugins';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
@@ -9,6 +9,7 @@ import type { Env } from './types.ts';
 import { OWNER_SCOPES, type OwnerAccess } from './permissions.ts';
 import { verifySession, sessionAuthenticatedAt } from './auth.ts';
 import { hex } from './util.ts';
+import { OAuthStorage } from './oauth-storage.ts';
 
 export function authLocations(url: string, env: Env) {
   const { studio: base, issuer, api, mcp } = deploymentUrls(url, env);
@@ -30,6 +31,11 @@ async function grantClaims(env: Env, reference?: string) {
   return { credentialVersion: version, grantExpires: expires, ...(grantId ? { grantId } : {}) };
 }
 const manualBody = z.object({ clientId: z.string(), scope: z.array(z.enum(OWNER_SCOPES)).min(1), resource: z.enum(['api', 'mcp']) }).strict();
+const ownerSessionBody = z.union([
+  z.object({ oauth_query: z.string(), authenticatedAt: z.number().int() }).strict(),
+  z.object({ reuseReplacement: z.literal(true) }).strict(),
+  z.object({}).strict(),
+]);
 
 /** Exported configuration also supplies the native schema generator. */
 export async function betterAuthOptions(url: string, env: Env, manual = false) {
@@ -84,18 +90,58 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
     plugins: [jwt({ jwks: { keyPairConfig: { alg: 'RS256' as const } } }), oauthProvider(oauth), {
       id: 'blygger-owner', endpoints: {
         ownerLoginBudget: createAuthEndpoint('/internal/owner-login-budget', { method: 'POST' }, async ctx => ctx.json({ ok: true })),
-        ownerSession: createAuthEndpoint('/internal/owner-session', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ oauth_query: z.string().optional() }) }, async ctx => {
+        ownerSession: createAuthEndpoint('/internal/owner-session', { method: 'POST', metadata: { SERVER_ONLY: true }, body: ownerSessionBody }, async ctx => {
           await owner(ctx.headers);
           let user = await ctx.context.internalAdapter.findUserById('owner');
           if (!user) {
             try { user = await ctx.context.internalAdapter.createUser({ id: 'owner', name: 'Owner', email: 'owner@blygger.invalid', emailVerified: true }, { method: 'admin' }); }
             catch (error) { user = await ctx.context.internalAdapter.findUserById('owner'); if (!user) throw error; }
           }
-          // Only the password-checked SPA continuation supplies oauth_query.
-          // Ordinary cookie bridges retain the signed owner's original age.
-          const authenticatedAt = ctx.body.oauth_query ? new Date(Date.now()) : await sessionAuthenticatedAt(env, ctx.headers?.get('cookie') ?? undefined);
+          // A password continuation uses the same instant as the new Studio
+          // cookie, with milliseconds for the provider's signed request check.
+          const authenticatedAt = 'authenticatedAt' in ctx.body ? new Date(ctx.body.authenticatedAt) : await sessionAuthenticatedAt(env, ctx.headers?.get('cookie') ?? undefined);
           if (!authenticatedAt) throw new APIError('UNAUTHORIZED');
-          const session = await ctx.context.internalAdapter.createSession(user.id, false, { createdAt: authenticatedAt }, true);
+          // The earlier cookie identifies the browser even if its provider
+          // session expires before the second request arrives. The Studio
+          // password cookie above supplies the current sign-in.
+          const earlierCookie = 'reuseReplacement' in ctx.body && await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+          const replacementKey = earlierCookie
+            ? 'owner-bridge:' + await hashCredential(JSON.stringify([locations.issuer, earlierCookie, authenticatedAt.getTime()]))
+            : null;
+          const findSession = (id: string) => ctx.context.adapter.findOne<Session>({ model: 'session', where: [{ field: 'id', value: id }] });
+          const saved = replacementKey ? await new OAuthStorage(env.DB).get(replacementKey) as string | null : null;
+          let session = saved ? await findSession(saved) : null;
+          if (!session) {
+            const candidate = await ctx.context.internalAdapter.createSession(user.id, false, { createdAt: authenticatedAt }, true);
+            session = candidate;
+            if (replacementKey) {
+              // Tabs can send the same earlier cookie before either response
+              // arrives. Publish one replacement for this browser and sign-in.
+              // Only a session ID is recorded here. The provider holds its cookie.
+              const now = Math.floor(Date.now() / 1000);
+              const selected = await env.DB.prepare(`INSERT INTO oauth_records(key, value, expires) VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = CASE
+                  WHEN oauth_records.expires > ? AND EXISTS (SELECT 1 FROM "session" WHERE id = oauth_records.value)
+                  THEN oauth_records.value ELSE excluded.value END, expires = excluded.expires
+                RETURNING value`)
+                .bind(replacementKey, candidate.id, Math.floor(authenticatedAt.getTime() / 1000) + 30 * 86400, now)
+                .first<{ value: string }>().catch(async error => {
+                  // A lost response can follow a committed write. Keep the
+                  // candidate if a later request can already use it.
+                  const recorded = await env.DB.prepare('SELECT value FROM oauth_records WHERE key = ?')
+                    .bind(replacementKey).first<{ value: string }>().catch(() => undefined);
+                  if (recorded !== undefined && recorded?.value !== candidate.id) {
+                    await ctx.context.internalAdapter.deleteSession(candidate.token).catch(() => undefined);
+                  }
+                  throw error;
+                });
+              if (selected?.value !== candidate.id) {
+                await ctx.context.internalAdapter.deleteSession(candidate.token);
+                session = selected && await findSession(selected.value);
+              }
+            }
+          }
+          if (!session || session.userId !== user.id || session.expiresAt.getTime() <= Date.now()) throw new APIError('UNAUTHORIZED');
           await setSessionCookie(ctx, { user, session });
           return ctx.json({ ok: true });
         }),
@@ -155,14 +201,24 @@ export async function ownerLoginRateLimit(request: Request, env: Env): Promise<R
   const response = await server.handler(new Request(authLocations(request.url, env).issuer + '/internal/owner-login-budget', { method: 'POST', headers, body: '{}' }));
   return response.ok ? null : response;
 }
-export async function ownerHeaders(request: Request, server: Awaited<ReturnType<typeof authorizationServer>>) {
+export async function ownerHeaders(request: Request, server: Awaited<ReturnType<typeof authorizationServer>>, authenticatedAt?: Date) {
   const headers = new Headers(request.headers);
   const session = await server.api.getSession({ headers });
-  if (session?.user.id === 'owner') return { headers, cookies: [] as string[] };
-  const response = await server.api.ownerSession({ headers, body: {}, asResponse: true });
+  // OAuth consent dates the grant from the current password sign-in. A provider
+  // session can outlive the sign-in it was created for. Signed login continuations
+  // retain milliseconds, while the owner cookie records whole seconds.
+  if (session?.user.id === 'owner' && (!authenticatedAt ||
+      Math.floor(new Date(session.session.createdAt).getTime() / 1000) === authenticatedAt.getTime() / 1000)) {
+    return { headers, cookies: [] as string[] };
+  }
+  const body: z.infer<typeof ownerSessionBody> = authenticatedAt ? { reuseReplacement: true } : {};
+  const response = await server.api.ownerSession({ headers, body, asResponse: true });
   if (!response.ok) throw new Error('Owner bridge failed');
   const cookies = response.headers.getSetCookie();
-  headers.set('cookie', [headers.get('cookie'), ...cookies.map(cookie => cookie.split(';')[0])].filter(Boolean).join('; '));
+  const sessionCookies = cookies.map(cookie => cookie.split(';', 1)[0]);
+  const replaced = new Set(sessionCookies.map(cookie => cookie.split('=', 1)[0]));
+  const retained = (headers.get('cookie') ?? '').split(/;\s*/).filter(cookie => cookie && !replaced.has(cookie.split('=', 1)[0]));
+  headers.set('cookie', [...retained, ...sessionCookies].join('; '));
   return { headers, cookies };
 }
 export function bearerChallenge(url: string, env: Env, resource: 'api' | 'mcp', scope = 'owner:read', insufficient = false) {

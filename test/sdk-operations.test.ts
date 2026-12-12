@@ -130,7 +130,7 @@ it("exercises every declared operation through its named SDK method, including a
     ["listRefreshRuns", 200, async client => api.listRefreshRuns({ client })],
     ["listEditorialQueue", 200, async client => api.listEditorialQueue({ client })],
     ["dismissEditorialEntry", 404, async client => api.dismissEditorialEntry({ client, path: { id: "missing-entry" } })],
-    ["editorialAction", 404, async client => api.editorialAction({ client, body: { action: "mark", threads: ["missing-thread"] } })],
+    ["editorialAction", 200, async client => api.editorialAction({ client, body: { action: "mark", threads: ["missing-thread"] } })],
   ];
   expect(cases.map(([name]) => name).sort()).toEqual(Object.keys(routes).sort());
   for (const [name, status, call] of cases) {

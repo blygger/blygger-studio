@@ -50,8 +50,8 @@ export function sessionCookiePath(env: Pick<Env, "MOUNT">): string {
 
 const clearAt = (path: string) => `${COOKIE_NAME}=; Path=${path}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
-export async function issueSessionCookie(env: Env): Promise<string> {
-  const expiry = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
+export async function issueSessionCookie(env: Env, authenticatedAt = Date.now()): Promise<string> {
+  const expiry = Math.floor(authenticatedAt / 1000) + SESSION_SECONDS;
   const sig = await hmacHex(env.COOKIE_SECRET, JSON.stringify(["owner-session-v2", String(expiry), env.OWNER_PASSWORD]));
   const value = `${expiry}.${sig}`;
   return `${COOKIE_NAME}=${value}; Path=${sessionCookiePath(env)}; Max-Age=${SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`;

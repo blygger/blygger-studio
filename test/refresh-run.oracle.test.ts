@@ -62,11 +62,20 @@
  * against the cap, and flags it (plan §8.7; Decision by Venkat Rao (GitHub
  * vgururao), 2026-12-07).
  *
+ * One plan per publication (Kyle Mathews's review of #228): the cap counts the
+ * distinct targets a publication re-sends to, not its quotes, so twenty-one
+ * quotes of one item owe one mention; an import that advances between the
+ * run's plan and its publish makes the run plan the thread again, so the cap,
+ * the counts and the flags describe what was committed; a retained pin without
+ * the quoted passage blocks the thread and puts it on the editorial queue. The
+ * driver records the order of commits as they happen, before it restamps any
+ * clock, and threads may share a publication time, ties going to creation
+ * order whatever order a run was given them in.
+ *
  * Limits: database-only, so a quote whose origin is ahead of our import is not
- * generated. The two-second spacing of
- * a run's publishes is wall-clock and is checked by the e2e run and the first
- * live run, not here. Flags are counted, not read: their contents are the
- * editorial queue oracle's.
+ * generated. The two-second spacing of a run's publishes is not checked here
+ * (open: see the #228 thread). Flags are counted, not read: their contents are
+ * the editorial queue oracle's.
  */
 import { env } from 'cloudflare:test';
 import fc from 'fast-check';
@@ -79,96 +88,123 @@ import { apiJson, login } from './helpers.ts';
 
 // ---- Histories -------------------------------------------------------------
 type Instruction = { op: number; a: number; b: number; flag: boolean };
-const instruction = fc.record({ op: fc.integer({ min: 0, max: 9 }), a: fc.nat(3), b: fc.integer({ min: 0, max: 31 }), flag: fc.boolean() });
+const instruction = fc.record({ op: fc.integer({ min: 0, max: 12 }), a: fc.nat(3), b: fc.integer({ min: 0, max: 63 }), flag: fc.boolean() });
 const histories = fc.array(instruction, { minLength: 1, maxLength: 12 });
 
-type Source = 0 | 1 | 2 | 3 | 4; // 0, 1 own fragments; 2, 3 imported from origin A; 4 imported from origin B
-const SOURCES: Source[] = [0, 1, 2, 3, 4];
-const originOf = (s: Source) => s < 2 ? null : s < 4 ? 'A' : 'B';
+type Source = 0 | 1 | 2 | 3 | 4 | 5; // 0, 1 own fragments; 2, 3, 5 imported from origin A; 4 imported from origin B
+const SOURCES: Source[] = [0, 1, 2, 3, 4, 5];
+const IMPORTS: Source[] = [2, 3, 4, 5];
+const originOf = (s: Source) => s < 2 ? null : s === 4 ? 'B' : 'A';
+const CAPS = [1, 2, 20] as const;
 type Quote = { source: Source; partial: boolean };
 type Action =
-  | { op: 'publish thread'; thread: number; quotes: Quote[] }
+  | { op: 'publish thread'; thread: number; quotes: Quote[]; sameTime: boolean }
   | { op: 'edit thread'; thread: number }
   | { op: 'publish edits'; thread: number }
   | { op: 'withdraw thread'; thread: number }
   | { op: 'republish own'; source: Source; keep: boolean }
   | { op: 'withdraw own'; source: Source }
   | { op: 'import version'; source: Source; keep: boolean }
-  | { op: 'import withdrawal'; source: Source; retain: boolean }
-  | { op: 'run'; limit: number; cap: number; interrupt: number | null; only?: number };
+  | { op: 'import withdrawal'; source: Source; pin: number | null }
+  | { op: 'run'; limit: number; cap: number; interrupt: number | null; only?: number[]; advance?: { thread: number; source: Source } };
 type Plan = { actions: Action[] };
 
 // ---- Model -----------------------------------------------------------------
 // Everything below is predicted from the plan alone.
-type SourceState = { version: number; passage: boolean; gone: boolean; retained: boolean };
+/** `passages[v]`: whether version v holds the passage ("Drop."); `pin`: the version a withdrawn import retains. */
+type SourceState = { version: number; passages: boolean[]; gone: boolean; pin: number | null };
 type ThreadState = { quotes: Quote[]; baked: number[]; dirty: boolean; withdrawn: boolean; at: number; created: number; versions: VersionView[]; edits: number };
 type VersionView = { note: string | null; generated: boolean; quotes: string[]; hashChanged: boolean };
-type State = { sources: SourceState[]; threads: (ThreadState | null)[]; clock: number; created: number };
-const fresh = (): State => ({ sources: SOURCES.map(() => ({ version: 1, passage: true, gone: false, retained: false })), threads: [null, null, null, null], clock: 0, created: 0 });
+type State = { sources: SourceState[]; threads: (ThreadState | null)[]; clock: number; created: number; blocked: Set<number> };
+const fresh = (): State => ({ sources: SOURCES.map(() => ({ version: 1, passages: [true, true], gone: false, pin: null })), threads: [null, null, null, null], clock: 0, created: 0, blocked: new Set() });
 
 type QuoteStatus = 'current' | 'refreshable' | 'retained' | 'source-withdrawn' | 'passage-removed';
-/** The version a republish would bake: an import withdrawn with its v1 pin retained resolves to that pin (§13.4). */
-const held = (s: SourceState) => s.gone && s.retained ? 1 : s.version;
+/** The version a republish would bake: an import withdrawn with a pin retained resolves to that pin (§13.4). */
+const held = (s: SourceState) => s.gone && s.pin !== null ? s.pin : s.version;
 /** A run re-bakes these (plan §8.7): a newer version, or a withdrawn source's retained pin. */
 const REBAKED: readonly QuoteStatus[] = ['refreshable', 'retained'];
 /** A quote against what a republish would bake now (§10.2): withdrawn or gone blocks, a dropped passage blocks, a newer version is refreshable, a retained pin is re-baked. */
 function status(state: State, q: Quote, baked: number): QuoteStatus {
   const s = state.sources[q.source];
-  if (s.gone && s.retained) return baked === 1 ? 'current' : 'retained';
-  if (s.gone) return 'source-withdrawn';
-  if (s.version === baked) return 'current';
-  if (q.partial && !s.passage) return 'passage-removed';
-  return 'refreshable';
+  if (s.gone && s.pin === null) return 'source-withdrawn';
+  const h = held(s);
+  if (h === baked) return 'current';
+  // A republish re-checks a partial quote against whatever it would bake, a retained pin included.
+  const missing = q.partial && !s.passages[h];
+  // An older retained pin is a withdrawal; without the passage it blocks as one (class source-withdrawn).
+  if (s.gone && h < baked) return missing ? 'source-withdrawn' : 'retained';
+  return missing ? 'passage-removed' : 'refreshable';
 }
 const quoteName = (q: Quote, version: number) => `source ${q.source}@v${version}`;
-const quotable = (state: State, q: Quote) => { const s = state.sources[q.source]; return s.gone ? s.retained : !q.partial || s.passage; };
-function bake(state: State, t: ThreadState, note: string | null, generated: boolean, hashChanged: boolean) {
+const quotable = (state: State, q: Quote) => { const s = state.sources[q.source]; return (!s.gone || s.pin !== null) && (!q.partial || s.passages[held(s)]); };
+function bake(state: State, t: ThreadState, note: string | null, generated: boolean, hashChanged: boolean, sameTime = false) {
   t.baked = t.quotes.map(q => held(state.sources[q.source]));
   t.versions.push({ note, generated, quotes: t.quotes.map((q, i) => quoteName(q, t.baked[i])), hashChanged });
-  t.at = ++state.clock;
+  t.at = sameTime ? state.clock : ++state.clock;
 }
 
-type RunView = { threads: number; quotes: number; flags: number; skipped: { thread: string; reason: string; quotes?: string[] }[]; deferred: string[]; errors: string[]; republished: string[]; mentions: Record<string, number> };
-function run(state: State, limit: number, cap: number, interrupt: number | null, only?: number): RunView {
-  const view: RunView = { threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [], republished: [], mentions: {} };
-  // A run for one thread (the Stale Refs row's refresh) considers that thread alone.
-  const order = state.threads.map((t, k) => ({ t, k })).filter(({ t, k }) => t && !t.withdrawn && (only === undefined || k === only)).sort((x, y) => x.t!.at - y.t!.at || x.t!.created - y.t!.created);
+type RunView = {
+  threads: number; quotes: number; flags: number; skipped: { thread: string; reason: string; quotes?: string[] }[]; deferred: string[]; errors: string[];
+  republished: string[]; commits: string[]; mentions: Record<string, Record<string, number>>; blocked: string[];
+};
+function run(state: State, limit: number, cap: number, interrupt: number | null, only?: number[], advance?: { thread: number; source: Source }): RunView {
+  const view: RunView = { threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [], republished: [], commits: [], mentions: {}, blocked: [] };
+  // A run for named threads considers those alone, in run order whatever order it was given them in.
+  const order = state.threads.map((t, k) => ({ t, k })).filter(({ t, k }) => t && !t.withdrawn && (only === undefined || only.includes(k))).sort((x, y) => x.t!.at - y.t!.at || x.t!.created - y.t!.created);
   const sent: Record<string, number> = {}, closed = new Set<string>();
+  let advanced = false;
   for (const { t, k } of order) {
-    const statuses = t!.quotes.map((q, i) => status(state, q, t!.baked[i]));
-    const blocking = t!.quotes.flatMap((q, i) => statuses[i] === 'source-withdrawn' || statuses[i] === 'passage-removed' ? [`source ${q.source}: ${statuses[i]}${originOf(q.source) ? ` from ${originOf(q.source)}` : ''}`] : []);
-    const stale = statuses.filter(s => REBAKED.includes(s)).length;
-    if (blocking.length) { view.skipped.push({ thread: `thread ${k}`, reason: 'blocked', quotes: blocking }); continue; }
-    if (!stale) continue;
-    if (t!.dirty) { view.skipped.push({ thread: `thread ${k}`, reason: 'unpublished edits' }); continue; }
-    if (view.threads === limit) continue;
-    const want: Record<string, number> = {};
-    t!.quotes.forEach((q, i) => { const o = originOf(q.source); if (o && REBAKED.includes(statuses[i])) want[o] = (want[o] ?? 0) + 1; });
-    if (Object.keys(want).some(o => closed.has(o) || (sent[o] ?? 0) + want[o] > cap)) {
-      for (const o of Object.keys(want)) closed.add(o);
-      view.deferred.push(`thread ${k}`); continue;
+    for (;;) {
+      const statuses = t!.quotes.map((q, i) => status(state, q, t!.baked[i]));
+      const blocking = t!.quotes.flatMap((q, i) => statuses[i] === 'source-withdrawn' || statuses[i] === 'passage-removed' ? [`source ${q.source}: ${statuses[i]}${originOf(q.source) ? ` from ${originOf(q.source)}` : ''}`] : []);
+      const stale = statuses.filter(s => REBAKED.includes(s)).length;
+      if (blocking.length) {
+        view.skipped.push({ thread: `thread ${k}`, reason: 'blocked', quotes: blocking });
+        // One open entry per thread: a thread already waiting is not queued again.
+        if (!state.blocked.has(k)) { state.blocked.add(k); view.blocked.push(`thread ${k}`); }
+        break;
+      }
+      if (!stale) break;
+      if (t!.dirty) { view.skipped.push({ thread: `thread ${k}`, reason: 'unpublished edits' }); break; }
+      if (view.threads === limit) break;
+      // One mention per distinct target: repeated quotes of one item owe one.
+      const targets: Record<string, Set<Source>> = {};
+      t!.quotes.forEach((q, i) => { const o = originOf(q.source); if (o && REBAKED.includes(statuses[i])) (targets[o] ??= new Set()).add(q.source); });
+      if (Object.keys(targets).some(o => closed.has(o) || (sent[o] ?? 0) + targets[o].size > cap)) {
+        for (const o of Object.keys(targets)) closed.add(o);
+        view.deferred.push(`thread ${k}`); break;
+      }
+      // The owner edits the thread while the run is at it: its republish fails on the revision, and the edit stays.
+      if (k === interrupt) { t!.dirty = true; t!.edits++; view.errors.push(`thread ${k}`); break; }
+      // An import advances between the plan and the publish: a thread that quotes it is planned again.
+      if (advance && advance.thread === k && !advanced) {
+        advanced = true;
+        const s = state.sources[advance.source]; s.version++; s.passages[s.version] = s.passages[s.version - 1];
+        if (t!.quotes.some(q => q.source === advance.source)) continue;
+      }
+      for (const [o, ids] of Object.entries(targets)) sent[o] = (sent[o] ?? 0) + ids.size;
+      view.threads++; view.quotes += stale; view.flags += stale; view.republished.push(`thread ${k}`); view.commits.push(`thread ${k}`);
+      const per = Object.fromEntries(Object.entries(targets).map(([o, ids]) => [o, ids.size]));
+      if (Object.keys(per).length) view.mentions[`thread ${k}`] = per;
+      state.blocked.delete(k);
+      bake(state, t!, `Quotes refreshed: ${stale}`, true, false);
+      break;
     }
-    // The owner edits the thread while the run is at it: its republish fails on the revision, and the edit stays.
-    if (k === interrupt) { t!.dirty = true; t!.edits++; view.errors.push(`thread ${k}`); continue; }
-    for (const [o, n] of Object.entries(want)) sent[o] = (sent[o] ?? 0) + n;
-    view.threads++; view.quotes += stale; view.flags += stale; view.republished.push(`thread ${k}`);
-    bake(state, t!, `Quotes refreshed: ${stale}`, true, false);
   }
-  view.mentions = sent;
   return view;
 }
 
 type Expected = { runs: RunView[]; threads: Record<string, VersionView[]> };
 function apply(state: State, action: Action, runs: RunView[]): void {
   switch (action.op) {
-    case 'publish thread': { const t: ThreadState = { quotes: action.quotes, baked: [], dirty: false, withdrawn: false, at: 0, created: ++state.created, versions: [], edits: 0 }; state.threads[action.thread] = t; bake(state, t, null, false, true); break; }
+    case 'publish thread': { const t: ThreadState = { quotes: action.quotes, baked: [], dirty: false, withdrawn: false, at: 0, created: ++state.created, versions: [], edits: 0 }; state.threads[action.thread] = t; bake(state, t, null, false, true, action.sameTime); break; }
     case 'edit thread': state.threads[action.thread]!.dirty = true; state.threads[action.thread]!.edits++; break;
-    case 'publish edits': { const t = state.threads[action.thread]!; t.dirty = false; bake(state, t, null, false, true); break; }
-    case 'withdraw thread': state.threads[action.thread]!.withdrawn = true; break;
-    case 'republish own': case 'import version': { const s = state.sources[action.source]; s.version++; s.passage = action.keep; break; }
+    case 'publish edits': { const t = state.threads[action.thread]!; t.dirty = false; state.blocked.delete(action.thread); bake(state, t, null, false, true); break; }
+    case 'withdraw thread': state.threads[action.thread]!.withdrawn = true; state.blocked.delete(action.thread); break;
+    case 'republish own': case 'import version': { const s = state.sources[action.source]; s.version++; s.passages[s.version] = action.keep; break; }
     case 'withdraw own': state.sources[action.source].gone = true; break;
-    case 'import withdrawal': { const s = state.sources[action.source]; s.version++; s.gone = true; s.retained = action.retain; break; }
-    case 'run': runs.push(run(state, action.limit, action.cap, action.interrupt, action.only)); break;
+    case 'import withdrawal': { const s = state.sources[action.source]; s.version++; s.passages[s.version] = false; s.gone = true; s.pin = action.pin; break; }
+    case 'run': runs.push(run(state, action.limit, action.cap, action.interrupt, action.only, action.advance)); break;
   }
 }
 function model({ actions }: Plan): Expected {
@@ -180,22 +216,39 @@ function model({ actions }: Plan): Expected {
 /** An instruction decoded against the tracked state into a legal action, or dropped. */
 function decode(ins: Instruction, state: State): Action | null {
   const thread = ins.a, t = state.threads[thread];
-  const source = SOURCES[ins.b % 5], own = source < 2, live = t && !t.withdrawn;
+  const source = SOURCES[ins.b % 6], own = source < 2, live = t && !t.withdrawn, s = state.sources[source];
+  const publish = (quotes: Quote[], sameTime: boolean): Action | null => {
+    const ok = quotes.filter(q => quotable(state, q));
+    return !t && ok.length ? { op: 'publish thread', thread, quotes: ok, sameTime: sameTime && state.created > 0 } : null;
+  };
   switch (ins.op) {
-    case 0: {
-      if (t) return null;
-      const quotes = SOURCES.filter(s => ins.b & (1 << s)).map(s => ({ source: s, partial: ins.flag && s % 2 === 0 })).filter(q => quotable(state, q));
-      return quotes.length ? { op: 'publish thread', thread, quotes } : null;
+    case 0: return publish(SOURCES.filter(x => ins.b & (1 << x)).map(x => ({ source: x, partial: ins.flag && x % 2 === 0 })), false);
+    case 1: return !s.gone ? (own ? { op: 'republish own', source, keep: ins.flag } : { op: 'import version', source, keep: ins.flag }) : null;
+    case 2: return !s.gone ? (own ? { op: 'republish own', source, keep: true } : { op: 'import version', source, keep: true }) : null;
+    case 3: {
+      if (s.gone || !ins.flag) return null;
+      if (own) return { op: 'withdraw own', source };
+      // (b >> 3) % 3: no pin, the v1 pin, or the version before the current one.
+      const pick = (ins.b >> 3) % 3, pin = pick === 0 ? null : pick === 1 ? 1 : Math.max(1, s.version - 1);
+      return { op: 'import withdrawal', source, pin };
     }
-    case 1: return own && !state.sources[source].gone ? { op: 'republish own', source, keep: ins.flag } : !own && !state.sources[source].gone ? { op: 'import version', source, keep: ins.flag } : null;
-    case 2: return own && !state.sources[source].gone ? { op: 'republish own', source, keep: true } : !own && !state.sources[source].gone ? { op: 'import version', source, keep: true } : null;
-    case 3: return !state.sources[source].gone && ins.flag ? (own ? { op: 'withdraw own', source } : { op: 'import withdrawal', source, retain: ins.b >= 16 }) : null;
     case 4: return live ? { op: 'edit thread', thread } : null;
     case 5: return live && t.dirty && t.quotes.every(q => quotable(state, q)) ? { op: 'publish edits', thread } : null;
     case 6: return live && ins.flag ? { op: 'withdraw thread', thread } : null;
-    case 7: return { op: 'run', limit: 1 + (ins.b % 3), cap: 1 + (ins.a % 2), interrupt: null };
-    case 9: return t ? { op: 'run', limit: 1 + (ins.b % 3), cap: 2, interrupt: null, only: thread } : null;
+    case 7: return { op: 'run', limit: 1 + (ins.b % 3), cap: CAPS[ins.a % 3], interrupt: null };
     case 8: return live ? { op: 'run', limit: 1 + (ins.b % 3), cap: 2, interrupt: thread } : null;
+    case 9: {
+      // Named threads (bitmask), in an order the flag can reverse.
+      const named = [0, 1, 2, 3].filter(k => state.threads[k] && ins.b & (1 << k));
+      return named.length ? { op: 'run', limit: 3, cap: CAPS[(ins.b >> 4) % 3], interrupt: null, only: ins.flag ? named.reverse() : named } : null;
+    }
+    // One imported item quoted 2, 20 or 21 times.
+    case 10: return publish(Array.from({ length: [2, 20, 21][(ins.b >> 2) % 3] }, () => ({ source: IMPORTS[ins.b % 4], partial: false })), ins.flag);
+    case 11: {
+      const moved = IMPORTS[ins.b % 4];
+      return live && !state.sources[moved].gone ? { op: 'run', limit: 3, cap: CAPS[(ins.b >> 2) % 3], interrupt: null, advance: { thread, source: moved } } : null;
+    }
+    case 12: return publish(SOURCES.filter(x => ins.b & (1 << x)).map(x => ({ source: x, partial: false })), true);
   }
   return null;
 }
@@ -208,13 +261,15 @@ function resolve(history: Instruction[]): Plan {
 // ---- Driver ----------------------------------------------------------------
 let historyCount = 0;
 const sourceText = (v: number, passage: boolean) => passage ? `Keep v${v}. Drop.` : `Keep v${v}.`;
+/** A fixture step that did not complete: not evidence about the run. */
+class FixtureError extends Error {}
 const T0 = Date.parse('2026-01-01T00:00:00Z');
 
 async function driver({ actions }: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const n = ++historyCount, cookie = await login();
   const ok = async (method: string, path: string, body?: unknown) => {
     const res = await apiJson(cookie, method, `/blyg/api${path}`, body);
-    if (res.status >= 300) throw new Error(`${method} ${path}: ${res.status} ${JSON.stringify(res.json)}`);
+    if (res.status >= 300) throw new FixtureError(`${method} ${path}: ${res.status} ${JSON.stringify(res.json)}`);
     return res.json;
   };
   const deferred: Promise<unknown>[] = [];
@@ -261,34 +316,56 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
           const text = sourceText(state.sources[action.source].version + 1, action.keep);
           await env.DB.prepare("UPDATE imported_items SET version = version + 1, content_md = ?, content_html = ? WHERE subscription_id = ? AND remote_id = ?").bind(text, `<p>${text}</p>`, subOf(action.source), ids[action.source]).run(); break;
         }
-        case 'import withdrawal':
-          // A retained tombstone keeps its pinned v1's bytes (0.2 §13.4).
+        case 'import withdrawal': {
+          // A retained tombstone keeps its pinned version's bytes (0.2 §13.4).
+          const keep = action.pin === null ? '' : sourceText(action.pin, state.sources[action.source].passages[action.pin]);
           await env.DB.prepare("UPDATE imported_items SET state = 'tombstone', version = version + 1, pinned_version_retained = ?, content_md = ?, content_html = ? WHERE subscription_id = ? AND remote_id = ?")
-            .bind(action.retain ? 1 : null, action.retain ? sourceText(1, true) : '', action.retain ? `<p>${sourceText(1, true)}</p>` : '', subOf(action.source), ids[action.source]).run(); break;
+            .bind(action.pin, keep, keep ? `<p>${keep}</p>` : '', subOf(action.source), ids[action.source]).run(); break;
+        }
         case 'run': {
           const before = new Map<number, number>();
           for (const [k, id] of threads.entries()) if (id) before.set(k, (await env.DB.prepare("SELECT version FROM items WHERE id = ?").bind(id).first<{ version: number }>())!.version);
           // A mention is re-sent when its row's target version changes (§15.2); a republish restamps every row's version.
           const targetBefore = new Map((await env.DB.prepare("SELECT item_id || ' ' || target AS k, target_version FROM mentions_out").all<{ k: string; target_version: number | null }>()).results.map(r => [r.k, r.target_version] as const));
           const production = refreshRepublisher(context), interrupted = action.interrupt === null ? null : threads[action.interrupt];
-          const republish: Republish = async (item, note) => {
+          const advanceAt = action.advance ? threads[action.advance.thread] : null;
+          let advanced = false;
+          const commits: string[] = [];
+          const republish: Republish = async (item, note, expect) => {
             if (item.id === interrupted) { const t = state.threads[action.interrupt!]!; await ok('PATCH', `/items/${item.id}`, { contentMd: threadText(action.interrupt!, t.quotes, t.edits + 1) }); }
-            return production(item, note);
+            if (item.id === advanceAt && !advanced) {
+              // The import moves after the run planned this publication and before it commits.
+              advanced = true;
+              const s = state.sources[action.advance!.source], text = sourceText(s.version + 1, s.passages[s.version]);
+              await env.DB.prepare('UPDATE imported_items SET version = version + 1, content_md = ?, content_html = ? WHERE subscription_id = ? AND remote_id = ?').bind(text, `<p>${text}</p>`, subOf(action.advance!.source), ids[action.advance!.source]).run();
+            }
+            const outcome = await production(item, note, expect);
+            // The commit order, as it happens: before the driver restamps any clock.
+            if (outcome.ok) commits.push(item.id);
+            return outcome;
           };
-          const record = await runQuoteRefresh(env.DB, { trigger: 'manual', limit: action.limit, mentionCap: action.cap, now: () => new Date(), ...(action.only === undefined ? {} : { threads: [threads[action.only]!] }) }, republish);
+          const record = await runQuoteRefresh(env.DB, { trigger: 'manual', limit: action.limit, mentionCap: action.cap, now: () => new Date(), ...(action.only === undefined ? {} : { threads: action.only.map(k => threads[k]!) }) }, republish);
           const stored = (await listRefreshRuns(env.DB, 1))[0];
           await Promise.all(deferred.splice(0));
           const name = new Map<string, string>(threads.flatMap((id, k) => id ? [[id, `thread ${k}`] as const] : []));
-          const republished: number[] = [], mentions: Record<string, number> = {};
+          const republished: number[] = [], mentions: Record<string, Record<string, number>> = {};
           for (const [k, id] of threads.entries()) {
             if (!id) continue;
             const now = (await env.DB.prepare("SELECT version FROM items WHERE id = ?").bind(id).first<{ version: number }>())!.version;
             if (now === before.get(k)) continue;
             republished.push(k);
+            // Newly queued or requeued targets of this publication, by origin.
             const rows = await env.DB.prepare("SELECT target, target_version FROM mentions_out WHERE item_id = ? AND version = ?").bind(id, now).all<{ target: string; target_version: number | null }>();
-            for (const { target, target_version } of rows.results) { if (targetBefore.has(`${id} ${target}`) && targetBefore.get(`${id} ${target}`) === target_version) continue; const o = target.startsWith(origins.A) ? 'A' : target.startsWith(origins.B) ? 'B' : 'other'; mentions[o] = (mentions[o] ?? 0) + 1; }
+            for (const { target, target_version } of rows.results) {
+              if (targetBefore.has(`${id} ${target}`) && targetBefore.get(`${id} ${target}`) === target_version) continue;
+              const o = target.startsWith(origins.A) ? 'A' : target.startsWith(origins.B) ? 'B' : 'other';
+              (mentions[`thread ${k}`] ??= {})[o] = (mentions[`thread ${k}`]?.[o] ?? 0) + 1;
+            }
           }
+          const blocked = (await env.DB.prepare("SELECT thread_id FROM editorial_queue WHERE run_id = ? AND kind = 'blocked'").bind(record.id).all<{ thread_id: string }>()).results.map(r => name.get(r.thread_id) ?? r.thread_id).sort();
           observe(`run ${runIndex} record`, viewOf(record, name, sourceName, origins));
+          observe(`run ${runIndex} commits`, commits.map(id => name.get(id) ?? id));
+          observe(`run ${runIndex} blocked entries`, blocked);
           // The stored run is the returned one, every field: ids and times included, compared as a relation.
           observe(`run ${runIndex} stored`, canonical(stored) === canonical(record));
           observe(`run ${runIndex} republished`, republished.map(k => `thread ${k}`));
@@ -314,7 +391,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
       }));
     }
     observe('thread versions', views);
-  } catch (error) { observe('operation error', error instanceof Error ? error.message : String(error)); }
+  } catch (error) { observe(error instanceof FixtureError ? 'fixture error' : 'runtime error', error instanceof Error ? error.message : String(error)); }
 }
 
 /** A record as JSON with its keys sorted, so two records with the same fields compare equal. */
@@ -327,17 +404,20 @@ function viewOf(record: RefreshRun, name: Map<string, string>, sourceName: Map<s
     threads: record.threads, quotes: record.quotes, flags: record.flags,
     skipped: record.skipped.map(s => ({ thread: name.get(s.thread) ?? s.thread, reason: s.reason, ...(s.quotes ? { quotes: s.quotes.map(q => `${sourceName.get(q.id) ?? q.id}: ${q.class}${from(q.origin)}`) } : {}) })),
     deferred: record.deferred.map(id => name.get(id) ?? id),
-    errors: record.errors.map(e => name.get(e.thread) ?? e.thread),
+    // A recorded error names its thread and says why.
+    errors: record.errors.map(e => (name.get(e.thread) ?? e.thread) + (e.error ? '' : ' (no reason given)')),
   };
 }
 
 // ---- Check -----------------------------------------------------------------
-const PICKS = 'picks', SAME = 'same as a manual refresh', NEVER = 'never forced', RECORD = 'the record is the truth', BOUND = 'mention bound';
+const PICKS = 'picks', SAME = 'same as a manual refresh', NEVER = 'never forced', RECORD = 'the record is the truth', BOUND = 'mention bound', FIXTURE = 'fixture';
 const value = (trace: readonly Observation[], checkpoint: string) => trace.find(o => o.checkpoint === checkpoint)?.value;
 
 function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
-  const error = value(trace, 'operation error');
-  if (error !== undefined) return violation('operation error', `the history could not be built: ${String(error)}`, PICKS);
+  const fixture = value(trace, 'fixture error');
+  if (fixture !== undefined) return violation('fixture error', `the history could not be built: ${String(fixture)}`, FIXTURE);
+  const runtime = value(trace, 'runtime error');
+  if (runtime !== undefined) return violation('runtime error', `production threw: ${String(runtime)}`, RECORD);
   for (const [i, run] of expected.runs.entries()) {
     const republished = value(trace, `run ${i} republished`) as string[];
     const record = value(trace, `run ${i} record`) as ReturnType<typeof viewOf>;
@@ -347,14 +427,21 @@ function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
     if (never) return never;
     const picks = differs(`run ${i} republished`, PICKS, republished, [...run.republished].sort());
     if (picks) return picks;
+    // Oldest live version first, creation order breaking a tie, as committed.
+    const order = differs(`run ${i} commits`, PICKS, value(trace, `run ${i} commits`), run.commits);
+    if (order) return order;
     const skipped = differs(`run ${i} record`, NEVER, record.skipped, run.skipped);
     if (skipped) return skipped;
     const counts = differs(`run ${i} record`, RECORD, { threads: record.threads, quotes: record.quotes, flags: record.flags, deferred: record.deferred, errors: record.errors }, { threads: run.threads, quotes: run.quotes, flags: run.flags, deferred: run.deferred, errors: run.errors });
     if (counts) return counts;
     const stored = differs(`run ${i} stored`, RECORD, value(trace, `run ${i} stored`), true, 'the stored run differs from the one returned');
     if (stored) return stored;
-    const mentions = value(trace, `run ${i} mentions`) as Record<string, number>;
-    const over = Object.entries(mentions).filter(([, n]) => n > (_plan.actions.filter(a => a.op === 'run')[i] as { cap: number }).cap);
+    const blocked = differs(`run ${i} blocked entries`, NEVER, value(trace, `run ${i} blocked entries`), [...run.blocked].sort());
+    if (blocked) return blocked;
+    const mentions = value(trace, `run ${i} mentions`) as Record<string, Record<string, number>>;
+    const totals: Record<string, number> = {};
+    for (const per of Object.values(mentions)) for (const [o, n] of Object.entries(per)) totals[o] = (totals[o] ?? 0) + n;
+    const over = Object.entries(totals).filter(([, n]) => n > (_plan.actions.filter(a => a.op === 'run')[i] as { cap: number }).cap);
     const bound = differs(`run ${i} mentions`, BOUND, over, [], 'an origin was sent more mentions than the cap');
     if (bound) return bound;
     const sent = differs(`run ${i} mentions`, BOUND, mentions, run.mentions);
@@ -364,12 +451,30 @@ function check(_plan: Plan, trace: readonly Observation[], expected: Expected) {
 }
 
 // ---- Reach -----------------------------------------------------------------
-const STATES = ['retained pin re-baked', 'at the cap exactly', 'republish interrupted', 'blocked import', 'republished by a run', 'two threads in one run', 'limit reached', 'deferred by the cap', 'origin closed for a fitting thread', 'skipped for edits', 'blocked by a withdrawn source', 'blocked by a dropped passage', 'second run picks up', 'own and imported refreshed together', 'one thread refreshed alone', 'a run for one thread leaves the rest'];
+const STATES = ['twenty-one quotes of one target under a cap of twenty', 'repeated quotes of one target', 'distinct targets over the cap', 'distinct targets at the cap', 'retained pin without the passage blocked', 'import advanced before the commit', 'advance pushes a thread over the cap', 'equal publication times', 'named run in reverse order', 'retained pin re-baked', 'at the cap exactly', 'republish interrupted', 'blocked import', 'republished by a run', 'two threads in one run', 'limit reached', 'deferred by the cap', 'origin closed for a fitting thread', 'skipped for edits', 'blocked by a withdrawn source', 'blocked by a dropped passage', 'second run picks up', 'own and imported refreshed together', 'one thread refreshed alone', 'a run for one thread leaves the rest'];
 function reached(_plan: Plan, _trace: readonly Observation[], expected: Expected) {
   const out = new Set<string>();
-  const plan = _plan.actions.filter(a => a.op === 'run') as { limit: number; cap: number; only?: number }[];
+  const plan = _plan.actions.filter(a => a.op === 'run') as { limit: number; cap: number; only?: number[] }[];
+  const runs = _plan.actions.filter(a => a.op === 'run') as Extract<Action, { op: 'run' }>[];
+  const publishes = _plan.actions.filter(a => a.op === 'publish thread') as Extract<Action, { op: 'publish thread' }>[];
+  if (publishes.some(p => p.sameTime)) out.add('equal publication times');
   for (const [i, run] of expected.runs.entries()) {
-    if (Object.values(run.mentions).some(n => n === plan[i].cap)) out.add('at the cap exactly');
+    const totals: Record<string, number> = {};
+    for (const per of Object.values(run.mentions)) for (const [o, n] of Object.entries(per)) totals[o] = (totals[o] ?? 0) + n;
+    if (Object.values(totals).some(n => n === plan[i].cap)) out.add('at the cap exactly');
+    if (Object.values(run.mentions).some(per => Object.values(per).some(n => n >= 2))) out.add('distinct targets at the cap');
+    for (const k of run.republished) {
+      const p = publishes.find(x => `thread ${x.thread}` === k);
+      if (p && p.quotes.length >= 2 && new Set(p.quotes.map(q => q.source)).size === 1) out.add('repeated quotes of one target');
+      if (p && p.quotes.length === 21 && plan[i].cap === 20) out.add('twenty-one quotes of one target under a cap of twenty');
+    }
+    if (run.deferred.some(k => { const p = publishes.find(x => `thread ${x.thread}` === k); return p && new Set(p.quotes.filter(q => originOf(q.source)).map(q => q.source)).size > plan[i].cap; })) out.add('distinct targets over the cap');
+    if (run.skipped.some(s => s.quotes?.some(q => q.includes('source-withdrawn') && q.includes(' from '))) && run.blocked.length) out.add('retained pin without the passage blocked');
+    if (runs[i].advance) {
+      out.add('import advanced before the commit');
+      if (run.deferred.includes(`thread ${runs[i].advance!.thread}`)) out.add('advance pushes a thread over the cap');
+    }
+    if (runs[i].only && runs[i].only!.length >= 2 && runs[i].only!.some((k, j) => j && k < runs[i].only![j - 1]) && run.commits.length >= 2) out.add('named run in reverse order');
     if (run.errors.length) out.add('republish interrupted');
     if (run.skipped.some(s => s.quotes?.some(q => q.includes(' from ')))) out.add('blocked import');
     if (run.republished.length) out.add('republished by a run');
@@ -382,7 +487,7 @@ function reached(_plan: Plan, _trace: readonly Observation[], expected: Expected
     if (run.skipped.some(s => s.quotes?.some(q => q.includes('passage-removed')))) out.add('blocked by a dropped passage');
     if (i > 0 && run.republished.length) out.add('second run picks up');
     if (plan[i].only !== undefined && run.republished.length) out.add('one thread refreshed alone');
-    if (plan[i].only !== undefined && expected.runs.slice(i + 1).some(r => r.republished.some(t => t !== `thread ${plan[i].only}`))) out.add('a run for one thread leaves the rest');
+    if (plan[i].only?.length === 1 && expected.runs.slice(i + 1).some(r => r.republished.some(t => t !== `thread ${plan[i].only![0]}`))) out.add('a run for one thread leaves the rest');
   }
   for (const versions of Object.values(expected.threads)) for (const [j, v] of versions.entries()) {
     if (v.generated && v.quotes.length >= 2) out.add('own and imported refreshed together');
@@ -392,9 +497,13 @@ function reached(_plan: Plan, _trace: readonly Observation[], expected: Expected
 }
 
 // ---- Constructed histories -------------------------------------------------
-// op 0 publish (b: source bitmask), 1 new source version (flag: keep passage), 4 edit, 5 publish edits, 3 withdraw source, 7 run (b%3+1 limit, a%2+1 cap), 9 run for thread a alone.
+// op 0 publish (b: source bitmask; flag makes even sources partial), 1 new source version b%6 (flag: keep passage), 2 the same keeping it,
+// 3 withdraw source b%6 (flag; an import's pin by (b>>3)%3: none, v1, the version before), 4 edit, 5 publish edits, 6 withdraw thread,
+// 7 run (b%3+1 limit, CAPS[a%3] cap), 8 run interrupted at thread a, 9 run for named threads (b bitmask, flag reverses, CAPS[(b>>4)%3]),
+// 10 thread a quoting IMPORTS[b%4] 2/20/21 times by (b>>2)%3 (flag: same time), 11 run whose import IMPORTS[b%4] advances before
+// thread a commits (CAPS[(b>>2)%3]), 12 publish at the same time as the last publish (b bitmask).
 const I = (op: number, a: number, b: number, flag: boolean): Instruction => ({ op, a, b, flag });
-const RUN = (limit: number, cap: number) => I(7, cap - 1, limit - 1, false);
+const RUN = (limit: number, cap: (typeof CAPS)[number]) => I(7, CAPS.indexOf(cap), limit - 1, false);
 const constructed = [
   { name: 'one own and one imported quote refreshed', enters: ['republished by a run', 'own and imported refreshed together'], build: () => [I(0, 0, 5, false), I(1, 0, 0, true), I(1, 0, 2, true), RUN(1, 2)] },
   { name: 'limit of one over two stale threads, then a second run', enters: ['republished by a run', 'limit reached', 'second run picks up'], build: () => [I(0, 0, 1, false), I(0, 1, 2, false), I(1, 0, 0, true), I(1, 0, 1, true), RUN(1, 1), RUN(1, 1)] },
@@ -402,7 +511,7 @@ const constructed = [
   { name: 'cap of one: the second thread on origin A waits, and so does the third', enters: ['deferred by the cap', 'origin closed for a fitting thread'], build: () => [I(0, 0, 12, false), I(0, 1, 4, false), I(0, 2, 8, false), I(1, 0, 2, true), I(1, 0, 3, true), RUN(3, 1)] },
   { name: 'edited thread skipped', enters: ['skipped for edits'], build: () => [I(0, 0, 1, false), I(4, 0, 1, false), I(1, 0, 0, true), RUN(1, 1)] },
   // Source 2 moves to v2, the thread bakes it, then the origin withdraws it keeping v1: the run re-bakes v1 and re-sends its mention.
-  { name: 'withdrawn with v1 retained', enters: ['retained pin re-baked', 'republished by a run'], build: () => [I(1, 0, 2, true), I(0, 0, 4, false), I(3, 0, 17, true), RUN(1, 2)] },
+  { name: 'withdrawn with v1 retained', enters: ['retained pin re-baked', 'republished by a run'], build: () => [I(1, 0, 2, true), I(0, 0, 4, false), I(3, 0, 8, true), RUN(1, 2)] },
   { name: 'two threads on one origin, cap of one', enters: ['deferred by the cap', 'at the cap exactly'], build: () => [I(0, 0, 4, false), I(0, 1, 8, false), I(1, 0, 2, true), I(1, 0, 3, true), RUN(2, 1)] },
   { name: 'one quote each on two origins, cap of one', enters: ['at the cap exactly', 'two threads in one run'], build: () => [I(0, 0, 4, false), I(0, 1, 16, false), I(1, 0, 2, true), I(1, 0, 4, true), RUN(2, 1)] },
   { name: 'edited while the run republishes it', enters: ['republish interrupted', 'skipped for edits'], build: () => [I(0, 0, 1, false), I(1, 0, 0, true), I(8, 0, 0, false), RUN(1, 1)] },
@@ -410,6 +519,12 @@ const constructed = [
   // Two stale threads; a run for the newer one republishes it alone, and the next whole run takes the older.
   { name: 'a run for one thread, then a whole run', enters: ['one thread refreshed alone', 'a run for one thread leaves the rest', 'second run picks up'], build: () => [I(0, 0, 1, false), I(0, 1, 2, false), I(1, 0, 0, true), I(1, 0, 1, true), I(9, 1, 2, false), RUN(3, 2)] },
   { name: 'source withdrawn and passage dropped', enters: ['blocked by a withdrawn source', 'blocked by a dropped passage'], build: () => [I(0, 0, 1, true), I(0, 1, 2, false), I(1, 0, 0, false), I(3, 0, 1, true), RUN(2, 1)] },
+  { name: 'twenty-one quotes of one target at a cap of twenty', enters: ['twenty-one quotes of one target under a cap of twenty', 'repeated quotes of one target', 'republished by a run'], build: () => [I(10, 0, 8, false), I(2, 0, 2, false), RUN(1, 20)] },
+  { name: 'distinct targets at and over the cap', enters: ['distinct targets at the cap', 'distinct targets over the cap', 'at the cap exactly', 'deferred by the cap'], build: () => [I(0, 0, 12, false), I(0, 1, 44, false), I(2, 0, 2, false), I(2, 0, 3, false), I(2, 0, 5, false), RUN(2, 2)] },
+  // Source 2: v2 drops the passage, v3 restores it, the thread quotes v3's passage, the origin withdraws keeping v2.
+  { name: 'a retained pin without the quoted passage', enters: ['retained pin without the passage blocked', 'blocked import', 'blocked by a withdrawn source'], build: () => [I(1, 0, 2, false), I(1, 0, 2, true), I(0, 0, 4, true), I(3, 0, 20, true), RUN(1, 1)] },
+  { name: 'an import advances between plan and commit at the cap', enters: ['import advanced before the commit', 'advance pushes a thread over the cap', 'deferred by the cap'], build: () => [I(0, 0, 12, false), I(2, 0, 2, false), I(11, 0, 1, false)] },
+  { name: 'equal times, a named run in reverse order', enters: ['equal publication times', 'named run in reverse order', 'two threads in one run'], build: () => [I(0, 0, 1, false), I(12, 1, 2, false), I(1, 0, 0, true), I(1, 0, 1, true), I(9, 0, 3, true)] },
 ];
 
 oracleProperty({
@@ -418,7 +533,7 @@ oracleProperty({
   law: {
     statement: 'For every history of own and imported source versions and withdrawals, thread publishes, edits and withdrawals, and runs with a limit and a mention cap, over every thread or one named thread: each run republishes exactly the eligible threads (of those it was given) it reaches oldest live version first until the limit, passing over threads deferred by the cap (picks); every version it publishes keeps the content_hash, bakes its re-baked quotes (newer versions, and retained pins of withdrawn sources) at the version held now and carries the generated note "Quotes refreshed: k" (same as a manual refresh); no skipped thread is republished and the record lists each skipped thread once, blocked ones with each blocking quote\'s class (never forced); the record\'s counts, deferred list and errors equal what the run did, and the stored run equals the returned one (the record is the truth); and no origin is queued more than the cap\'s mentions (mention bound).',
     authority: 'blygger-spec docs/quote-refresh-plan.md §3.2, §3.4, §8.7, §9.1, §9.6; decision #121 with Fable\'s amendment (no flag state in the note); Decision by Venkat Rao (GitHub vgururao), 2026-12-07: laws 1–4 and 6, order by live version, flags not judged until the decision model is built; retained pins re-baked, counted and flagged as §8.7 says.',
-    limits: 'Database-only: no quote behind its origin. The two-second spacing between a run\'s publishes is wall-clock and is checked by the e2e run and the first live run. Flags are counted here; their contents are the editorial queue oracle\'s. Two own fragments, three imported items on two origins, four threads, twelve instructions; limits 1–3, caps 1–2.',
+    limits: 'Database-only: no quote behind its origin. Flags are counted here; their contents are the editorial queue oracle\'s. Two own fragments, four imported items on two origins, four threads, twelve instructions; limits 1–3, caps 1, 2 and 20. The two-second spacing between a run\'s publishes is not checked (open on #228).',
   },
   histories: { arbitrary: histories, runs: 6, fixedSeeds: [20261207], states: STATES, constructed },
   resolve, model, driver, reached, check, timeout: 90_000,
@@ -427,6 +542,10 @@ oracleProperty({
     { name: 'a refresh without the generated mark', law: SAME, history: { constructed: 'one own and one imported quote refreshed' }, corrupt: trace => trace.map(o => o.checkpoint === 'thread versions' ? { ...o, value: Object.fromEntries(Object.entries(o.value as Record<string, VersionView[]>).map(([k, vs]) => [k, vs.map(v => ({ ...v, generated: false }))])) } : o) },
     { name: 'an edited thread republished', law: NEVER, history: { constructed: 'edited thread skipped' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 republished' ? { ...o, value: ['thread 0'] } : o) },
     { name: 'a quote counted twice', law: RECORD, history: { constructed: 'one own and one imported quote refreshed' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 record' ? { ...o, value: { ...(o.value as object), quotes: 3 } } : o) },
-    { name: 'two mentions to an origin capped at one', law: BOUND, history: { constructed: 'cap of one: the second thread on origin A waits, and so does the third' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 mentions' ? { ...o, value: { A: 2 } } : o) },
+    { name: 'two mentions to an origin capped at one', law: BOUND, history: { constructed: 'cap of one: the second thread on origin A waits, and so does the third' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 mentions' ? { ...o, value: { 'thread 0': { A: 2 } } } : o) },
+    { name: 'commits in reverse order', law: PICKS, history: { constructed: 'equal times, a named run in reverse order' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 commits' ? { ...o, value: [...(o.value as string[])].reverse() } : o) },
+    { name: 'a budget that counts quotes, not targets', law: PICKS, history: { constructed: 'twenty-one quotes of one target at a cap of twenty' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 republished' ? { ...o, value: [] } : o) },
+    { name: 'a missing passage treated as publishable', law: NEVER, history: { constructed: 'a retained pin without the quoted passage' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 republished' ? { ...o, value: ['thread 0'] } : o) },
+    { name: 'a record taken from the plan before the import moved', law: RECORD, history: { constructed: 'an import advances between plan and commit at the cap' }, corrupt: trace => trace.map(o => o.checkpoint === 'run 0 record' ? { ...o, value: { ...(o.value as object), threads: 1, quotes: 1, flags: 1, deferred: [] } } : o) },
   ],
 });

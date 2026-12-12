@@ -1,7 +1,7 @@
 # Blygger SDK
 
 JavaScript and TypeScript client for the private Studio API, generated with
-Hey API. It runs in browsers, Node.js 22+, and Cloudflare Workers using native
+Hey API. It runs in browsers, Node.js 22.24.0+, and Cloudflare Workers using native
 Fetch, File, and Blob APIs. No Node stream shim or framework is required.
 
 Download `blygger-sdk-SDK_VERSION.tgz` from a
@@ -136,7 +136,7 @@ failures, and preserves network/abort errors.
 ## Generation
 
 Edit `src/contract/` at the repository root, then run `npm run sdk:generate` with
-Node 22.18+. The exact generator version is pinned in the root package and
+Node 22.24.0+. The exact generator version is pinned in the root package and
 lockfile and recorded in `generation.json`. Generation reads the checked-in
 `openapi.json` without overlays, auth removal, or generated-file patches. CI
 checks drift.

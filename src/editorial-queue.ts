@@ -7,7 +7,8 @@
 
 import { threadFreshness, BLOCKING, type QuoteFreshness } from "./freshness.ts";
 import { blockerClass, type BlockerClass } from "./blockers.ts";
-import { noticeText, withNotices, type NoticeSource } from "./blocker-notice.ts";
+import { noticeText, rewriteWithNotices, type NoticeSource, type PlacedNotice } from "./blocker-notice.ts";
+import { realign, type StoredRecords } from "./tk-records.ts";
 import type { ItemRow } from "./types.ts";
 import type { RefreshOutcome } from "./quote-refresh.ts";
 
@@ -68,8 +69,13 @@ export async function addFlag(db: D1Database, flag: { thread: string; runId: str
   ).bind(crypto.randomUUID(), flag.thread, flag.runId, flag.quote, flag.origin ?? "", flag.oldText, flag.newText, flag.at).run();
 }
 
-/** Saves `contentMd` as the thread's working copy and publishes it with a generated note. */
-export type RepublishEdited = (item: ItemRow, contentMd: string, note: string) => Promise<RefreshOutcome>;
+/**
+ * Saves `contentMd` (with its TK records, realigned by content: tk-records.ts)
+ * as the thread's working copy, only if the thread is still at
+ * `item.revision`, and publishes it with a generated note; a failed publish
+ * puts the working copy back. `stored` is null when the item holds no records.
+ */
+export type RepublishEdited = (item: ItemRow, contentMd: string, stored: StoredRecords | null, note: string) => Promise<RefreshOutcome>;
 
 /** What the notice names for one blocked quote: the source as this blyg knows it, and when it went. */
 async function noticeSource(db: D1Database, q: BlockingQuote, ourOrigin: string): Promise<NoticeSource> {
@@ -96,22 +102,30 @@ export type ActionResult = { thread: string; ok: true; version?: number } | { th
 
 /**
  * §9.3 (b) for each thread: replace each blocked quote with its class's
- * notice and republish. Refused for a thread with unpublished edits (the
- * working copy is not the published words) or nothing blocked.
+ * notice and republish. Each blocked quote is an occurrence in the published
+ * `transclusions[]`, and only that occurrence is replaced: a thread may quote
+ * another passage of the same source that still resolves. Refused for a thread
+ * with unpublished edits (the working copy is not the published words),
+ * nothing blocked, or quotes of a blocked source that the working copy does
+ * not line up with.
  */
 export async function applyNotices(db: D1Database, items: ItemRow[], ourOrigin: string, republish: RepublishEdited): Promise<ActionResult[]> {
   const out: ActionResult[] = [];
   for (const item of items) {
     const report = await threadFreshness(db, item);
-    const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
-    if (!blocking.length) { out.push({ thread: item.id, ok: false, error: "nothing in this thread is blocked" }); continue; }
+    if (!report.quotes.some((q) => BLOCKING.has(q.status))) { out.push({ thread: item.id, ok: false, error: "nothing in this thread is blocked" }); continue; }
     if (report.dirty) { out.push({ thread: item.id, ok: false, error: "this thread has unpublished edits; publish or discard them first" }); continue; }
-    const notices = new Map<string, string>();
-    for (const q of blocking) {
+    const notices: PlacedNotice[] = [];
+    for (const [k, q] of report.quotes.entries()) {
+      if (!BLOCKING.has(q.status)) continue;
       const quote: BlockingQuote = { id: q.id, ...(q.origin ? { origin: q.origin } : {}), class: blockerClass(q) };
-      notices.set(q.id, noticeText(quote.class, await noticeSource(db, quote, ourOrigin)));
+      const occurrence = report.quotes.slice(0, k).filter((p) => p.id === q.id).length;
+      notices.push({ id: q.id, occurrence, text: noticeText(quote.class, await noticeSource(db, quote, ourOrigin)) });
     }
-    const result = await republish(item, withNotices(item.content_md, notices), `Quotes replaced by notices: ${notices.size}`);
+    const rewrite = rewriteWithNotices(item.content_md, notices, report.quotes.map((q) => q.id));
+    if (!rewrite) { out.push({ thread: item.id, ok: false, error: "this thread's working copy quotes a blocked source in a way its published version does not; edit it by hand" }); continue; }
+    // A notice is pasted text, not a generation: realigned by content, its new scope takes no record.
+    const result = await republish(item, rewrite.text, realign(item, rewrite.text), `Quotes replaced by notices: ${notices.length}`);
     out.push(result.ok ? { thread: item.id, ok: true, version: result.version } : { thread: item.id, ok: false, error: result.error });
   }
   return out;

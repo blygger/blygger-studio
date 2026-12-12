@@ -245,14 +245,15 @@ export function studioSpa(mount: string) {
     if (query !== null && (typeof query !== 'string' || !await verifyOAuthQueryParams(query, (await server!.$context).secret))) return c.json({ error: 'invalid_request' }, 400);
     if (!(await checkPassword(c.env, String(form.get('password') ?? ''))))
       return c.html(login('Wrong password.', returnTo(form.get('return_to')), query === null ? undefined : String(query), await loginTheme(c.env), await loginSite(c)), 403);
-    const ownerCookie = await issueSessionCookie(c.env);
+    const authenticatedAt = Date.now();
+    const ownerCookie = await issueSessionCookie(c.env, authenticatedAt);
     if (server && typeof query === 'string') {
       const headers = new Headers(c.req.raw.headers);
       headers.set('cookie', ownerCookie.split(';')[0]);
       headers.set('origin', new URL(c.req.url).origin);
       headers.set('accept', 'application/json');
       headers.set('content-type', 'application/json');
-      const body = { oauth_query: query };
+      const body = { oauth_query: query, authenticatedAt };
       const request = new Request(new URL(base + '/auth/internal/owner-session', c.req.url), { method: 'POST', headers, body: JSON.stringify(body) });
       const response = await server.api.ownerSession({ headers, body, request, asResponse: true });
       if (!response.ok) return response;

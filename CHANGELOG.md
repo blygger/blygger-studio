@@ -73,23 +73,37 @@ takes the public threads oldest live version first and republishes up to the
 per-run limit (default 25), each as an ordinary refresh with the generated note
 "Quotes refreshed: k". It never republishes a thread with unpublished edits or
 a blocked quote, and it holds back a thread that would send one origin more
-than 20 mentions in a run. Settings → Housekeeping: *How often* (Run now only,
-hourly, every 6 hours, daily at 07:00, Mondays at 07:00, in the owner's
-timezone) and *Re-bakes per run*. **New installs start daily** (setup lists it
+than 20 mentions in a run: one mention per item quoted, however often the
+thread quotes it. Each publication is planned once: if an import moves between
+the plan and the publish, the run plans that thread again, so the cap, the
+counts and the flags describe what was published. A withdrawn source whose
+retained version lacks the quoted passage blocks the thread rather than failing
+its publish. Settings → Housekeeping: *How often* (Run now only, hourly, every 6
+hours, daily at 07:00, Mondays at 07:00, in the owner's timezone; when the
+clocks go back, a run due in the repeated hour runs once) and *Re-bakes per
+run*. **New installs start daily** (setup lists it
 among what it turns on); **an upgraded node starts on Run now only** until the
 owner chooses, and the what's-new walk-through asks. Database-only: the
 importer keeps imports current, so a run never probes an origin.
 
 **The editorial queue** (§9.4). Every quote a run re-bakes leaves a flag with
-its text before and after (not judged yet: the decision model is the next
-step); every thread a run finds blocked goes on the editing backlog, at most
+its text before and after, read from the two published versions, each quote
+of a source with its own passage (not judged yet: the decision model is the
+next step); every thread a run finds blocked goes on the editing backlog, at most
 once, and comes off by itself when the thread publishes or is withdrawn.
 Blocked quotes are named by class (source withdrawn, source gone, quoted
 passage removed, ambiguous source) and shown in the warn colour as editorial
 work, never as a failure. Three standard actions: **replace with a notice**
 (each blocked quote becomes one generated line saying a quotation stood there
 and why; the quoted words are dropped), **mark for editing**, and **withdraw**
-(one thread at a time). Notices and marks work in bulk.
+(one thread at a time). A notice replaces only the quote that is blocked:
+another passage quoted from the same source stays, and so do earlier notices;
+inside generated text the notice is plain words. It is refused if the thread
+was saved after it was read, puts the working copy back if its publish fails,
+and is refused to an agent that cannot see a private working copy. Notices and
+marks work in bulk, one result per thread in the order given, a withdrawn
+thread in the selection included. Withdrawing from the queue tells quoted
+origins, as an ordinary withdrawal does.
 
 **Stale Refs** (was *Updates*; ROADMAP row 184, plan §8.4). The tab is renamed
 for what it lists: quotes whose sources changed after you published. It adds
@@ -115,8 +129,9 @@ blocked thread's refresh 409 names each quote's `class`.
 change no longer rewrites the byline of published or pinned documents.
 Versions published before this release are served as before.
 
-Oracles: `refresh-run`, `refresh-schedule`, `blocker-notice`,
-`editorial-queue`.
+Oracles: `refresh-run`, `refresh-schedule` (with the Worker's scheduled entry
+point), `blocker-notice`, `editorial-queue`, and editorial action bodies in the
+REST and MCP permission suites; extended after Kyle Mathews's review.
 
 **The login and consent pages name the blyg.** The login page's heading is the
 blyg's title, with its address and "studio sign-in" beneath, and a line saying a
@@ -130,6 +145,49 @@ fell into the label column, so long source names widened the labels and squeezed
 every value to one character per line. Labels and values now keep their
 columns. Checked in Chromium on the reported page at 1280 and 390 pixels.
 
+**Upgrade requirement.** Install Node.js 22.24.0 or newer before upgrading
+Studio or installing the SDK.
+
+**Dependency updates.** Renovate groups routine upgrades into one pull request
+and limits automatic updates to Saturdays from midnight to 6 a.m. Pacific.
+OSV adds security alerts for direct dependencies.
+
+**Markdown links.** Republishing can drop autolinks for bare hosts with ports
+or shorten autolink destinations at Unicode punctuation. Include the URL scheme
+for a host with a port. Use explicit Markdown links for URLs that contain
+Unicode punctuation.
+
+**Migrations:** `0071_stored_bylines` (`versions.author_json`,
+`private_versions.author_json`, `items.author_id`), `0072_quote_refresh`
+(`quote_refresh_runs`, `editorial_queue`). Private contract 7.6.0
+(`ReadingEntry.inResponseTo`, the quote-refresh and editorial-queue operations,
+scope `owner:editorial`), SDK 0.32.0.
+
+## 0.78.2 — OAuth approval after signing in again
+
+**Approving a client after signing in to the studio again could fail** (#231,
+Kyle Mathews). Three faults in the hand-over from the studio's password sign-in
+to the OAuth provider:
+
+- **A new grant could take an old deadline.** A provider session left over from
+  an earlier sign-in dated the new grant from that sign-in. Once that deadline
+  passed, the owner approved access in the browser and the client still failed
+  to exchange its code. New grants now run 30 days from the current password
+  sign-in; grants made earlier keep their own deadlines.
+- **A remembered approval could be missed.** One sign-in read the clock twice,
+  for the studio cookie and the provider session; when the two readings fell in
+  different seconds, the next request did not find the approval just saved.
+  Both now use one sign-in time.
+- **Two approval tabs could not both finish.** Tabs that sent the same earlier
+  provider cookie before either response arrived now share one replacement
+  session, chosen in one D1 write, and each keeps its own approval and code. A
+  candidate session whose write did not save is removed; a retry reuses one
+  that did.
+
+Oracles: `auth-lifecycle-renewed-owner`, `oauth-validation-reauthentication`
+and `oauth-flow` (24 two-tab histories); see `docs/auth-oracles.md` § Renewed
+Studio sign-in.
+
 **CI: the Check time budget no longer counts runner queues** (#229). The
 `ci-time-budget` job measured Check from the run's creation, so Checks that
 started together (a Renovate batch, a merge and a follow-up push) queued for
@@ -138,14 +196,9 @@ run times along the slowest `needs` chain, read from the workflow files, and
 leaves queue time out: PR 227's 27m 56s contended run measures 13m 45s, its
 rerun alone 15m 00s. The script refuses what it cannot measure, such as a lane
 no run job matches, so a renamed job fails the step instead of counting as
-zero, and every failure is an `::error::` annotation. CI only: no change to the
-client, contract or SDK.
+zero, and every failure is an `::error::` annotation. CI only.
 
-**Migrations:** `0071_stored_bylines` (`versions.author_json`,
-`private_versions.author_json`, `items.author_id`), `0072_quote_refresh`
-(`quote_refresh_runs`, `editorial_queue`). Private contract 7.6.0
-(`ReadingEntry.inResponseTo`, the quote-refresh and editorial-queue operations,
-scope `owner:editorial`), SDK 0.32.0.
+**Migrations:** none. Contract and SDK unchanged.
 
 ## 0.78.1 — OAuth from another site while signed in
 

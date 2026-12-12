@@ -32,7 +32,7 @@ Use the [latest GitHub release](https://github.com/blygger/blygger-studio/releas
 for a live deployment. Release downloads start with Studio 0.9.0.
 Older releases only have GitHub's source archives. You need:
 
-- Node.js 22.18 or newer.
+- Node.js 22.24.0 or newer.
 - A Cloudflare account with D1 and R2 enabled.
 - A domain on that account to use a custom domain.
 
@@ -186,9 +186,10 @@ npm run test:e2e
 
 ### Dependency updates
 
-[Renovate](.github/renovate.json) groups related auth, MCP, TanStack DB, and
-Cloudflare packages and refreshes lockfiles weekly. It follows prereleases for
-TanStack DB and Miniflare. Update pull requests require manual review and merge.
+[Renovate](.github/renovate.json) groups routine dependency updates into one pull
+request. Renovate refreshes lockfiles with dependency updates and can open
+separate security pull requests. It follows prereleases for TanStack DB and
+Miniflare. Update pull requests require manual review and merge.
 
 To activate it, merge the config into the default branch and grant the
 [Renovate GitHub app](https://github.com/apps/renovate) access to this repository.
@@ -395,6 +396,9 @@ The archive does not include `npm run upgrade`. Use these steps for each release
 
 ### Upgrade a source installation
 
+Run `node --version` before you start. Install Node.js 22.24.0 or newer before
+the updater merges the new release and installs its dependencies.
+
 For the0.49.8 revision cutover, finish pending writes, including generation,
 before invoking the updater. Avoid edits until deployment finishes.
 
@@ -527,7 +531,7 @@ contract at `{mount}/api/openapi.json`. It uses the existing session cookie. Thi
 not define a public publishing protocol.
 
 `npm run openapi` updates the contract. `npm run sdk:generate` rebuilds the SDK
-with a pinned Hey API generator on Node 22.18+, using the unchanged spec.
+with a pinned Hey API generator on Node 22.24.0+, using the unchanged spec.
 Dependency installation builds the SDK and Studio assets, including during upgrades from 0.8.3.
 The npm dev, test, and deploy scripts also run `npm run build` for you.
 Build first when you run TypeScript, Vitest, or Wrangler directly.

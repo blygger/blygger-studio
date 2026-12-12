@@ -9,7 +9,8 @@
 
 import type { ItemRow } from "./types.ts";
 import { BLOCKING, REBAKED, staleCandidates, threadFreshness } from "./freshness.ts";
-import { bakedQuoteTexts } from "./background.ts";
+import { bakedQuoteList } from "./background.ts";
+import type { PlannedQuote } from "./model.ts";
 import { blockerClass } from "./blockers.ts";
 import { addFlag, markBlocked } from "./editorial-queue.ts";
 
@@ -24,10 +25,20 @@ export const MENTION_CAP_PER_ORIGIN = 20;
 
 export type RefreshTrigger = "schedule" | "manual";
 
-/** What republishing one thread did: the version it published, or why it did not. */
-export type RefreshOutcome = { ok: true; version: number } | { ok: false; error: string };
-/** Republishes `item` with `note` as a generated note: the manual refresh's own path. */
-export type Republish = (item: ItemRow, note: string) => Promise<RefreshOutcome>;
+/**
+ * What republishing one thread did: the version it published, or why it did
+ * not; `changed` when the publish resolved other quote versions than planned.
+ */
+export type RefreshOutcome = { ok: true; version: number } | { ok: false; error: string; changed?: true };
+/**
+ * Republishes `item` with `note` as a generated note: the manual refresh's own
+ * path. With `expect`, the publish bakes exactly those quote versions or
+ * nothing.
+ */
+export type Republish = (item: ItemRow, note: string, expect?: readonly PlannedQuote[]) => Promise<RefreshOutcome>;
+
+/** How many times a run re-plans a thread whose quotes moved under it before recording an error. */
+const REPLANS = 2;
 
 export interface SkippedThread {
   thread: string;
@@ -82,6 +93,12 @@ async function inRunOrder(db: D1Database, items: ItemRow[]): Promise<ItemRow[]> 
  * been, unless it would re-send more than `mentionCap` mentions to an origin
  * this run: then it waits, and so does every later thread for that origin.
  * Each quote it re-bakes leaves a flag with its text before and after (§8.1).
+ *
+ * One plan per publication: the versions each quote would bake, read once.
+ * The cap counts the plan's distinct targets per origin (one mention each,
+ * §15.2), the publish bakes exactly the plan or nothing (an import that
+ * advanced in between re-plans the thread), and the counts and flags are the
+ * plan's re-baked quotes, so the record is what happened (§9.6 law 4).
  */
 export async function runQuoteRefresh(db: D1Database, options: RunOptions, republish: Republish): Promise<RefreshRun> {
   const run: Omit<RefreshRun, "finished"> = { id: crypto.randomUUID(), trigger: options.trigger, started: options.now().toISOString(), threads: 0, quotes: 0, flags: 0, skipped: [], deferred: [], errors: [] };
@@ -89,36 +106,46 @@ export async function runQuoteRefresh(db: D1Database, options: RunOptions, repub
   const only = options.threads ? new Set(options.threads) : null;
   const candidates = (await staleCandidates(db)).filter((item) => !only || only.has(item.id));
   for (const item of await inRunOrder(db, candidates)) {
-    const report = await threadFreshness(db, item);
-    const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
-    if (blocking.length) {
-      const quotes = blocking.map((q) => ({ id: q.id, ...(q.origin ? { origin: q.origin } : {}), class: blockerClass(q) }));
-      run.skipped.push({ thread: item.id, reason: "blocked", quotes });
-      await markBlocked(db, item.id, run.id, quotes, run.started);
-      continue;
-    }
-    // A candidate has a quote that would not re-bake at its baked version (staleCandidates), and with
-    // nothing blocked and no origin probed, that quote is refreshable or retained: there is always one.
-    const refreshed = report.quotes.filter((q) => REBAKED.has(q.status));
-    if (report.dirty) { run.skipped.push({ thread: item.id, reason: "unpublished edits" }); continue; }
-    if (run.threads >= options.limit) continue;
-    const want = new Map<string, number>();
-    for (const q of refreshed) if (q.origin) want.set(q.origin, (want.get(q.origin) ?? 0) + 1);
-    if ([...want].some(([origin, n]) => closed.has(origin) || (sent.get(origin) ?? 0) + n > options.mentionCap)) {
-      for (const origin of want.keys()) closed.add(origin);
-      run.deferred.push(item.id);
-      continue;
-    }
-    const before = bakedQuoteTexts(await liveHtml(db, item.id));
-    const outcome = await republish(item, `Quotes refreshed: ${refreshed.length}`);
-    if (!outcome.ok) { run.errors.push({ thread: item.id, error: outcome.error }); continue; }
-    for (const [origin, n] of want) sent.set(origin, (sent.get(origin) ?? 0) + n);
-    run.threads++;
-    run.quotes += refreshed.length;
-    const after = bakedQuoteTexts(await liveHtml(db, item.id));
-    for (const q of refreshed) {
-      await addFlag(db, { thread: item.id, runId: run.id, quote: q.id, origin: q.origin, oldText: before.get(q.id)!, newText: after.get(q.id)!, at: run.started });
-      run.flags++;
+    for (const attempt of Array.from({ length: REPLANS + 1 }, (_, k) => k)) {
+      const report = await threadFreshness(db, item);
+      const blocking = report.quotes.filter((q) => BLOCKING.has(q.status));
+      if (blocking.length) {
+        const quotes = blocking.map((q) => ({ id: q.id, ...(q.origin ? { origin: q.origin } : {}), class: blockerClass(q) }));
+        run.skipped.push({ thread: item.id, reason: "blocked", quotes });
+        await markBlocked(db, item.id, run.id, quotes, run.started);
+        break;
+      }
+      // A candidate has a quote that would not re-bake at its baked version (staleCandidates), and with
+      // nothing blocked and no origin probed, that quote is refreshable or retained: there is always one.
+      const refreshed = report.quotes.filter((q) => REBAKED.has(q.status));
+      if (report.dirty) { run.skipped.push({ thread: item.id, reason: "unpublished edits" }); break; }
+      if (run.threads >= options.limit) break;
+      const targets = new Map<string, Set<string>>();
+      for (const q of refreshed) if (q.origin) targets.set(q.origin, (targets.get(q.origin) ?? new Set()).add(q.id));
+      if ([...targets].some(([origin, ids]) => closed.has(origin) || (sent.get(origin) ?? 0) + ids.size > options.mentionCap)) {
+        for (const origin of targets.keys()) closed.add(origin);
+        run.deferred.push(item.id);
+        break;
+      }
+      // Nothing blocks, so every quote resolves and has a held version.
+      const plan = report.quotes.map((q) => ({ id: q.id, version: q.held! }));
+      const outcome = await republish(item, `Quotes refreshed: ${refreshed.length}`, plan);
+      if (!outcome.ok && outcome.changed && attempt < REPLANS) continue;
+      if (!outcome.ok) { run.errors.push({ thread: item.id, error: outcome.error }); break; }
+      for (const [origin, ids] of targets) sent.set(origin, (sent.get(origin) ?? 0) + ids.size);
+      run.threads++;
+      run.quotes += refreshed.length;
+      // Both versions are immutable, so a later publish cannot supply either text.
+      const before = bakedQuoteList(await versionHtml(db, item.id, item.version));
+      const after = bakedQuoteList(await versionHtml(db, item.id, outcome.version));
+      for (const [k, q] of report.quotes.entries()) {
+        if (!REBAKED.has(q.status)) continue;
+        const occurrence = report.quotes.slice(0, k).filter((p) => p.id === q.id).length;
+        const nth = (list: { id: string; text: string }[]) => list.filter((b) => b.id === q.id)[occurrence]?.text ?? "";
+        await addFlag(db, { thread: item.id, runId: run.id, quote: q.id, origin: q.origin, oldText: nth(before), newText: nth(after), at: run.started });
+        run.flags++;
+      }
+      break;
     }
   }
   const record: RefreshRun = { ...run, finished: options.now().toISOString() };
@@ -129,10 +156,9 @@ export async function runQuoteRefresh(db: D1Database, options: RunOptions, repub
   return record;
 }
 
-/** The live version's published HTML, where the baked quotes are. */
-async function liveHtml(db: D1Database, id: string): Promise<string> {
-  // Every run candidate is a public thread with a live version (staleCandidates joins it).
-  return (await db.prepare("SELECT v.content_html FROM versions v JOIN items i ON i.id = v.item_id AND i.version = v.version WHERE i.id = ?").bind(id).first<{ content_html: string }>())!.content_html;
+/** One version's published HTML, where its baked quotes are. */
+async function versionHtml(db: D1Database, id: string, version: number): Promise<string> {
+  return (await db.prepare("SELECT content_html FROM versions WHERE item_id = ? AND version = ?").bind(id, version).first<{ content_html: string | null }>())?.content_html ?? "";
 }
 
 /** The latest runs, newest first: what the Updates page reports (plan §5). */

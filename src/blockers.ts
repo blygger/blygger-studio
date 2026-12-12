@@ -22,7 +22,8 @@ export const BLOCKER_LABEL: Record<BlockerClass, string> = {
  * to resolve means the source is no longer held.
  */
 export function blockerClass(q: { status: string; reason?: string }): BlockerClass {
-  if (q.status === "passage-missing") return "passage-removed";
+  // A withdrawn source whose retained pin lacks the passage is a withdrawal (freshness.ts).
+  if (q.status === "passage-missing") return /^source withdrawn/.test(q.reason ?? "") ? "source-withdrawn" : "passage-removed";
   if (/^ambiguous id/.test(q.reason ?? "")) return "ambiguous-source";
   if (/withdrawn/.test(q.reason ?? "")) return "source-withdrawn";
   return "source-gone";

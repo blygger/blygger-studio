@@ -40,6 +40,7 @@ export const workerOracleProperties = [
   "auth-lifecycle-cutover",
   "auth-lifecycle-issuer",
   "auth-lifecycle-offline",
+  "auth-lifecycle-renewed-owner",
   "auth-lifecycle-refresh-expiry",
   "auth-lifecycle-schema",
   "auth-lifecycle-verifier",
