@@ -34,7 +34,8 @@ A record now follows its scope by what the scope says: its instruction and its
 output. Rewording generated text keeps it disclosed. A scope that is cut, or
 hidden while another is half-typed, keeps its record aside, so pasting or
 undoing brings the disclosure back. A scope replaced whole, instruction and
-output both, is a new scope with no record; so is one whose output was emptied.
+output both, is a new scope with no record. Emptying a scope's output sets its
+record aside the same way, until those words come back.
 
 **If you have published a post with more than one `[TK]` scope**, check that
 the right text is marked. This release cannot recover a record that was already
