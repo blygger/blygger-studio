@@ -20,6 +20,18 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+**Upgrade requirement.** Install Node.js 22.24.0 or newer before upgrading
+Studio or installing the SDK.
+
+**Dependency updates.** Renovate groups routine upgrades into one pull request
+and limits automatic updates to Saturdays from midnight to 6 a.m. Pacific.
+OSV adds security alerts for direct dependencies.
+
+**Markdown links.** Republishing can drop autolinks for bare hosts with ports
+or shorten autolink destinations at Unicode punctuation. Include the URL scheme
+for a host with a port. Use explicit Markdown links for URLs that contain
+Unicode punctuation. **Migrations:** none.
+
 ## 0.78.2 — OAuth approval after signing in again
 
 **Approving a client after signing in to the studio again could fail** (#231,

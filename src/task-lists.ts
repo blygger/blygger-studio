@@ -1,4 +1,4 @@
-import type MarkdownIt from "markdown-it";
+import type { MarkdownIt } from "markdown-it";
 
 /**
  * Task lists (session 96): a list item that starts `[ ] ` or `[x] ` shows a box,
@@ -26,5 +26,5 @@ export function taskListPlugin(md: MarkdownIt): void {
     }
   });
   md.renderer.rules.task_box = (tokens, idx) =>
-    `<span class="task-box">${tokens[idx].meta.done ? "☑" : "☐"}</span> `;
+    `<span class="task-box">${tokens[idx].meta?.done ? "☑" : "☐"}</span> `;
 }

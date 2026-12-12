@@ -252,9 +252,9 @@ export function typecheck(stagedDir: string, root = process.cwd()): { ok: boolea
   mkdirSync(join(root, "build"), { recursive: true });
   const config = join(root, "build", `ext-typecheck-${posix.basename(stagedDir)}.json`);
   const rel = `../${stagedDir.split(/[\\/]/).slice(-2).join("/")}`;
-  writeFileSync(config, JSON.stringify({ extends: "../tsconfig.ui.json", include: [`${rel}/ui/**/*.ts`, `${rel}/ui/**/*.tsx`] }));
+  writeFileSync(config, JSON.stringify({ extends: "../tsconfig.ui.json", include: [`${rel}/ui/**/*.ts`, `${rel}/ui/**/*.tsx`, "../src/ui/styles.d.ts"] }));
   try {
-    const result = spawnSync(process.execPath, [join(root, "node_modules/typescript/bin/tsc"), "-p", config, "--pretty", "false"], { cwd: root, encoding: "utf8" });
+    const result = spawnSync(process.execPath, [join(root, "node_modules/@typescript/native/bin/tsc"), "-p", config, "--pretty", "false"], { cwd: root, encoding: "utf8" });
     // Name files relative to the extension, not by the staging directory's path.
     const output = `${result.stdout}${result.stderr}`.trim().replace(/[^\s(]*extensions-vendor\/\.staging-[^/]+\//g, "");
     return { ok: result.status === 0, output };

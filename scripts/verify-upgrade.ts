@@ -56,7 +56,7 @@ else if (tool === 'npm' && args.join(' ') === 'run build') { cmd = process.execP
 else if (tool === 'npm' && args[0] === 'test') { cmd = process.execPath; forwarded = ['node_modules/vitest/vitest.mjs', 'run', 'test/sdk.test.ts', '--maxWorkers=2']; }
 else if (tool === 'npx' && args.join(' ') === 'wrangler d1 migrations apply DB --remote') { cmd = process.execPath; forwarded = [${JSON.stringify(wranglerCli)}, 'd1', 'migrations', 'apply', 'DB', '--local', '--persist-to', ${JSON.stringify(localD1)}]; }
 else if (tool === 'npx' && args[0] === 'wrangler@4' && args[1] === 'd1' && args[2] === 'execute' && args.includes('--local') && !args.includes('--remote') && args.includes('--command') && !args.includes('--file')) { cmd = process.execPath; forwarded = [${JSON.stringify(wranglerCli)}, ...args.slice(1)]; }
-else if (tool === 'npx' && args[0] === 'tsc') { cmd = process.execPath; forwarded = ['node_modules/typescript/bin/tsc', ...args.slice(1)]; }
+else if (tool === 'npx' && args[0] === 'tsc') { cmd = process.execPath; forwarded = ['node_modules/@typescript/native/bin/tsc', ...args.slice(1)]; }
 else { console.error('Unexpected upgrade command', tool, args); process.exit(1); }
 const result = spawnSync(cmd, forwarded, { stdio: 'inherit' }); process.exit(result.status ?? 1);
 `;

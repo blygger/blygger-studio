@@ -24,7 +24,7 @@
     "openapi": "node --import tsx scripts/openapi.ts",
     "sdk:generate": "npm run openapi && node --import tsx scripts/generate-sdk.ts && npm run build",
     "build": "node --import tsx scripts/build-extensions.ts && node --import tsx scripts/build-patches.ts && node --import tsx scripts/build-models.ts && node --import tsx scripts/build-sdk.ts && node --import tsx scripts/build-spa.ts",
-    "typecheck": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc -p tsconfig.ui.json && node node_modules/typescript/bin/tsc -p tsconfig.oracles.json",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit && node node_modules/@typescript/native/bin/tsc -p tsconfig.ui.json && node node_modules/@typescript/native/bin/tsc -p tsconfig.oracles.json && node node_modules/typescript/bin/tsc6 --noEmit",
     "test:e2e": "playwright test",
     "test:oauth:interop": "node --import tsx scripts/verify-oauth-interop.ts",
     "test:oauth:conformance": "node --import tsx scripts/verify-oidc-conformance.ts",
@@ -83,11 +83,11 @@
     "@tanstack/react-router": "^1.170.46",
     "better-auth": "1.7.28",
     "dataloader": "2.2.3",
-    "entities": "4.5.0",
+    "entities": "9.0.0",
     "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.23",
     "ipaddr.js": "2.5.0",
-    "markdown-it": "^14.3.3",
+    "markdown-it": "^15.0.3",
     "markdown-it-mark": "4.0.0",
     "markdown-it-sub": "2.0.0",
     "markdown-it-sup": "2.0.0",
@@ -97,37 +97,36 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.10.0",
-    "@cloudflare/workers-types": "^5",
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "^5.20261209.1",
     "@hey-api/openapi-ts": "0.99.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@playwright/test": "^1.65.1",
     "@tanstack/eslint-plugin-oracles": "0.0.1",
     "@tanstack/oracles": "0.0.1",
-    "@types/js-yaml": "^4.0.9",
-    "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@typescript-eslint/parser": "^8.74.0",
     "@vitest/expect": "4.1.12",
     "esbuild": "^0.28.2",
-    "eslint": "^9.39.5",
+    "eslint": "^10.16.0",
     "fast-check": "^4.11.0",
     "jose": "6.2.18",
-    "js-yaml": "4.3.2",
-    "miniflare": "5.20261127.0-beta",
+    "js-yaml": "5.6.0",
+    "miniflare": "5.20261208.1",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.1.12",
-    "wrangler": "^4.169.0"
+    "wrangler": "^4.173.1"
   },
   "overrides": {
     "@hey-api/json-schema-ref-parser": {
-      "js-yaml": "4.3.2"
+      "js-yaml": "5.6.0"
     }
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=22.24.0"
   }
 }

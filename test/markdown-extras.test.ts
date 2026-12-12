@@ -5,6 +5,18 @@ import { describe, expect, it } from "vitest";
 import { sanitizeHtml } from "../src/importer/sanitize.ts";
 import { plainTextFromHtml, renderMarkdown } from "../src/markdown.ts";
 
+it("links bare domains in prose", () => {
+  expect(renderMarkdown("See example.org.")).toBe('<p>See <a href="http://example.org">example.org</a>.</p>\n');
+});
+
+it.each([
+  "https://example.org:8080/archive",
+  "https://reader@example.org:8080/archive",
+  "ftp://anonymous@ftp.example.org/pub/file.txt",
+])("links the full destination of %s", (url) => {
+  expect(renderMarkdown(url)).toBe(`<p><a href="${url}">${url}</a></p>\n`);
+});
+
 describe("superscript, subscript and highlight", () => {
   it("renders each form", () => {
     expect(renderMarkdown("x^2^ and H~2~O")).toBe("<p>x<sup>2</sup> and H<sub>2</sub>O</p>\n");
