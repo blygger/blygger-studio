@@ -83,6 +83,15 @@ import { applyNotices, dismissEntry, listEditorialQueue, type ActionResult } fro
 import { noticeRepublisher, refreshRepublisher } from '../src/api.ts';
 import type { OperationContext } from '../src/operation-types.ts';
 import type { ItemRow } from '../src/types.ts';
+import { parseScopes } from '../src/tk.ts';
+
+/** The stored records name the working copy's scopes, in order, by output (none stored is aligned: nothing to steer). */
+function recordsAligned(row: ItemRow): boolean {
+  if (row.tk_records_json === null) return true;
+  const stored = (JSON.parse(row.tk_records_json) as { scopes: { o: string | null }[] }).scopes.map(r => r.o);
+  const now = parseScopes(row.content_md).scopes.map(sc => sc.output?.trim() ?? null);
+  return JSON.stringify(stored) === JSON.stringify(now);
+}
 import { apiJson, login } from './helpers.ts';
 
 // ---- Histories -------------------------------------------------------------
@@ -118,7 +127,7 @@ type Plan = { actions: Action[] };
 const PASSAGES = ['Drop.', 'Lose.'] as const;
 type SourceState = { version: number; passages: [boolean, boolean]; gone: null | 'withdrawn' | 'unsubscribed'; retained: boolean; ambiguous: boolean };
 type Line = { quote: Quote; baked: number } | { notice: string };
-/** `pasted`: the thread opens with pasted generated text whose positional TK provenance is recorded (model.ts getTkProvenance). */
+/** `pasted`: the thread opens with a generated scope whose TK provenance is recorded (tk-records.ts). */
 type ThreadState = { lines: Line[]; pasted: boolean; provenance: ('generated' | null)[] | null; dirty: boolean; withdrawn: boolean; at: number; edits: number; revision: number; version: number; generated: number; published: Quote[] };
 type Entry = { kind: 'flag'; thread: string; quote: string; oldText: string; newText: string; label: string } | { kind: 'blocked'; thread: string; blockers: string[] };
 type State = { sources: SourceState[]; threads: (ThreadState | null)[]; clock: number; queue: Entry[]; dismissed: number };
@@ -161,7 +170,7 @@ const partName = (q: Quote) => q.part === 'whole' ? `source ${q.source}` : `sour
 
 /** The thread's working copy: each quote's directive (and passage) or its notice; then the comment. */
 const directive = (q: Quote) => q.part === 'whole' ? `![[source ${q.source}]]` : `![[source ${q.source}]]\n> ${PASSAGES[q.part]}`;
-const PASTED = '[TK]impyrt=Pasted words.[/TK]';
+const PASTED = '[TK]Say a line[=]Generated words.[/TK]';
 const workingCopy = (k: number, t: Pick<ThreadState, 'lines' | 'edits' | 'pasted'>) =>
   [...(t.pasted ? [PASTED] : []), ...t.lines.map(l => 'quote' in l ? directive(l.quote) : l.notice), `Comment ${k} e${t.edits}.`].join('\n\n');
 /** The notice for one blocked quote, as plan §9.3 (b) words it: class, the source as this blyg holds it, and when it went. */
@@ -187,11 +196,13 @@ function markBlocked(state: State, k: number, blockers: string[]) {
 const quoteText = (versions: Versions, q: Quote, v: number) => q.part === 'whole' ? sourceText(v, versions.get(key(q.source, v))!) : PASSAGES[q.part];
 
 type Result = true | false | 'nothing blocked' | 'unpublished edits' | 'not a published thread' | 'changed' | 'publish failed' | { status: number };
-type ThreadView = { copy: string; dirty: boolean; revision: number; version: number; quotes: string[]; generated: number; withdrawn: boolean; provenance: ('generated' | null)[] | null };
+type ThreadView = { copy: string; dirty: boolean; revision: number; version: number; quotes: string[]; generated: number; withdrawn: boolean; provenance: ('generated' | null)[] | null; records: 'aligned' | 'misaligned' };
 type StepView = { queue: Entry[]; results?: Result[]; threads: (ThreadView | null)[]; requeued?: number };
 const view = (state: State): (ThreadView | null)[] => state.threads.map((t, k) => t && {
   copy: workingCopy(k, t), dirty: t.dirty, revision: t.revision, version: t.version,
   quotes: t.withdrawn ? [] : t.published.map(partName), generated: t.withdrawn ? 0 : t.generated, withdrawn: t.withdrawn, provenance: t.provenance && [...t.provenance],
+  // The stored generation records always describe the working copy's own scopes (src/tk-records.ts), whatever wrote it.
+  records: 'aligned',
 });
 
 /** The standard notice for thread k, alone: its result, applied to the state. */
@@ -397,6 +408,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
         copy: roles(row.content_md), dirty: row.dirty === 1, revision: row.revision - base[k].revision, version: row.version - base[k].version,
         quotes: entries.map(e => roles(e.id) + (e.selector ? ` "${e.selector.exact}"` : '')), generated: (JSON.parse(v?.generated_json ?? '[]') as unknown[]).length, withdrawn: row.status === 'withdrawn',
         provenance: row.tk_provenance_json === null ? null : (JSON.parse(row.tk_provenance_json) as unknown[]).map(e => e ? 'generated' as const : null),
+        records: recordsAligned(row) ? 'aligned' : 'misaligned',
       };
     }));
     for (const [step, action] of actions.entries()) {
@@ -406,9 +418,9 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
         case 'publish thread': {
           const lines = action.quotes.map(quote => ({ quote, baked: 0 }));
           const id = (await ok('POST', '/items', { kind: 'thread', contentMd: byId(workingCopy(action.thread, { lines, edits: 0, pasted: action.pasted })) })).id as string;
-          await ok('POST', `/items/${id}/publish`, {}); threads[action.thread] = id;
-          // The pasted text's provenance, as an import of generated text records it.
+          // The generated scope's provenance, as generation records it, before the first publish discloses it.
           if (action.pasted) await env.DB.prepare('UPDATE items SET tk_provenance_json = ? WHERE id = ?').bind(JSON.stringify([{ sources: [], model: 'pasted-model', at: '2026-01-01T00:00:00Z' }]), id).run();
+          await ok('POST', `/items/${id}/publish`, {}); threads[action.thread] = id;
           const row = await item(action.thread); base[action.thread] = { revision: row.revision, version: row.version };
           break;
         }
@@ -485,7 +497,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
           // working copy's TK state as it was), and the database then refuses the thread's next version.
           const t = state.threads[action.thread]!, id = threads[action.thread];
           const saved = textOf(action.thread, { lines: t.lines, edits: t.edits + 1 }).replace(/'/g, "''");
-          await env.DB.prepare(`CREATE TRIGGER oracle_save_lands AFTER UPDATE OF content_md ON items WHEN NEW.id = '${id}' AND NEW.content_md <> OLD.content_md BEGIN UPDATE items SET content_md = '${saved}', tk_provenance_json = OLD.tk_provenance_json, dirty = 1, revision = revision + 1 WHERE id = NEW.id; END`).run();
+          await env.DB.prepare(`CREATE TRIGGER oracle_save_lands AFTER UPDATE OF content_md ON items WHEN NEW.id = '${id}' AND NEW.content_md <> OLD.content_md BEGIN UPDATE items SET content_md = '${saved}', tk_provenance_json = OLD.tk_provenance_json, tk_records_json = OLD.tk_records_json, dirty = 1, revision = revision + 1 WHERE id = NEW.id; END`).run();
           await env.DB.prepare(`CREATE TRIGGER oracle_publish_fails BEFORE INSERT ON versions WHEN NEW.item_id = '${id}' BEGIN SELECT RAISE(ABORT, 'oracle: publish refused'); END`).run();
           try { results = await action$({ action: 'notice', threads: [action.thread] }); }
           finally {
@@ -652,6 +664,8 @@ const constructed = [
   { name: 'a notice in a thread that opens with pasted generated text', enters: ['notice applied', 'notice after pasted text'], build: () => [I(0, 0, 64 + 1, false), I(0, 1, 1, false), I(2, 0, 0, true), I(6, 0, 3, false)] },
   { name: 'a save lands while a notice is applied', enters: ['notice lost to a save'], build: () => [I(0, 0, 1, false), I(2, 0, 0, true), I(13, 0, 0, false)] },
   { name: 'the notice\'s publish fails', enters: ['notice publish failed'], build: () => [I(0, 0, 1, false), I(2, 0, 0, true), I(14, 0, 0, false)] },
+  // The rewrite's records differ from the copy's (a null for the notice's scope): the failed publish puts the copy's back with its text.
+  { name: 'the notice\'s publish fails after pasted text', enters: ['notice publish failed', 'notice after pasted text'], build: () => [I(0, 0, 64 + 1, false), I(2, 0, 0, true), I(14, 0, 0, false), I(6, 0, 1, false)] },
   { name: 'a save between the notice and its failed publish', enters: ['a save between the notice and its failed publish'], build: () => [I(0, 0, 64 + 1, false), I(2, 0, 0, true), I(16, 0, 0, false)] },
   { name: 'a mixed batch with a withdrawn thread, then an editorial withdrawal', enters: ['bulk with a withdrawn thread', 'bulk of two', 'editorial withdrawal requeues'], build: () => [I(0, 0, 4, false), I(0, 1, 4, false), I(0, 2, 4, false), I(9, 0, 0, true), I(2, 0, 2, true), I(5, 0, 3, true), I(6, 0, 3, false), I(15, 2, 0, true)] },
 ];
@@ -660,7 +674,7 @@ oracleProperty({
   id: 'editorial-queue',
   owns: ['src/editorial-queue.ts', 'src/quote-refresh.ts#runQuoteRefresh', 'src/api.ts#noticeRepublisher', 'src/api.ts#editorialActionOperation', 'src/blocker-notice.ts#noticeText', 'src/blockers.ts#blockerClass'],
   law: {
-    statement: 'For every history of source versions (each holding some of two passages), withdrawals (with and without a retained pin), second subscriptions and unsubscriptions, thread publishes (one source may be quoted for two passages), edits, fixes and withdrawals, quote-refresh runs (with an owner publish landing before flags are read), dismissals and the standard actions (in any order, including withdrawn threads, with a save landing during a notice, and with the notice’s publish failing, alone or after a save): the open flags are exactly one per quote occurrence a run re-baked and nobody dismissed, with its origin and that occurrence\'s text in the version before the run and the version the run published (flags); the open blocked entries are exactly one per thread a run found blocked or the owner marked, since its last publish or withdrawal and not dismissed, naming each blocking quote by class and origin, marking a thread with nothing blocked is refused, and dismissing an entry that is not open answers false (the backlog); every thread\'s working copy, revision, published version, quotes and generated spans are the model\'s after every action: a notice replaces exactly the blocked occurrences, cumulatively, a refusal changes nothing, a save during a notice wins, a failed publish puts the working copy back unless a save has landed since (notices); an action on several threads gives one result per thread in the order given, each the result it would get alone (bulk); the editorial withdrawal queues the last real version\'s mentions again (withdrawal).',
+    statement: 'For every history of source versions (each holding some of two passages), withdrawals (with and without a retained pin), second subscriptions and unsubscriptions, thread publishes (one source may be quoted for two passages), edits, fixes and withdrawals, quote-refresh runs (with an owner publish landing before flags are read), dismissals and the standard actions (in any order, including withdrawn threads, with a save landing during a notice, and with the notice’s publish failing, alone or after a save): the open flags are exactly one per quote occurrence a run re-baked and nobody dismissed, with its origin and that occurrence\'s text in the version before the run and the version the run published (flags); the open blocked entries are exactly one per thread a run found blocked or the owner marked, since its last publish or withdrawal and not dismissed, naming each blocking quote by class and origin, marking a thread with nothing blocked is refused, and dismissing an entry that is not open answers false (the backlog); every thread\'s working copy, revision, published version, quotes and generated spans are the model\'s after every action, and its stored generation records name its own scopes: a notice replaces exactly the blocked occurrences, cumulatively, a refusal changes nothing, a save during a notice wins, a failed publish puts the working copy back unless a save has landed since (notices); an action on several threads gives one result per thread in the order given, each the result it would get alone (bulk); the editorial withdrawal queues the last real version\'s mentions again (withdrawal).',
     authority: 'blygger-spec docs/quote-refresh-plan.md §8.1, §8.7, §9.3, §9.4, §9.6 laws 5, 9, 10, 11; spec §2.3.6; Decision by Venkat Rao (GitHub vgururao), 2026-12-07: one queue for flags and blocked entries, the four laws, withdraw never in bulk, the notice drops the quoted words, retained pins re-baked and flagged; Kyle Mathews\'s review of #228.',
     limits: 'No decision model, so every flag is not-judged. Quoted sources are fragments. A failed publish comes from a database trigger refusing the next version. Revisions and versions count from each thread\'s first publish. Two own fragments, one imported item, three threads, twelve instructions.',
   },

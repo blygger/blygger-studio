@@ -8,7 +8,7 @@
 import { threadFreshness, BLOCKING, type QuoteFreshness } from "./freshness.ts";
 import { blockerClass, type BlockerClass } from "./blockers.ts";
 import { noticeText, rewriteWithNotices, type NoticeSource, type PlacedNotice } from "./blocker-notice.ts";
-import { getTkProvenance } from "./model.ts";
+import { realign, type StoredRecords } from "./tk-records.ts";
 import type { ItemRow } from "./types.ts";
 import type { RefreshOutcome } from "./quote-refresh.ts";
 
@@ -70,11 +70,12 @@ export async function addFlag(db: D1Database, flag: { thread: string; runId: str
 }
 
 /**
- * Saves `contentMd` (with its positional TK provenance) as the thread's working
- * copy, only if the thread is still at `item.revision`, and publishes it with a
- * generated note; a failed publish puts the working copy back.
+ * Saves `contentMd` (with its TK records, realigned by content: tk-records.ts)
+ * as the thread's working copy, only if the thread is still at
+ * `item.revision`, and publishes it with a generated note; a failed publish
+ * puts the working copy back. `stored` is null when the item holds no records.
  */
-export type RepublishEdited = (item: ItemRow, contentMd: string, provenance: string | null, note: string) => Promise<RefreshOutcome>;
+export type RepublishEdited = (item: ItemRow, contentMd: string, stored: StoredRecords | null, note: string) => Promise<RefreshOutcome>;
 
 /** What the notice names for one blocked quote: the source as this blyg knows it, and when it went. */
 async function noticeSource(db: D1Database, q: BlockingQuote, ourOrigin: string): Promise<NoticeSource> {
@@ -123,18 +124,11 @@ export async function applyNotices(db: D1Database, items: ItemRow[], ourOrigin: 
     }
     const rewrite = rewriteWithNotices(item.content_md, notices, report.quotes.map((q) => q.id));
     if (!rewrite) { out.push({ thread: item.id, ok: false, error: "this thread's working copy quotes a blocked source in a way its published version does not; edit it by hand" }); continue; }
-    const result = await republish(item, rewrite.text, withNullsAt(item, rewrite.inserted), `Quotes replaced by notices: ${notices.length}`);
+    // A notice is pasted text, not a generation: realigned by content, its new scope takes no record.
+    const result = await republish(item, rewrite.text, realign(item, rewrite.text), `Quotes replaced by notices: ${notices.length}`);
     out.push(result.ok ? { thread: item.id, ok: true, version: result.version } : { thread: item.id, ok: false, error: result.error });
   }
   return out;
-}
-
-/** The item's positional TK provenance with a null at each new scope's index (a notice is pasted text, not a generation). */
-function withNullsAt(item: ItemRow, inserted: readonly number[]): string | null {
-  if (!item.tk_provenance_json) return item.tk_provenance_json;
-  const provenance = getTkProvenance(item);
-  for (const at of inserted) if (at <= provenance.length) provenance.splice(at, 0, null);
-  return JSON.stringify(provenance);
 }
 
 /** §9.3 (c) for each thread: put it on the editing backlog. Refused for a thread with nothing blocked. */
