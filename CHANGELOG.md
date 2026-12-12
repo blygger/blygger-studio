@@ -98,9 +98,11 @@ work, never as a failure. Three standard actions: **replace with a notice**
 and why; the quoted words are dropped), **mark for editing**, and **withdraw**
 (one thread at a time). A notice replaces only the quote that is blocked:
 another passage quoted from the same source stays, and so do earlier notices;
-inside generated text the notice is plain words. It is refused if the thread
-was saved after it was read, puts the working copy back if its publish fails,
-and is refused to an agent that cannot see a private working copy. Notices and
+inside generated text the notice is plain words. It reads a quote as publish
+does, with comments to self removed first, so a note between a quote and its
+passage cannot leave the passage behind; the note is kept after the notice. It
+is refused if the thread was saved after it was read, puts the working copy
+back if its publish fails (unless a save has landed since), and is refused to an agent that cannot see a private working copy. Notices and
 marks work in bulk, one result per thread in the order given, a withdrawn
 thread in the selection included. Withdrawing from the queue tells quoted
 origins, as an ordinary withdrawal does.
