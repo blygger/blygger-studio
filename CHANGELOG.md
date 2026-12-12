@@ -46,23 +46,37 @@ takes the public threads oldest live version first and republishes up to the
 per-run limit (default 25), each as an ordinary refresh with the generated note
 "Quotes refreshed: k". It never republishes a thread with unpublished edits or
 a blocked quote, and it holds back a thread that would send one origin more
-than 20 mentions in a run. Settings → Housekeeping: *How often* (Run now only,
-hourly, every 6 hours, daily at 07:00, Mondays at 07:00, in the owner's
-timezone) and *Re-bakes per run*. **New installs start daily** (setup lists it
+than 20 mentions in a run: one mention per item quoted, however often the
+thread quotes it. Each publication is planned once: if an import moves between
+the plan and the publish, the run plans that thread again, so the cap, the
+counts and the flags describe what was published. A withdrawn source whose
+retained version lacks the quoted passage blocks the thread rather than failing
+its publish. Settings → Housekeeping: *How often* (Run now only, hourly, every 6
+hours, daily at 07:00, Mondays at 07:00, in the owner's timezone; when the
+clocks go back, a run due in the repeated hour runs once) and *Re-bakes per
+run*. **New installs start daily** (setup lists it
 among what it turns on); **an upgraded node starts on Run now only** until the
 owner chooses, and the what's-new walk-through asks. Database-only: the
 importer keeps imports current, so a run never probes an origin.
 
 **The editorial queue** (§9.4). Every quote a run re-bakes leaves a flag with
-its text before and after (not judged yet: the decision model is the next
-step); every thread a run finds blocked goes on the editing backlog, at most
+its text before and after, read from the two published versions, each quote
+of a source with its own passage (not judged yet: the decision model is the
+next step); every thread a run finds blocked goes on the editing backlog, at most
 once, and comes off by itself when the thread publishes or is withdrawn.
 Blocked quotes are named by class (source withdrawn, source gone, quoted
 passage removed, ambiguous source) and shown in the warn colour as editorial
 work, never as a failure. Three standard actions: **replace with a notice**
 (each blocked quote becomes one generated line saying a quotation stood there
 and why; the quoted words are dropped), **mark for editing**, and **withdraw**
-(one thread at a time). Notices and marks work in bulk.
+(one thread at a time). A notice replaces only the quote that is blocked:
+another passage quoted from the same source stays, and so do earlier notices;
+inside generated text the notice is plain words. It is refused if the thread
+was saved after it was read, puts the working copy back if its publish fails,
+and is refused to an agent that cannot see a private working copy. Notices and
+marks work in bulk, one result per thread in the order given, a withdrawn
+thread in the selection included. Withdrawing from the queue tells quoted
+origins, as an ordinary withdrawal does.
 
 **Stale Refs** (was *Updates*; ROADMAP row 184, plan §8.4). The tab is renamed
 for what it lists: quotes whose sources changed after you published. It adds
@@ -88,8 +102,9 @@ blocked thread's refresh 409 names each quote's `class`.
 change no longer rewrites the byline of published or pinned documents.
 Versions published before this release are served as before.
 
-Oracles: `refresh-run`, `refresh-schedule`, `blocker-notice`,
-`editorial-queue`.
+Oracles: `refresh-run`, `refresh-schedule` (with the Worker's scheduled entry
+point), `blocker-notice`, `editorial-queue`, and editorial action bodies in the
+REST and MCP permission suites; extended after Kyle Mathews's review.
 
 **The login and consent pages name the blyg.** The login page's heading is the
 blyg's title, with its address and "studio sign-in" beneath, and a line saying a
