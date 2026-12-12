@@ -36,6 +36,7 @@ export const HIGHLIGHTS: { version: string; items: string[] }[] = [
       'Select a passage in a post in Reading, then press stub ↗: the stub opens quoting just that passage. With nothing selected it quotes the whole post, as before.',
       'A new blockquote button in the editor\'s tool row puts > before the selected lines: an ordinary quote, not a verified one. Press it again to take the quoting off.',
       'A reply to a post your blyg has not imported now links "in response to" to the post\'s page, not its data file.',
+      'Struck-through words stay struck in excerpts and titles (shown as ~~like this~~ where only plain text fits), so a correction no longer reads as the opposite.',
     ],
   },
   {

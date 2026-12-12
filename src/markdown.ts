@@ -347,7 +347,17 @@ export function quoteLines(selection: string): string {
 }
 
 /** First ~n chars of already-rendered HTML's plain text, ellipsized. */
+/**
+ * Struck text kept visible in plain text as `~~…~~` (0.80.0). Stripping the
+ * tags of "Specs are for <s>insects</s> agents" says the opposite of what was
+ * written. Only for excerpts people read: `plainTextFromHtml` itself, which
+ * comparisons and the selection normalizer's sibling rely on, is unchanged.
+ */
+export function markStrikes(html: string): string {
+  return html.replace(/<(s|del|strike)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner: string) => (inner.replace(/<[^>]+>/g, "").trim() ? `~~${inner}~~` : inner));
+}
+
 export function excerptFromHtml(html: string, n = 60): string {
-  const text = plainTextFromHtml(html);
+  const text = plainTextFromHtml(markStrikes(html));
   return text.length <= n ? text : graphemePrefix(text, n).trimEnd() + "…";
 }

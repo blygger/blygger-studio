@@ -57,7 +57,35 @@ function excerptOf(html: string) {
   const body = text(html);
   const first = body.firstElementChild;
   if (first && /^H[1-6]$/.test(first.tagName)) first.remove();
+  // Struck text stays visible as ~~…~~ in a plain-text headline (0.80.0).
+  for (const struck of body.querySelectorAll('s, del, strike')) if (struck.textContent?.trim()) struck.textContent = `~~${struck.textContent}~~`;
   return (body.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 280);
+}
+/**
+ * The same opening words with struck text still struck (0.80.0): flattening
+ * "Specs are for <s>insects</s> agents" to plain text says the opposite.
+ */
+function StruckExcerpt({ html }: { html: string }) {
+  const body = text(html);
+  const first = body.firstElementChild;
+  if (first && /^H[1-6]$/.test(first.tagName)) first.remove();
+  const runs: { text: string; struck: boolean }[] = [];
+  const walk = (node: Node, struck: boolean) => {
+    if (node.nodeType === Node.TEXT_NODE) runs.push({ text: node.textContent ?? '', struck });
+    else node.childNodes.forEach((child) => walk(child, struck || ['S', 'DEL', 'STRIKE'].includes((child as Element).tagName ?? '')));
+  };
+  body.childNodes.forEach((child) => walk(child, ['S', 'DEL', 'STRIKE'].includes((child as Element).tagName ?? '')));
+  let left = 280;
+  const shown: { text: string; struck: boolean }[] = [];
+  for (const run of runs) {
+    const piece = run.text.replace(/\s+/g, ' ');
+    if (!piece || left <= 0) continue;
+    const cut = piece.slice(0, left);
+    left -= cut.length;
+    shown.push({ text: cut, struck: run.struck });
+  }
+  if (shown.length) shown[0].text = shown[0].text.trimStart();
+  return <>{shown.map((run, k) => (run.struck ? <s key={k}>{run.text}</s> : run.text))}</>;
 }
 
 /** Words the assistant wrote: always marked as its own and as generated. */
@@ -150,7 +178,7 @@ function EntryCard({ placed, also }: { placed: Held; also: Placed[] }) {
       </p>
       {placed.summary ? <Said className="edition-summary">{placed.summary}</Said> : null}
       {present === 'full' ? <div className="content entry-body edition-body"><Html html={entry.contentHtml} /></div> : null}
-      {present === 'excerpt' && !placed.summary ? <p className="edition-excerpt">{excerptOf(entry.contentHtml)}</p> : null}
+      {present === 'excerpt' && !placed.summary ? <p className="edition-excerpt"><StruckExcerpt html={entry.contentHtml} /></p> : null}
       {placed.reason ? <Said className="edition-reason">{placed.reason}</Said> : null}
       {also.length ? (
         <ul className="edition-also" aria-label="also in this group">

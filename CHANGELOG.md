@@ -50,6 +50,14 @@ the page into the citation. Already-published stubs keep their frozen citation
 on the wire (§5.9; pinned files never change), but this node's own HTML pages
 show the page once it is known.
 
+**Struck text stays struck in excerpts** (Jenna). "Specs are for ~~insects~~
+agents" showed as "Specs are for insects agents" wherever the studio shows a
+post's opening words as plain text, saying the opposite of what was written.
+Excerpts now keep struck text as `~~…~~`: derived feed and page titles, page
+descriptions, hopper feeds, link labels, citation captions, the "in response to"
+opening lines, and search results. The digest's conversation cards show a real
+strike. Comparisons and partial-quote checks still read the plain text.
+
 **Generation records after a restore** (0.79.1 regression). Restoring a
 version whose only scope carried no record, then saving text with no scopes,
 left the restored empty slot in the working copy's records, so the owner API
