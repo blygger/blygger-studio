@@ -58,7 +58,10 @@ export async function mixedDriver(p: MixedPlan, observe: Observe,
         const key = shortcutKey(action);
         if (key) {
           const keyListenerSpan = formattingDiagnosticStart('mixed.key-listener');
-          const before = await box.evaluate((el: HTMLTextAreaElement, requested) => {
+          const before = await box.evaluate(async (el: HTMLTextAreaElement, requested) => {
+            // Let an opening picker commit its scheduled focus before addressing the draft.
+            await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+            el.focus();
             const scope = window as typeof window & { __mixedOracleKey?: KeyboardEvent }; scope.__mixedOracleKey = undefined;
             // Retain the native event itself. A microtask queued by this target
             // listener can run before React's ancestor listener consumes Tab.
@@ -69,7 +72,8 @@ export async function mixedDriver(p: MixedPlan, observe: Observe,
           }, key === 'Enter' || key === 'Shift+Enter' ? 'Enter' : 'Tab');
           formattingDiagnosticEnd(keyListenerSpan);
           const nativeCommandSpan = formattingDiagnosticStart('mixed.native-command');
-          await page.keyboard.press(key);
+          // Address the key to this receiver even if a picker opened after focus.
+          await box.press(key);
           formattingDiagnosticEnd(nativeCommandSpan);
           const keyReceiptSpan = formattingDiagnosticStart('mixed.key-receipt');
           const event = await box.evaluate((el: HTMLTextAreaElement) => {
@@ -78,7 +82,7 @@ export async function mixedDriver(p: MixedPlan, observe: Observe,
               trusted: event.isTrusted, target: event.target === el, defaultPrevented: event.defaultPrevented };
           });
           formattingDiagnosticEnd(keyReceiptSpan);
-          if (!event || event.key !== (key === 'Enter' || key === 'Shift+Enter' ? 'Enter' : 'Tab') || event.shiftKey !== key.startsWith('Shift+') || !event.trusted || !event.target) throw new Error('Mixed native key receiving premise failed');
+          if (!event || event.key !== (key === 'Enter' || key === 'Shift+Enter' ? 'Enter' : 'Tab') || event.shiftKey !== key.startsWith('Shift+') || !event.trusted || !event.target) throw new Error('Mixed native key receiving premise failed: ' + JSON.stringify({ index, key, before, event, history: p.h }));
           observe('key' + index, { requested: key, before, event });
         } else {
           const nativeCommandSpan = formattingDiagnosticStart('mixed.native-command');

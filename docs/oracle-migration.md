@@ -395,3 +395,29 @@ and retains both 56-test results. The baseline receipt accepts valid reused
 evidence. All 29 focused baseline, patch and partition protocol tests pass after
 removing the forced cache opt-out; all TypeScript configurations and changed
 file lint also pass.
+
+
+### Mixed-editor key delivery after merging main
+
+After integration commit `e75919d`, Linux CI reproduced a driver setup failure
+at seed `-3597273`: an opening `[[a` trigger scheduled the mobile picker's focus
+change between the textarea focus receipt and native Enter delivery. The target
+listener received no key. Addressing the key through the textarea locator alone
+did not close this race. The driver now awaits the pending animation-frame
+boundary, focuses the textarea before installing its listener, and delivers the
+key through that locator. It retains the trusted-event, target, selection,
+modifier, prevention and source assertions. The picker remains enabled.
+
+Both mixed properties retain constructed Enter and Shift+Enter histories after
+`[[a` on desktop and mobile. Their adopted laws and input domains are unchanged.
+On Linux with the merged dependencies, the focused gap run passes all 18
+selected generated and regression units in both unmutated passes (55.9 and
+56.4 seconds), with zero nondeterministic units. The build, all four typechecks,
+and lint of the three changed files also pass. The original driver fails the
+same Linux generated unit; its captured key receipt and failing history are
+retained with the preparation artifacts.
+
+This is focused baseline evidence, not mutation closure. Its single selected
+extra-keydown mutant remains unobserved in this restricted selection. The
+separate full formatting audit remains pending, and its older dependency graph
+must be distinguished from final-head validation. PR readiness is unproven.
