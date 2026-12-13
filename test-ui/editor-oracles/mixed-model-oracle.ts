@@ -648,6 +648,11 @@ for (const [name, suffix] of [
 // from the hard-break toolbar. These histories preserve native Undo boundaries.
 const newline = (key: 'Enter' | 'Shift+Enter', extra: IntentFields = {}): Intent =>
   ({ kind: 'newline', key, at: 'current', a: 0, b: 0, text: 'unused', activation: 'click', ...extra });
+// An opening bracket can asynchronously focus the picker's search field.
+// These histories still address their next native key to the draft textarea.
+for (const key of ['Enter', 'Shift+Enter'] as const) for (const mobile of [false, true]) {
+  mixedCases[`bracket-key-${key}-${mobile}`] = { ...base, native: false, mobile, body: '[[a', actions: [newline(key, { at: 'end' })] };
+}
 for (const key of ['Enter', 'Shift+Enter'] as const) for (const scene of ['prose', 'code'] as const) for (const native of [false, true]) {
   mixedCases[`native-newline-${key}-${scene}-${native}`] = { ...base, scene, native, mobile: key === 'Shift+Enter', body: 'alpha beta', actions: [
     ...(scene === 'prose' ? [act('bold', { at: 'range', a: 1, b: 4 })] : [act('select', { at: 'range', a: 4, b: 7 })]),

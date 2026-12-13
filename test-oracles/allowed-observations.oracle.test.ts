@@ -9,9 +9,15 @@
  *
  * A passing check alone cannot establish an allowed variation: it might omit an
  * assertion. For every bounded observation pair, only strings within the declared full or nonempty domain
- * under a declared own-field choice can vary, and the remaining trace, assertion
+ * under a declared own-field choice can vary, and the remaining trace, captured call counts, assertion
  * lossless matcher name/actual/arguments/semantic-flags digest and reproducible
- * route must agree. Unsupported matcher data receives no certificate. Authority: Kyle Mathews
+ * route must agree. Every candidate test row needs a nonnegative safe integer call
+ * count equal to both baseline passes, including rows with unchanged output. Decision by
+ * Kyle Mathews (GitHub KyleAMathews), 2026-12-11: allowed certificates require
+ * unchanged captured work. Missing or malformed work cannot certify a choice.
+ * The numeric model compares generated baseline/candidate counts independently.
+ * Increases, decreases and work changes in a sibling row must be rejected.
+ * Unsupported matcher data receives no certificate. Authority: Kyle Mathews
  * (GitHub KyleAMathews),2026-11-30 classification-resolution request;
  * oracles-design §8 accepted alternatives, and docs/api-cleanup-plan.md stable
  * code plus human message without prescribed wording. No API promise is added.
@@ -32,32 +38,49 @@ import { encodeLossless } from '../scripts/oracle-gaps/allowed-evidence.mjs';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { normaliseAllowedObservation, recogniseAllowedVariation, type AllowedCapture } from '../scripts/oracle-gaps/allowed-observations.mjs';
 
-const faults = ['none','status','code','extra','assertion','unstable','unknown-route','failed','missing-row','bad-certificate','long-extra','deep-extra','long-assertion','deep-assertion','matcher-name','matcher-argument','matcher-flag','missing-assertion-proof','unsupported-assertion','bad-baseline-raw-digest','bad-candidate-raw-digest','zero-extra','prototype-extra','missing-baseline-raw-digest','missing-candidate-raw-digest'] as const;
+const faults = ['none','missing-repeat-background-row','missing-baseline-row','missing-repeat-row','background-before','background-repeat','background-after','status','code','extra','assertion','unstable','unknown-route','failed','missing-row','bad-certificate','long-extra','deep-extra','long-assertion','deep-assertion','matcher-name','matcher-argument','matcher-flag','missing-assertion-proof','unsupported-assertion','bad-baseline-raw-digest','bad-candidate-raw-digest','zero-extra','prototype-extra','missing-baseline-raw-digest','missing-candidate-raw-digest'] as const;
+const workExamples = [
+  {name:'equal',beforeCalls:10,repeatCalls:10,afterCalls:10,siblingCalls:0,siblingRepeat:0,siblingAfter:0},
+  {name:'zero',beforeCalls:0,repeatCalls:0,afterCalls:0,siblingCalls:0,siblingRepeat:0,siblingAfter:0},
+  {name:'max',beforeCalls:Number.MAX_SAFE_INTEGER,repeatCalls:Number.MAX_SAFE_INTEGER,afterCalls:Number.MAX_SAFE_INTEGER,siblingCalls:0,siblingRepeat:0,siblingAfter:0},
+  ...[-1,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1].map((count,index)=>({name:'invalid-equal-'+index,beforeCalls:count,repeatCalls:count,afterCalls:count,siblingCalls:0,siblingRepeat:0,siblingAfter:0})),
+  ...['increase','decrease','missing-before','missing-after','negative','fraction','nan','infinite','unsafe','sibling-increase','sibling-missing-before','unstable-baseline','unstable-sibling'].map(name=>({
+    name,beforeCalls:name==='missing-before'?null:name==='negative'?-1:name==='fraction'?0.5:name==='nan'?NaN:name==='infinite'?Infinity:name==='unsafe'?Number.MAX_SAFE_INTEGER+1:10,
+    repeatCalls:10,
+    afterCalls:name==='missing-after'?null:name==='increase'?20:name==='decrease'?9:10,
+    siblingCalls:name==='sibling-missing-before'?null:0,siblingRepeat:name==='unstable-sibling'?1:0,siblingAfter:name==='sibling-increase'?1:0,
+    ...(name==='unstable-baseline'?{repeatCalls:11}:{})
+  })),
+];
+const validWork = {beforeCalls:10,repeatCalls:10,afterCalls:10,siblingCalls:0,siblingRepeat:0,siblingAfter:0};
+const countArbitrary = fc.oneof(fc.integer({min:0,max:100}),fc.constantFrom(null,-1,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER+1));
 const selectors = ['correct','missing','overlap','unknown-domain'] as const;
-type Plan = { before: string | number | null; after: string | number | null; depth: number; declared: boolean; allowEmpty: boolean; selector: typeof selectors[number]; fault: typeof faults[number] };
+type Plan = { beforeCalls:number|null;repeatCalls:number|null;afterCalls:number|null;siblingCalls:number|null;siblingRepeat:number|null;siblingAfter:number|null; before: string | number | null; after: string | number | null; depth: number; declared: boolean; allowEmpty: boolean; selector: typeof selectors[number]; fault: typeof faults[number] };
 const member = (value: unknown, allowEmpty: boolean) => typeof value === 'string' && (allowEmpty || value.length > 0);
 const law = 'accepted choices preserve every fixed observation';
 // Admissibility follows the declared string set and exact proof premises.
-const model = (p: Plan) => ({ before: p.declared && p.selector === 'correct' && member(p.before,p.allowEmpty), after: p.declared && p.selector === 'correct' && member(p.after,p.allowEmpty), accepted: p.declared && p.selector === 'correct' && member(p.before,p.allowEmpty) && member(p.after,p.allowEmpty) && p.before !== p.after && p.fault === 'none', threw:false, unchanged: true });
+const workAgrees = (counts:(number|null)[]) => counts.every(count=>typeof count==='number'&&Number.isSafeInteger(count)&&count>=0&&count===counts[0]);
+const model = (p: Plan) => ({ before: p.declared && p.selector === 'correct' && member(p.before,p.allowEmpty), after: p.declared && p.selector === 'correct' && member(p.after,p.allowEmpty), accepted: p.declared && p.selector === 'correct' && member(p.before,p.allowEmpty) && member(p.after,p.allowEmpty) && p.before !== p.after && p.fault === 'none' && workAgrees([p.beforeCalls,p.repeatCalls,p.afterCalls]) && workAgrees([p.siblingCalls,p.siblingRepeat,p.siblingAfter]), threw:false, unchanged: true });
 const histories = {
-  arbitrary: fc.record({ before: fc.oneof(fc.string({maxLength:8}),fc.integer(),fc.constant(null)), after: fc.oneof(fc.string({maxLength:8}),fc.integer(),fc.constant(null)), depth: fc.integer({min:1,max:3}), declared: fc.boolean(), allowEmpty: fc.boolean(), selector: fc.constantFrom(...selectors), fault: fc.constantFrom(...faults) }),
-  runs:100, fixedSeeds:[228232], states:['accepted','accepted-empty','no-choice','empty','nonstring','unchanged',...faults.filter(x=>x!=='none'),...selectors.filter(x=>x!=='correct')],
+  arbitrary: fc.record({ beforeCalls:countArbitrary,repeatCalls:countArbitrary,afterCalls:countArbitrary,siblingCalls:countArbitrary,siblingRepeat:countArbitrary,siblingAfter:countArbitrary, before: fc.oneof(fc.string({maxLength:8}),fc.integer(),fc.constant(null)), after: fc.oneof(fc.string({maxLength:8}),fc.integer(),fc.constant(null)), depth: fc.integer({min:1,max:3}), declared: fc.boolean(), allowEmpty: fc.boolean(), selector: fc.constantFrom(...selectors), fault: fc.constantFrom(...faults) }),
+  runs:100, fixedSeeds:[228232], states:[...workExamples.map(work=>'work-'+work.name),'accepted','accepted-empty','no-choice','empty','nonstring','unchanged',...faults.filter(x=>x!=='none'),...selectors.filter(x=>x!=='correct')],
   constructed:[
-    {name:'accepted-empty',build:(p:Plan):Plan=>({...p,before:'',after:'after',declared:true,allowEmpty:true,selector:'correct',fault:'none'}),enters:['accepted-empty']},
-    {name:'accepted',build:(p:Plan):Plan=>({...p,before:'before',after:'after',declared:true,selector:'correct',fault:'none'}),enters:['accepted']},
+    ...workExamples.map(({name,...counts})=>({name:'work-'+name,build:(p:Plan):Plan=>({...p,...counts,before:'before',after:'after',declared:true,selector:'correct',fault:'none'}),enters:['work-'+name]})),
+    {name:'accepted-empty',build:(p:Plan):Plan=>({...p,...validWork,before:'',after:'after',declared:true,allowEmpty:true,selector:'correct',fault:'none'}),enters:['accepted-empty']},
+    {name:'accepted',build:(p:Plan):Plan=>({...p,...validWork,before:'before',after:'after',declared:true,selector:'correct',fault:'none'}),enters:['accepted']},
     {name:'no-choice',build:(p:Plan):Plan=>({...p,declared:false}),enters:['no-choice']},
     {name:'empty',build:(p:Plan):Plan=>({...p,before:'',after:'after'}),enters:['empty']},
     {name:'nonstring',build:(p:Plan):Plan=>({...p,before:1,after:null}),enters:['nonstring']},
     {name:'unchanged',build:(p:Plan):Plan=>({...p,before:'same',after:'same'}),enters:['unchanged']},
-    ...faults.filter(x=>x!=='none').map(fault=>({name:fault,build:(p:Plan):Plan=>({...p,before:'before',after:'after',declared:true,selector:'correct',fault}),enters:[fault]})),
-    ...selectors.filter(x=>x!=='correct').map(selector=>({name:selector,build:(p:Plan):Plan=>({...p,before:'before',after:'after',declared:true,selector,fault:'none'}),enters:[selector]})),
+    ...faults.filter(x=>x!=='none').map(fault=>({name:fault,build:(p:Plan):Plan=>({...p,...validWork,before:'before',after:'after',declared:true,selector:'correct',fault}),enters:[fault]})),
+    ...selectors.filter(x=>x!=='correct').map(selector=>({name:selector,build:(p:Plan):Plan=>({...p,before:'before',after:'after',declared:true,selector,fault:'none',...validWork}),enters:[selector]})),
   ],
 };
 oracleProperty({
   id:'allowed-observation-classification', owns:['scripts/oracle-gaps/allowed-observations.mjs'],
-  law:{statement:'For every bounded captured observation pair, accept a changed declared string choice only with an explicit valid declaration, unchanged remaining observations and assertions, passing stable evidence and a reproducible witness; otherwise keep it unresolved and preserve raw inputs.',authority:'Kyle Mathews (GitHub KyleAMathews),2026-11-30; oracles-design §8 accepted-set recognition, docs/api-cleanup-plan.md stable errors.',limits:'Pure normalization/classification with bounded JSON paths, full/nonempty string domains and representative missing/failing/nondeterministic premises. Native HTTP and capture wiring have receiving campaigns; no arbitrary predicates or whole-program behavior proof.'},
+  law:{statement:'For every bounded captured observation pair, accept a changed declared string choice only with an explicit valid declaration, unchanged remaining observations and assertions, valid unchanged captured call counts in every candidate test row and both baseline passes, passing stable evidence and a reproducible witness; otherwise keep it unresolved and preserve raw inputs.',authority:'Kyle Mathews (GitHub KyleAMathews),2026-11-30; Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-11: allowed certificates require unchanged captured work; oracles-design §8 accepted-set recognition, docs/api-cleanup-plan.md stable errors.',limits:'Pure normalization/classification with bounded JSON paths, full/nonempty string domains and representative missing/failing/nondeterministic premises. Native HTTP and capture wiring have receiving campaigns; no arbitrary predicates or whole-program behavior proof.'},
   histories,model,
-  reached:(p:Plan)=>[...(model(p).accepted?['accepted']:[]),...(model(p).accepted&&p.allowEmpty&&[p.before,p.after].includes('')?['accepted-empty']:[]),...(!p.declared?['no-choice']:[]),...([p.before,p.after].includes('')?['empty']:[]),...([p.before,p.after].some(v=>typeof v!=='string')?['nonstring']:[]),...(p.before===p.after?['unchanged']:[]),...(p.fault!=='none'?[p.fault]:[]),...(p.selector!=='correct'?[p.selector]:[])],
+  reached:(p:Plan)=>[...workExamples.filter(({name: _name,...counts})=>Object.entries(counts).every(([key,value])=>Object.is(p[key as keyof Plan],value))).map(work=>'work-'+work.name),...(model(p).accepted?['accepted']:[]),...(model(p).accepted&&p.allowEmpty&&[p.before,p.after].includes('')?['accepted-empty']:[]),...(!p.declared?['no-choice']:[]),...([p.before,p.after].includes('')?['empty']:[]),...([p.before,p.after].some(v=>typeof v!=='string')?['nonstring']:[]),...(p.before===p.after?['unchanged']:[]),...(p.fault!=='none'?[p.fault]:[]),...(p.selector!=='correct'?[p.selector]:[])],
   driver:(p:Plan,observe)=>{
     const path=[...Array.from({length:p.depth},(_,i)=>'level'+i),'message'];
     const make=(message:unknown):Record<string,unknown>=>{let value:Record<string,unknown>={message};for(let i=p.depth-1;i>=0;i--)value={['level'+i]:value};return {status:404,code:'not-found',...value};};
@@ -75,7 +98,7 @@ oracleProperty({
     if(p.selector==='overlap')fields.push({path:[...path],accepts:p.allowEmpty?'string':'nonempty-string'});
     const declaration=p.declared?{law,authority:'documented message or source-title freedom',fields}:undefined;
     const a=normaliseAllowedObservation(before,declaration),b=normaliseAllowedObservation(after,declaration);
-    const capture=(value:unknown,n:ReturnType<typeof normaliseAllowedObservation>):AllowedCapture=>({state:'pass',hash:'fixed-assertions',assertedExact:digest('empty matcher trace'),observed:JSON.stringify(value),observedExact:encodeLossless(value)===undefined?undefined:digest(encodeLossless(value)!),route:'fixed seed',allowedInvariant:encodeLossless(n?{value:n.value,declaration:n.declaration}:value)===undefined?undefined:digest(encodeLossless(n?{value:n.value,declaration:n.declaration}:value)!),allowedCount:n?1:0,allowedChoices:n?[{checkpoint:'envelope',...n.declaration,choices:n.choices}]:[]});
+    const capture=(value:unknown,n:ReturnType<typeof normaliseAllowedObservation>):AllowedCapture=>({calls:10,state:'pass',hash:'fixed-assertions',assertedExact:digest('empty matcher trace'),observed:JSON.stringify(value),observedExact:encodeLossless(value)===undefined?undefined:digest(encodeLossless(value)!),route:'fixed seed',allowedInvariant:encodeLossless(n?{value:n.value,declaration:n.declaration}:value)===undefined?undefined:digest(encodeLossless(n?{value:n.value,declaration:n.declaration}:value)!),allowedCount:n?1:0,allowedChoices:n?[{checkpoint:'envelope',...n.declaration,choices:n.choices}]:[]});
     const old=capture(before,a),current=capture(after,b);
     if(p.fault==='missing-baseline-raw-digest')delete old.observedExact;
     if(p.fault==='missing-candidate-raw-digest')delete current.observedExact;
@@ -93,11 +116,25 @@ oracleProperty({
     if(p.fault==='unknown-route')current.route='unknown';
     if(p.fault==='failed')current.state='fail';
     const rows=new Map(p.fault==='missing-row'?[]:[['test',current]]);
-    let evidence,threw=false;try{evidence=recogniseAllowedVariation(['test'],rows,{firstRows:new Map([['test',old]]),nondeterministic:new Set(p.fault==='unstable'?['test']:[])});}catch{threw=true;}
+    const firstRows=new Map([['test',old]]);
+    const repeated={...old};
+    const setCalls=(row:AllowedCapture,count:number|null)=>{if(count===null)delete row.calls;else row.calls=count;};
+    setCalls(old,p.beforeCalls);setCalls(repeated,p.repeatCalls);setCalls(current,p.afterCalls);
+    const sibling=capture(before,a),siblingRepeated=capture(before,a),siblingAfter=capture(before,a);
+    setCalls(sibling,p.siblingCalls);setCalls(siblingRepeated,p.siblingRepeat);setCalls(siblingAfter,p.siblingAfter);
+    firstRows.set('sibling',sibling);rows.set('sibling',siblingAfter);
+    const secondRows=new Map([['test',repeated],['sibling',siblingRepeated]]);
+    if(p.fault==='missing-baseline-row')firstRows.delete('sibling');
+    if(p.fault==='missing-repeat-row')secondRows.delete('sibling');
+    // Native capture also carries file-level metadata, not a test work count.
+    const background={background:true,hits:[],infected:[],outcomes:[]} as unknown as AllowedCapture;
+    firstRows.set('background',{...background,background:p.fault!=='background-before'});secondRows.set('background',{...background,background:p.fault!=='background-repeat'});rows.set('background',{...background,background:p.fault!=='background-after'});
+    if(p.fault==='missing-repeat-background-row')secondRows.delete('background');
+    let evidence,threw=false;try{evidence=recogniseAllowedVariation(['test'],rows,{firstRows,secondRows,nondeterministic:new Set(p.fault==='unstable'?['test']:[])});}catch{threw=true;}
     observe('classification',{before:!!a,after:!!b,accepted:!!evidence,threw,unchanged:raw===inspect([before,after],{depth:null,maxArrayLength:null,maxStringLength:null,customInspect:false,getters:false,showHidden:true,sorted:true})});
   },
   check:(_p,trace,expected)=>differs('classification',law,trace.filter(x=>x.checkpoint==='classification').map(x=>x.value),[expected])??pass,
-  calibrations:[{name:'accept an unclassified changed status',law,history:{constructed:'status'},corrupt:trace=>trace.map(e=>({...e,value:{...(e.value as object),accepted:true}}))},{name:'reject a permitted message',law,history:{constructed:'accepted'},corrupt:trace=>trace.map(e=>({...e,value:{...(e.value as object),accepted:false}}))}],
+  calibrations:[{name:'certify extra captured work',law,history:{constructed:'work-increase'},corrupt:trace=>trace.map(e=>({...e,value:{...(e.value as object),accepted:true}}))},{name:'accept an unclassified changed status',law,history:{constructed:'status'},corrupt:trace=>trace.map(e=>({...e,value:{...(e.value as object),accepted:true}}))},{name:'reject a permitted message',law,history:{constructed:'accepted'},corrupt:trace=>trace.map(e=>({...e,value:{...(e.value as object),accepted:false}}))}],
 });
 
 // Fault inputs exercise declaration validation and undeclared JSON preservation

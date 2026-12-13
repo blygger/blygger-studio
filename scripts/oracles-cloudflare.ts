@@ -1,4 +1,4 @@
-/** Test-only adapter for @tanstack/oracles 0.0.1.
+/** Test-only adapter for @tanstack/oracles 0.0.7.
  * Workerd has a virtual filesystem and immutable builtin module namespaces.
  * Keep the framework's instrumentation, assertions, verdicts and routes intact;
  * send its capture writes to the host through a local Miniflare service binding.
@@ -59,13 +59,38 @@ export function cloudflareOracleTest(options: Parameters<typeof cloudflareTest>[
   return plugin;
 }
 
-const captureDigest = '2e9c1f0bde008b622566d39a5c9812a4b1dab165afe009d59022c4a5b4c8b5b4';
-const baselineCaptureDigest = 'cff4ee03837ac9aab3df77e511e2c9ffd39cc4fceaee9cb3dcd1767c104b2307';
+const captureDigest = '530ce3c31cca50450c4bca66eed3659d9a50e61c57baa128577afb815405b083';
+const baselineCaptureDigest = '2df2f1bafc9bc9611f7c27ac7338638ae7a6204ac9a4574380f93a8ec4786ffb';
 export function cloudflareOracleCapture(): Plugin {
   return {
     name: 'blygger-cloudflare-oracle-capture', enforce: 'pre',
     transform(code, id) {
-      if (!id.endsWith('/capture-setup.mjs')) return;
+      // A common basename in another package is not a framework module.
+      const module = id.split('?')[0].replaceAll('\\', '/');
+      const harness = /\/(?:node_modules\/@tanstack\/oracles\/oracle-gaps|\.oracle-gaps-\d+)\/(?:inputs|capture-setup)\.mjs$/.test(module);
+      if (/\/node_modules\/@tanstack\/oracles\/dist\/esm\/oracle-replay-witness\.js$/.test(module)) {
+        if (createHash('sha256').update(code.replace(/^\/\/# sourceMappingURL=.*$/gm, '').trimEnd()).digest('hex') !== 'e8ac794476ee109875f36d84b6cae2a3aea4b8464187e7c5f3b086631fed756d') throw new Error('The oracle replay witness changed. Revalidate the Cloudflare adapter.');
+        return code.replace('import { appendFileSync } from "node:fs";', `import { afterAll as afterOracleReplay } from 'vitest';
+let witnessWrites = Promise.resolve();
+const appendFileSync = (file, data) => {
+  witnessWrites = witnessWrites.then(async () => {
+    const { env } = await import('cloudflare:test');
+    await env.ORACLE_GAPS_CAPTURE.fetch(new Request('https://capture.test/', {
+      method: 'POST', body: JSON.stringify({ file, data }),
+    }));
+  }).catch(() => {});
+};
+afterOracleReplay(async () => { await witnessWrites; });`);
+      }
+      if (!harness) return;
+      if (module.endsWith('/inputs.mjs')) {
+        if (createHash('sha256').update(code).digest('hex') !== '2fd580fa9ec64db92a5f086bd067bc524853f1e0d6350c21c7c9e243e25975bb') throw new Error('The oracle input harness changed. Revalidate the Cloudflare adapter.');
+        // Workerd's module namespaces are immutable, and its filesystem is
+        // virtual. Keep the watcher on a local facade, as for capture writes.
+        return code.replace("import fs from 'node:fs'", "import inputFs from 'node:fs'\nconst fs = { ...inputFs, promises: { ...inputFs.promises } }")
+          .replaceAll('syncBuiltinESMExports()', 'void 0');
+      }
+      if (!module.endsWith('/capture-setup.mjs')) return;
       const digest = createHash('sha256').update(code).digest('hex');
       if (digest !== captureDigest && digest !== baselineCaptureDigest) throw new Error('The oracle capture harness changed. Revalidate the Cloudflare adapter before using this framework version.');
       return code
@@ -74,17 +99,18 @@ export function cloudflareOracleCapture(): Plugin {
         // Node's async resource lists cannot see Workerd RPC. A copy can
         // still hit its backstop, but it cannot be judged idle from that list.
         .replace(/const testsIo = \(\) =>[\s\S]*?\n  \)/, 'const testsIo = () => true')
-        .replace('\n  clocked = false', '\n  clocked = true')
-        .replace("import fs, { appendFileSync, readFileSync } from 'node:fs'", `import captureFs, { readFileSync } from 'node:fs'
+        .replace('\n  clocked = nativeUncacheable', '\n  clocked = true')
+        .replace(/import fs, \{\n  appendFileSync,([\s\S]*?)\} from 'node:fs'/, `import captureFs, {$1} from 'node:fs'
 const fs = { ...captureFs, promises: { ...captureFs.promises } }
 let captureWrites = Promise.resolve()
+// LIFO teardown must drain after the framework appends its closing rows.
+afterAll(async () => { await captureWrites })
 const appendFileSync = (file, data) => { captureWrites = captureWrites.then(async () => {
   const { env: captureEnv } = await import('cloudflare:test')
   const response = await captureEnv.ORACLE_GAPS_CAPTURE.fetch(new Request('https://capture.test/', { method: 'POST', body: JSON.stringify({ file, data }) }))
   if (!response.ok) throw new Error('Oracle capture bridge rejected a write: ' + response.status)
 }) }
-`)
-        + '\nafterAll(async () => { await captureWrites })\n';
+`);
     },
   };
 }
@@ -93,17 +119,23 @@ const appendFileSync = (file, data) => { captureWrites = captureWrites.then(asyn
 // runner's temporary output directory, never arbitrary paths supplied by a test.
 export async function writeOracleCapture(request: Request): Promise<Response> {
   const state = process.env.ORACLE_GAPS_STATE;
-  if (!state) return new Response('No gap run is active', { status: 403 });
+  const witness = process.env.WORKER_ORACLE_REPLAY_WITNESS;
+  if (!state && !witness) return new Response('No oracle capture is active', { status: 403 });
   const { file, data } = await request.json() as { file: string; data: string };
-  const directory = dirname(resolve(state));
-  if (!directory.startsWith(realpathSync(tmpdir()) + sep) || typeof file !== 'string' || typeof data !== 'string' || dirname(resolve(file)) !== directory || !/\/(run-\d+-\d+\.jsonl|test-output\.log)$/.test(file)) return new Response('Invalid capture destination', { status: 403 });
+  if (typeof file !== 'string' || typeof data !== 'string') return new Response('Invalid capture destination', { status: 403 });
+  const target = resolve(file), directory = dirname(target);
+  const capture = state && directory === dirname(resolve(state)) && /\/(run-\d+-\d+\.jsonl|test-output\.log)$/.test(target);
+  // Replay selects exactly one host-provided channel. A Worker cannot choose
+  // another file beside it, including while an ordinary gap run is active.
+  const replay = witness && target === resolve(witness);
+  if ((!capture && !replay) || !realpathSync(directory).startsWith(realpathSync(tmpdir()) + sep)) return new Response('Invalid capture destination', { status: 403 });
   appendFileSync(file, data);
   return new Response(null, { status: 204 });
 }
 
 // Only replay settings cross into the Worker. Never copy the host environment.
 export function workerOracleEnvironment(): Record<string, string> {
-  return Object.fromEntries(['SEED', 'PATH', 'PROPERTY', 'UNIT', 'RUNS_MULTIPLIER', 'CALIBRATION'].flatMap(suffix => {
+  return Object.fromEntries(['SEED', 'PATH', 'PROPERTY', 'UNIT', 'RUNS_MULTIPLIER', 'CALIBRATION', 'REPLAY_WITNESS', 'REPLAY_WITNESS_MODE'].flatMap(suffix => {
     const key = 'WORKER_ORACLE_' + suffix, value = process.env[key];
     return value === undefined ? [] : [[key, value]];
   }));

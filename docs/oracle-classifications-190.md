@@ -32,10 +32,11 @@ cursor fingerprint bytes.
 
 ## Framework change
 
-The package stays pinned to 97a4e7a. `scripts/oracle-classifications.patch` extends
-that runner with two separate terminal outcomes: `allowed` and `compile-invalid`.
+This historical record originally pinned the package to 97a4e7a. The 0.0.7
+upgrade rebases `scripts/oracle-classifications.patch` onto release commit
+8b8a3d1ee4dcfffcc331069c9d2026e39d054902 and extends that runner with two separate terminal outcomes: `allowed` and `compile-invalid`.
 They are reported separately from oracle kills. This is a versioned local
-framework repair, not a claim that an upstream issue has been filed or fixed.
+framework repair, with upstream tracking in [TanStack/oracles#453](https://github.com/TanStack/oracles/issues/453).
 
 An `allowed` result needs a passing registered reproducible route, stable
 baseline evidence, unchanged lossless matcher inputs and an unchanged complete trace

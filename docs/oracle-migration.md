@@ -1,8 +1,11 @@
 # Oracle framework migration
 
-All 38 original product oracle suites use `@tanstack/oracles`, pinned to
-TanStack/oracles commit `97a4e7a8e4b870c269bff297a16bf8435d258640` through
-`https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@97a4e7a`.
+All 38 original product oracle suites use `@tanstack/oracles`, now pinned to
+release `0.0.7` (TanStack/oracles commit
+`8b8a3d1ee4dcfffcc331069c9d2026e39d054902`). The ESLint plugin remains at its
+latest release, `0.0.1`. The original migration used preview commit `97a4e7a`.
+The local runner extensions are rebased onto 0.0.7; their proposed upstream
+contracts are recorded in [the upstream proposal](oracles-upstream-proposal.md).
 The [inventory](oracle-migration.json) records the original files, current
 implementations and property IDs. Setup adds cancellation work boundaries and
 an API sunset oracle: 37 Worker files, two Studio files and one browser file.
@@ -94,7 +97,9 @@ It preserves operation and cleanup failures separately.
 The pinned framework capture harness expects writable Node filesystem namespaces
 and resource enumeration. `scripts/oracles-cloudflare.ts` adapts capture writes
 through a local Miniflare service binding restricted to the active temporary
-report directory. A SHA-256 guard rejects a changed upstream harness. Framework
+report directory. SHA-256 guards reject changed upstream capture and input
+harnesses. Their filesystem wrappers use mutable local facades because Workerd
+keeps builtin module namespaces immutable. Framework
 instrumentation and verdicts remain active. Workerd is conservatively I/O-bound;
 Node resource-idleness and work-ratio conclusions are unavailable there.
 
@@ -107,10 +112,12 @@ switch is insufficient for this bundle boundary.
 
 ## Lint and CI
 
-Framework and plugin both use pkg.pr.new commit `97a4e7a`:
-
-- `https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@97a4e7a`
-- `https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@97a4e7a`
+The framework uses the exact npm release `@tanstack/oracles@0.0.7`; the plugin
+uses `@tanstack/eslint-plugin-oracles@0.0.1`. Preview URLs are no longer used.
+Oracles now ships a private compiler API under its own `dist/`; the hopper
+mutation campaign loads that API through `cliTypeScript()` rather than depending
+on the removed hoisted `typescript-for-tanstack-oracles` alias. The project
+TypeScript version is unchanged.
 
 ESLint 9 uses the recommended and production presets with TypeScript parser 8,
 without formatting rules or rule disables. Maintained SDK files are included;
@@ -310,3 +317,107 @@ lint, migration preservation and release metadata pass. The focused
 mounted-API gate passes all 13 checks with stable repeats, rejects
 `oauth.ts:M1`, and reports zero gaps, nonprovisional. Contract 5.13.0,
 SDK 0.19.0, TypeScript 5.9.3 and the framework/plugin pin remain intact.
+
+## 0.0.7 upgrade verification (2026-12-11)
+
+The branch starts at upstream/main `81efb15`. The release was built from its
+tagged commit for local and Arca installs. The complete 206-file formatting
+manifest matches the published artifact, whose SHA-512 matches the lockfile.
+`pnpm pack` normalizes the git-built package metadata to the published order;
+no local file dependency is retained in either committed manifest.
+
+Build, all three TypeScript configs, and the complete oracle ESLint check pass.
+The classification/formatting/compiler-worker adapter tests pass (22 tests).
+The CI time-budget oracle runs 697 tests per baseline and judges 260 mutations:
+197 kills, 2 compiler-invalid, 61 unowned warnings, and 0 open gaps. The
+Worker/D1 pagination authored control is rejected at the complete-walk law,
+and its captured failure replays successfully (`npm run test:oracles:runtime`).
+The Worker gap run passes all 59 files (3,617 tests) in both baseline passes,
+with zero nondeterminism. Its one sampled mutation is compiler-invalid, with
+zero gaps; this is not a complete Worker mutation audit. The migration inventory
+check also passes. The heavy checks ran on Arca. This upgrade changes test
+infrastructure only.
+
+### Review follow-up
+
+Oracles 0.0.7 enables persistent evidence in non-daemon runs. Wrappers retain
+the framework's default incremental store. Reused evidence has the same validity
+as computed evidence; a repeated baseline receipt preserves both pass results.
+The derived baseline runner retains its existing scope and lifecycle controls.
+Worker replay forwards both witness settings and bridges only the host-selected
+channel. Its guarded CLI succeeds for a completed matching property and refuses
+a property absent from the selected file. Capture adaptation recognizes only
+framework/session modules and retains all hash guards. LIFO teardown drains
+closing rows, and supervised aborts clean the build session. Each runtime selects
+its own TypeScript project, including for mutation validity evidence.
+
+After the review fixes, Arca passes 38 focused protocol/adapter tests and
+three Worker contract controls (all compiler-invalid, zero gaps). The native
+Worker/D1 pagination control separately produces a real `complete walk` kill
+and reproduces its captured failing history through the gap runner. Guarded
+framework CLI replays also succeed at two seeds and reject an unmatched property.
+The original full Worker evidence has `reused: 0, computed: 118`; the original
+CI-budget report also records zero reused evidence. These are distinct checks.
+The existing output-only allowed-choice policy stays unchanged, with its
+captured-work question retained in upstream issue 453.
+
+### Allowed certificates preserve captured work
+
+Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-11: allowed
+certificates require unchanged captured work. The classification helper now
+compares each candidate test's nonnegative safe integer call count with both
+unmutated passes, including tests whose output did not change. Native background
+metadata has no test count and remains metadata.
+
+The expanded `allowed-observation-classification` oracle failed on the prior
+helper for increased, decreased, missing and malformed work. A separate row's
+work change also fails. The repaired helper preserves valid allowances at zero
+and `Number.MAX_SAFE_INTEGER`, and with unchanged sibling tests. Missing
+baseline records and disagreement between baseline passes cannot support a
+certificate. The model predicts numeric admissibility and equality independently
+from the classifier. Its new calibration deliberately certifies extra work and
+is rejected.
+
+The native capture control retains an equal-work message allowance. Its authored
+extra-work variant preserves the exact assertion trace and allowed invariant,
+increases captured calls, and receives no allowance. The capture control runs
+through the installed gap runner; it includes the native background metadata.
+
+The complete helper campaign against implementation commit `b7bbdd5` runs 311
+baseline tests per pass with zero nondeterministic tests. It judges 230 mutants:
+189 are killed by a reproducible law, 41 are outside this oracle's ownership,
+and zero remain gaps. All eight classification patch/capture protocol tests
+pass on Arca.
+
+Wrappers preserve the upstream incremental store. A repeated identical
+baseline-only invocation reuses both pass units (`computed: 0, reused: 2`)
+and retains both 56-test results. The baseline receipt accepts valid reused
+evidence. All 29 focused baseline, patch and partition protocol tests pass after
+removing the forced cache opt-out; all TypeScript configurations and changed
+file lint also pass.
+
+
+### Mixed-editor key delivery after merging main
+
+After integration commit `e75919d`, Linux CI reproduced a driver setup failure
+at seed `-3597273`: an opening `[[a` trigger scheduled the mobile picker's focus
+change between the textarea focus receipt and native Enter delivery. The target
+listener received no key. Addressing the key through the textarea locator alone
+did not close this race. The driver now awaits the pending animation-frame
+boundary, focuses the textarea before installing its listener, and delivers the
+key through that locator. It retains the trusted-event, target, selection,
+modifier, prevention and source assertions. The picker remains enabled.
+
+Both mixed properties retain constructed Enter and Shift+Enter histories after
+`[[a` on desktop and mobile. Their adopted laws and input domains are unchanged.
+On Linux with the merged dependencies, the focused gap run passes all 18
+selected generated and regression units in both unmutated passes (55.9 and
+56.4 seconds), with zero nondeterministic units. The build, all four typechecks,
+and lint of the three changed files also pass. The original driver fails the
+same Linux generated unit; its captured key receipt and failing history are
+retained with the preparation artifacts.
+
+This is focused baseline evidence, not mutation closure. Its single selected
+extra-keydown mutant remains unobserved in this restricted selection. The
+separate full formatting audit remains pending, and its older dependency graph
+must be distinguished from final-head validation. PR readiness is unproven.

@@ -336,7 +336,9 @@ export function validatePartitionArtifacts(plan: BaselinePlan, scope: BaselineSc
   same([reported.sources, reported.seed, reported.contexts, reported.testTimeout, reported.hangLimit, reported.config, reported.pkg], [plan.sources, plan.seed, 2, 60000, 60000, 'vitest.oracle.config.ts', plan.root], 'Partition execution options differ');
   checked(reported.envPrefix === 'ORACLE' && reported.daemon === false && reported.ordinary === false && reported.only === undefined && reported.sample === undefined && reported.diffBase === undefined && reported.ownerOrder === undefined, 'Partition inherited narrowing/daemon/ordinary controls');
   checked(/^[a-f0-9]{12}$/.test(values.report.run?.id) && typeof values.report.run?.inputs === 'string', 'Missing core run identity');
-  same(values.report.evidence, { reused: 0, computed: scope.files.length * 2, cut: 0, idle: 0, spin: 0, rerun: 0, unchanged: 0, budget: 0 }, 'Incomplete/reused/cut baseline execution');
+  const { reused, computed, ...execution } = values.report.evidence;
+  checked(Number.isSafeInteger(reused) && reused >= 0 && Number.isSafeInteger(computed) && computed >= 0 && reused + computed === scope.files.length * 2, 'Incomplete baseline evidence');
+  same(execution, { cut: 0, idle: 0, spin: 0, rerun: 0, unchanged: 0, budget: 0 }, 'Incomplete/cut baseline execution');
   checked(!values.report.provisional && !values.report.nondeterministic.length && values.report.excluded.length === 0, 'Partial/provisional/nondeterministic baseline');
   same(values.applications.expectedFiles, scope.files.map(file => resolve(plan.root, file)).sort(), 'Wrong fixture file set');
 }

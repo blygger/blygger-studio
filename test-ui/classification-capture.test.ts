@@ -22,6 +22,7 @@ it('binds real matcher inputs, arguments and flags losslessly, and refuses unsup
     await writeFile(join(fixture, 'vitest.config.mjs'), `export default {test:{include:['fixture.oracle.test.ts'],environment:'node',maxWorkers:1}};\n`);
     const source = `export function sample() {
   const variant = 'base';
+  for (let work=0;work<(variant==='work'?2:1);work++) Math.abs(work);
   let deep = variant === 'deep' ? 'b' : 'a';
   for (let i=0;i<12;i++) deep = {nested:deep};
   return {variant,message:variant==='base'?'original':'alternative',long:'x'.repeat(5000)+(variant==='long'?'b':'a'),deep,argument:variant==='argument'?'b':'a',flag:variant==='flag'?'changed':'original',getter:variant==='getter'?'different truthy text':'original truthy text',included:variant==='chainable'?'beta':'alpha',unsupported:variant==='unsupported'};
@@ -53,7 +54,7 @@ oracleProperty({id:'capture-fixture',owns:['source.mjs#sample'],law:{statement:'
   observeWithChoices(observe,'envelope',{status:404,code:'not-found',message:value.message},{law,authority:'Nonempty human wording is free.',fields:[{path:['message'],accepts:'nonempty-string'}]});
  },check:(_plan,trace)=>{const v=trace[0]?.value;return differs('envelope',law,{status:v?.status,code:v?.code,message:typeof v?.message==='string'&&v.message.length>0},{status:404,code:'not-found',message:true})??pass;},
  calibrations:[{name:'wrong stable code',law,history:{enumerated:0},corrupt:trace=>trace.map(e=>({...e,value:{...e.value,code:'wrong'}}))}]});\n`);
-    const variants = ['message', 'long', 'deep', 'argument', 'flag', 'unsupported', 'getter', 'chainable'];
+    const variants = ['message', 'long', 'deep', 'argument', 'flag', 'unsupported', 'getter', 'chainable', 'work'];
     await writeFile(join(fixture, 'mutants/probes.json'), JSON.stringify(variants.map(variant => ({ id: variant, source: 'source.mjs', find: "const variant = 'base';", replace: `const variant = '${variant}';`, intent: 'Probe complete assertion evidence: ' + variant, author: 'Lossless capture protocol fixture' }))));
     const out = join(fixture, 'out');
     await exec(process.execPath, [join(root, 'node_modules/@tanstack/oracles/oracle-gaps/index.mjs'), '--package', fixture, '--source', 'source.mjs', '--config', 'vitest.config.mjs', '--mutants', join(fixture, 'mutants'), '--only', variants.map(v => 'authored:' + v).join(','), '--contexts', '1', '--pool', 'forks', '--out', out], { cwd: fixture, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
@@ -61,7 +62,7 @@ oracleProperty({id:'capture-fixture',owns:['source.mjs#sample'],law:{statement:'
     expect(report.provisional).toBe(false);
     expect(report.nondeterministic).toEqual([]);
     const results = new Map<string, { outcome: string }>(report.results.map((row: { id: string; outcome: string }) => [row.id, row]));
-    type Captured = { key?: string; hash?: string; assertedExact?: string; observedExact?: string; allowedInvariant?: string };
+    type Captured = { calls?:number; key?: string; hash?: string; assertedExact?: string; observedExact?: string; allowedInvariant?: string };
     const captures: { variant: string; rows: Captured[] }[] = (await readFile(join(fixture, 'captured-proof.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     const matcherRows = new Map(captures.map(capture => [capture.variant, capture.rows.filter(row => row.key?.endsWith(' > true')).at(-1)!]));
     const baseline = matcherRows.get('base')!;
@@ -87,7 +88,13 @@ oracleProperty({id:'capture-fixture',owns:['source.mjs#sample'],law:{statement:'
     expect(empty.assertedExact).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
     expect(empty.allowedInvariant).toMatch(/^[a-f0-9]{64}$/);
     expect(results.get('authored:message')?.outcome).toBe('allowed');
-    for (const variant of variants.slice(1)) expect(results.get('authored:' + variant)?.outcome).toBe('survived');
+    const extraWork=matcherRows.get('work')!;
+    expect(extraWork.calls).toBeGreaterThan(baseline.calls!);
+    expect(extraWork.allowedInvariant).toBe(baseline.allowedInvariant);
+    expect(extraWork.assertedExact).toBe(baseline.assertedExact);
+    expect(results.has('authored:work')).toBe(true);
+    expect(results.get('authored:work')?.outcome).not.toBe('allowed');
+    for (const variant of variants.slice(1).filter(variant=>variant!=='work')) expect(results.get('authored:' + variant)?.outcome).toBe('survived');
   } finally { await rm(fixture, { recursive: true, force: true }); }
 }, 70000);
 

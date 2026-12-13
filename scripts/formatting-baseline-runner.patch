@@ -1,266 +1,47 @@
 --- a/oracle-gaps/args.mjs
 +++ b/oracle-gaps/args.mjs
-@@ -10,7 +10,7 @@
- import { posix, realPathOf } from './paths.mjs'
+@@ -11,7 +11,7 @@
  import { Refusal } from './ending.mjs'
+ import { gapsOf } from './report.mjs'
 
--const flags = new Set([`daemon`, `stop-daemon`, `ordinary`, `help`])
-+const flags = new Set([`daemon`, `stop-daemon`, `ordinary`, `help`, `baseline-only`])
+-const flags = new Set([`daemon`, `stop-daemon`, `ordinary`, `help`, `no-store`])
++const flags = new Set([`daemon`, `stop-daemon`, `ordinary`, `help`, `no-store`, `baseline-only`])
  // The backstop base of a copy, in ms: the production default, and the e2e
  // driver's base. Its derivation is at check.mjs `limitFor` (B2, M 2026-11-23).
  const BACKSTOP_BASE_MS = 60000
-@@ -44,6 +44,7 @@
-   [--out <dir>] [--only <id,id>] [--diff-base <rev>] [--test-timeout <ms>]
+@@ -50,6 +50,7 @@
    [--sample <n>] [--contexts <n>] [--pool threads|forks] [--config <file>]
-   [--hang-limit <ms>] [--first-limit <ms>] [--mutant-limit <ms>]
+   [--tsconfig <file>] [--hang-limit <ms>] [--first-limit <ms>]
+   [--mutant-limit <ms>] [--audit-reuse <fraction>]
 +  [--baseline-only]
    oracle-gaps --stop-daemon --package <dir>
    oracle-gaps --help
 
-@@ -123,6 +124,12 @@
+@@ -191,6 +192,12 @@
   */
  function optionsOf(args, cwd) {
    if (args.help) return { help: true }
 +  if (args[`baseline-only`] &&
-+      [`only`, `sample`, `diff-base`, `owner-order`].some((key) => args[key] !== undefined))
++      [`only`, `sample`, `diff-base`, `gaps-of`, `audit-reuse`, `daemon`, `stop-daemon`].some((key) => args[key] !== undefined))
 +    throw new Refusal(
-+      `--baseline-only cannot select mutants, a diff, or an owner order`,
-+      `Remove --only, --sample, --diff-base, and --owner-order; baseline mode runs every discovered oracle file twice.`,
++      `--baseline-only cannot use mutation selection, reuse audits, or daemon controls`,
++      `Remove --only, --sample, --diff-base, --gaps-of, --audit-reuse, --daemon, and --stop-daemon; baseline mode executes every discovered oracle file twice.`,
 +    )
    if (!args.package)
      throw new Refusal(
        `--package is required`,
-@@ -220,6 +227,7 @@
+@@ -318,10 +325,11 @@
      pkg,
      envPrefix,
      daemon: args.daemon === true,
 +    baselineOnly: args[`baseline-only`] === true,
+     // A cold run that computes every unit and keeps no store (D2, 2026-12-04):
+     // the reference of incremental equals cold. Refused with --daemon, whose
+     // store is its purpose (parseArgs).
+     noStore: args[`no-store`] === true,
      // Ordinary (non-oracle) test files run only when asked: they never close
      // a gap, and only report whether they would have caught a survivor.
      ordinary: args.ordinary === true,
---- a/oracle-gaps/check.mjs
-+++ b/oracle-gaps/check.mjs
-@@ -54,6 +54,8 @@
-   diffNote,
-   gapsOf,
-   keyAndSelect,
-+  baselinePassReceipt,
-+  renderBaselineOnly,
-   renderReport,
-   renderStdout,
- } from './report.mjs'
-@@ -508,20 +510,22 @@
-   // capture setup and one wrapper config per context. The session removes
-   // its directory when it closes, or when its process exits first (a stop,
-   // an error); a killed run's is removed by the next.
--  const home = sessionDirOf(pkg, process.pid)
-+  const scratch = join(pkg, `build`)
-+  mkdirSync(scratch, { recursive: true })
-+  const home = sessionDirOf(scratch, process.pid)
-   // A session directory that a killed run left behind, whose
-   // process is gone, is removed now (maintainer decision, 2026-11-11). Only
-   // one of this host's (its `host` file): a process id names a process only
-   // in its own pid namespace, so a container and its host sharing the
-   // package keep each other's.
--  for (const name of readdirSync(pkg))
-+  for (const name of readdirSync(scratch))
-     if (
-       /^\.oracle-gaps-\d+$/.test(name) &&
--      sessionHostOf(join(pkg, name)) === hostname()
-+      sessionHostOf(join(scratch, name)) === hostname()
-     )
--      removeSession(pkg, Number(name.slice(13)))
-+      removeSession(scratch, Number(name.slice(13)))
-   // At an exit before the session closes (a stop, an error), as when it closes.
--  const removeHome = () => removeSession(pkg, process.pid)
-+  const removeHome = () => removeSession(scratch, process.pid)
-   process.on(`exit`, removeHome)
-   mkdirSync(home, { recursive: true })
-   writeFileSync(join(home, `host`), hostname())
-@@ -797,6 +801,8 @@
-         {
-           root: pkg,
-           config: wrapperFor(index, settings.config),
-+          // Avoid Vite's transient bundles in the shared node_modules tree.
-+          configLoader: `native`,
-           watch: false,
-           maxWorkers: 1,
-           // Every test in a file runs, so a kill is attributed to each route
-@@ -856,6 +862,8 @@
-         `Run the gap report on a package whose Vitest config has no test.projects.`,
-       )
-     }
-+    // A stable runner context index is independent of PID and pool IDs.
-+    context.getRootProject().provide(`oracleGapsContext`, { index })
-     lastServed.delete(index)
-     return context
-   }
-@@ -1790,6 +1798,23 @@
-       if (gone()) throw new Error(`the check's caller has gone`)
-     }
-     stopIfGone()
-+    if (options.baselineOnly &&
-+        (options.only !== undefined || options.sample !== undefined || options.diffBase !== undefined || options.ownerOrder !== undefined))
-+      throw new Refusal(
-+        `baseline-only checks cannot select mutants, a diff, or an owner order`,
-+        `Run both full baselines without those selectors.`,
-+      )
-+    if (options.baselineOnly) {
-+      const narrowing = [`PATH`, `PROPERTY`, `UNIT`, `CALIBRATION`, `RUNS_MULTIPLIER`, `REPLAY_WITNESS`, `REPLAY_WITNESS_MODE`]
-+        .map((name) => `${options.envPrefix}_${name}`)
-+        .concat(`ORACLE_MANIFEST`)
-+        .filter((name) => process.env[name] !== undefined)
-+      if (narrowing.length)
-+        throw new Refusal(
-+          `baseline-only checks cannot inherit replay or budget controls: ${narrowing.join(`, `)}`,
-+          `Unset those variables; baseline mode runs every declared campaign at its declared budget.`,
-+        )
-+    }
-     const authored = options.mutants ? loadAuthored(options.mutants) : []
-     seedVariable = `${options.envPrefix}_SEED`
-     if (options.retiredFirstLimit)
-@@ -2315,16 +2340,62 @@
-       const ends = await Promise.allSettled(contexts.map(share))
-       for (const end of ends) if (end.status === `rejected`) throw end.reason
-       return ends.map((end) => end.value)
-+    }
-+    // The formatting wrapper optionally owns real per-file application hosts.
-+    // Loopback requests traverse the existing CLI supervisor without changing
-+    // its IPC protocol. This is fixture setup, never a product-law observation.
-+    const applicationBroker = process.env.FORMATTING_ORACLE_APPLICATION_BROKER
-+    const applicationToken = process.env.FORMATTING_ORACLE_APPLICATION_TOKEN
-+    const applicationRequest = async (request) => {
-+      const response = await fetch(applicationBroker, {
-+        method: `POST`, headers: { 'Content-Type': `application/json`, Authorization: `Bearer ${applicationToken}` },
-+        body: JSON.stringify(request),
-+      })
-+      const packet = await response.json()
-+      if (!response.ok || packet?.ok !== true)
-+        throw new Error(`Formatting application fixture ${request.action} failed: ${packet?.error?.name ?? response.status}: ${packet?.error?.message ?? response.statusText}`)
-+      return packet.result
-+    }
-+    const applicationUnit = async (context, index, file, pass) => {
-+      if (!applicationBroker) return unit(context, file, `unmutated:${pass}`, true)
-+      const request = { index, file, pass }
-+      const application = await applicationRequest({ ...request, action: `acquire` })
-+      let result, primary, failed = false
-+      try {
-+        context.getRootProject().provide(`oracleGapsApplication`, application)
-+        result = await unit(context, file, `unmutated:${pass}`, true)
-+        // Preserve every completed registration/message/trace before releasing
-+        // its real host. A cleanup failure cannot erase the original unit.
-+        const directory = join(options.out, `application-units`)
-+        mkdirSync(directory, { recursive: true })
-+        writeFileSync(join(directory, `${pass}-${index}-${application.lease}.json`), JSON.stringify(result))
-+      } catch (error) { primary = error; failed = true }
-+      let cleanup, cleanupFailed = false
-+      try { await applicationRequest({ ...request, action: `release`, lease: application.lease }) }
-+      catch (error) { cleanup = error; cleanupFailed = true }
-+      finally { context.getRootProject().provide(`oracleGapsApplication`, null) }
-+      if (cleanupFailed) throw new AggregateError([...(failed ? [primary] : []), cleanup], `Formatting baseline fixture cleanup failed; completed unit retained under application-units`, { cause: primary })
-+      if (failed) throw primary
-+      return result
-     }
-     // `after(index)` is more work for context `index` once its files ran.
-     const runAcross = async (files, pass, after = async () => {}) => {
-       const parts = contexts.map(() => [])
-       files.forEach((file, index) => parts[index % contexts.length].push(file))
-+      // Baseline partitions claim each file once, then join before the next pass.
-+      let nextBaselineFile = 0
-       const { units, rows, failed, failing, passing } = passOf(
-         await eachSlot(async (context, index) => {
-           const done = []
--          for (const file of parts[index])
--            done.push(await unit(context, file, `unmutated:${pass}`, true))
-+          if (options.baselineOnly) {
-+            while (nextBaselineFile < files.length) {
-+              const file = files[nextBaselineFile++]
-+              done.push(await applicationUnit(context, index, file, pass))
-+            }
-+          } else {
-+            for (const file of parts[index])
-+              done.push(await unit(context, file, `unmutated:${pass}`, true))
-+          }
-           await after(index)
-           return done
-         }),
-@@ -2484,7 +2555,7 @@
-       )
-     for (const file of firstFiles)
-       if (
--        outsideTests(file) ||
-+        (!options.baselineOnly && outsideTests(file)) ||
-         (!oracleFiles.has(file) &&
-           (first.failed.has(file) || !options.ordinary))
-       ) {
-@@ -2537,7 +2608,7 @@
-     const selectionChecks = new Map()
-     const planned = new Map()
-     const reach = baselineOf(first.rows, first.rows)
--    for (const mutant of queue) {
-+    for (const mutant of options.baselineOnly ? [] : queue) {
-       const owners = ownersOf(mutant)
-       if (owners.size === 0) continue
-       const { oracleKeys, oracleTargets } = targetsOf(
-@@ -2594,6 +2665,38 @@
-       [...first.failing.values()].flat(),
-     )
-     const { nondeterministic } = baseline
-+    if (options.baselineOnly) {
-+      const baselinePasses = [
-+        baselinePassReceipt(`first`, firstFiles, oracleFiles, first, relative),
-+        baselinePassReceipt(`repeat`, files, oracleFiles, second, relative),
-+      ]
-+      const report = {
-+        schemaVersion: 1,
-+        purpose: `baseline-only`,
-+        status: `baseline-completed`,
-+        run: runIdentity,
-+        options: { ...options, only: options.only && [...options.only] },
-+        oracleFiles: [...oracleFiles].map(relative).sort(),
-+        provisional: baselinePasses.some((pass) => pass.baseline.some((row) => !row.ordinary && (row.failure || row.failed > 0))),
-+        baseline: baselinePasses[0].baseline,
-+        baselinePasses,
-+        excluded: excluded.map(relative),
-+        nondeterministic: [...nondeterministic],
-+        evidence,
-+        mutationAudit: { status: `not-run` },
-+        results: null,
-+      }
-+      await store.flush?.()
-+      const paths = {
-+        report: escapeControls(posix(join(options.out, `summary.md`))),
-+        results: join(options.out, `results.json`),
-+      }
-+      const summary = renderBaselineOnly(report, paths)
-+      writeFileSync(paths.results, JSON.stringify(report, null, 1))
-+      writeFileSync(join(options.out, `summary.md`), `# Oracle baseline check\n\n${summary}\n`)
-+      span(`check`, checkStarted, { purpose: `baseline-only`, evidence })
-+      return summary
-+    }
-     // A nondeterministic test and a failing law judge nothing, so their
-     // verdicts must not stop a run at its first kill: a later test of the
-     // file may decide.
-@@ -3038,6 +3141,9 @@
-       join(options.out, `results.json`),
-       JSON.stringify(
-         {
-+          schemaVersion: 1,
-+          purpose: `mutation-audit`,
-+          status: `completed`,
-           run: runIdentity,
-           options: { ...options, only: options.only && [...options.only] },
-           // A report with a failing oracle file is provisional: its failing
---- a/oracle-gaps/index.mjs
-+++ b/oracle-gaps/index.mjs
-@@ -102,6 +102,7 @@
- //     [--pool threads|forks]  (Vitest's pool; default threads, or forks when
- //                              a native addon is anywhere in the package's
- //                              dependency tree)
-+//     [--baseline-only]       (two full oracle baselines; mutations not run)
- //     [--config <file>]       (the Vitest config, relative to <dir>; default
- //                              the one Vitest discovers; the baseline names
- //                              the config it loaded, or says it found none)
 --- a/oracle-gaps/report.mjs
 +++ b/oracle-gaps/report.mjs
 @@ -31,6 +31,7 @@
@@ -271,13 +52,10 @@
 
  /** Outcomes that are gaps. Only a law verdict on a reproducible route kills. */
  export const gapOutcomes = new Set([
-@@ -491,6 +492,51 @@
-       `done`,
-       `completed, ${counted(gaps.length, `gap`)}${section.provisional ? ` (provisional)` : ``}, report ${paths.report}`,
-     ),
-+  )
-+  return lines.join(`\n`)
-+}
+@@ -516,3 +517,48 @@
+   )
+   return lines.join(`\n`)
+ }
 +
 +
 +/** Actual unmutated unit counts and normalized capture records, never estimates. */
@@ -320,6 +98,237 @@
 +    streamLine(`note`, `No mutation was judged. This report cannot establish gap closure; run the full check without --baseline-only for a mutation audit.`),
 +    streamLine(`note`, `results ${escapeControls(posix(paths.results))}`),
 +    streamLine(`done`, `baseline-completed${report.provisional ? ` (provisional)` : ``}, report ${paths.report}`),
-   )
-   return lines.join(`\n`)
- }
++  )
++  return lines.join(`\n`)
++}
+--- a/oracle-gaps/check.mjs
++++ b/oracle-gaps/check.mjs
+@@ -81,6 +81,8 @@
+   diffNote,
+   gapsOf,
+   keyAndSelect,
++  baselinePassReceipt,
++  renderBaselineOnly,
+   renderReport,
+   renderStdout,
+ } from './report.mjs'
+@@ -735,20 +737,22 @@
+   // capture setup and one wrapper config per context. The session removes
+   // its directory when it closes, or when its process exits first (a stop,
+   // an error); a killed run's is removed by the next.
+-  const home = sessionDirOf(pkg, process.pid)
++  const scratch = join(pkg, `build`)
++  mkdirSync(scratch, { recursive: true })
++  const home = sessionDirOf(scratch, process.pid)
+   // A session directory that a killed run left behind, whose
+   // process is gone, is removed now (maintainer decision, 2026-11-11). Only
+   // one of this host's (its `host` file): a process id names a process only
+   // in its own pid namespace, so a container and its host sharing the
+   // package keep each other's.
+-  for (const name of readdirSync(pkg))
++  for (const name of readdirSync(scratch))
+     if (
+       /^\.oracle-gaps-\d+$/.test(name) &&
+-      sessionHostOf(join(pkg, name)) === hostname()
++      sessionHostOf(join(scratch, name)) === hostname()
+     )
+-      removeSession(pkg, Number(name.slice(13)))
++      removeSession(scratch, Number(name.slice(13)))
+   // At an exit before the session closes (a stop, an error), as when it closes.
+-  const removeHome = () => removeSession(pkg, process.pid)
++  const removeHome = () => removeSession(scratch, process.pid)
+   process.on(`exit`, removeHome)
+   mkdirSync(home, { recursive: true })
+   writeFileSync(join(home, `host`), hostname())
+@@ -1133,6 +1137,8 @@
+         {
+           root: pkg,
+           config: wrapperFor(index, settings.config),
++          // Avoid Vite's transient bundles in the shared node_modules tree.
++          configLoader: `native`,
+           watch: false,
+           maxWorkers: 1,
+           // Every test in a file runs, so a kill is attributed to each route
+@@ -1207,6 +1213,8 @@
+         `Run the gap report on a package whose Vitest config has no test.projects.`,
+       )
+     }
++    // A stable runner context index is independent of PID and pool IDs.
++    context.getRootProject().provide(`oracleGapsContext`, { index })
+     lastServed.delete(index)
+     return context
+   }
+@@ -2220,6 +2228,23 @@
+       if (gone()) throw new Error(`the check's caller has gone`)
+     }
+     stopIfGone()
++    if (options.baselineOnly &&
++        (options.only !== undefined || options.sample !== undefined || options.diffBase !== undefined || options.gapsOf !== undefined || options.auditReuse !== undefined || options.daemon || options.stop))
++      throw new Refusal(
++        `baseline-only checks cannot use mutation selection, reuse audits, or daemon controls`,
++        `Run both full baselines without those selectors.`,
++      )
++    if (options.baselineOnly) {
++      const narrowing = [`PATH`, `PROPERTY`, `UNIT`, `CALIBRATION`, `RUNS_MULTIPLIER`, `REPLAY_WITNESS`, `REPLAY_WITNESS_MODE`]
++        .map((name) => `${options.envPrefix}_${name}`)
++        .concat(`ORACLE_MANIFEST`)
++        .filter((name) => process.env[name] !== undefined)
++      if (narrowing.length)
++        throw new Refusal(
++          `baseline-only checks cannot inherit replay or budget controls: ${narrowing.join(`, `)}`,
++          `Unset those variables; baseline mode runs every declared campaign at its declared budget.`,
++        )
++    }
+     // Each check hashes every input from its text (fileHashes), and starts
+     // with no write of its own.
+     hashOf.forget()
+@@ -2903,15 +2928,61 @@
+       for (const end of ends) if (end.status === `rejected`) throw end.reason
+       return ends.map((end) => end.value)
+     }
++    // The formatting wrapper optionally owns real per-file application hosts.
++    // Loopback requests traverse the existing CLI supervisor without changing
++    // its IPC protocol. This is fixture setup, never a product-law observation.
++    const applicationBroker = process.env.FORMATTING_ORACLE_APPLICATION_BROKER
++    const applicationToken = process.env.FORMATTING_ORACLE_APPLICATION_TOKEN
++    const applicationRequest = async (request) => {
++      const response = await fetch(applicationBroker, {
++        method: `POST`, headers: { 'Content-Type': `application/json`, Authorization: `Bearer ${applicationToken}` },
++        body: JSON.stringify(request),
++      })
++      const packet = await response.json()
++      if (!response.ok || packet?.ok !== true)
++        throw new Error(`Formatting application fixture ${request.action} failed: ${packet?.error?.name ?? response.status}: ${packet?.error?.message ?? response.statusText}`)
++      return packet.result
++    }
++    const applicationUnit = async (context, index, file, pass) => {
++      if (!applicationBroker) return unit(context, file, `unmutated:${pass}`, true)
++      const request = { index, file, pass }
++      const application = await applicationRequest({ ...request, action: `acquire` })
++      let result, primary, failed = false
++      try {
++        context.getRootProject().provide(`oracleGapsApplication`, application)
++        result = await unit(context, file, `unmutated:${pass}`, true)
++        // Preserve every completed registration/message/trace before releasing
++        // its real host. A cleanup failure cannot erase the original unit.
++        const directory = join(options.out, `application-units`)
++        mkdirSync(directory, { recursive: true })
++        writeFileSync(join(directory, `${pass}-${index}-${application.lease}.json`), JSON.stringify(result))
++      } catch (error) { primary = error; failed = true }
++      let cleanup, cleanupFailed = false
++      try { await applicationRequest({ ...request, action: `release`, lease: application.lease }) }
++      catch (error) { cleanup = error; cleanupFailed = true }
++      finally { context.getRootProject().provide(`oracleGapsApplication`, null) }
++      if (cleanupFailed) throw new AggregateError([...(failed ? [primary] : []), cleanup], `Formatting baseline fixture cleanup failed; completed unit retained under application-units`, { cause: primary })
++      if (failed) throw primary
++      return result
++    }
+     // `after(index)` is more work for context `index` once its files ran.
+     const runAcross = async (files, pass, after = async () => {}) => {
+       const parts = contexts.map(() => [])
+       files.forEach((file, index) => parts[index % contexts.length].push(file))
++      // Baseline partitions claim each file once, then join before the next pass.
++      let nextBaselineFile = 0
+       const { units, rows, failed, failing, passing } = passOf(
+         await eachSlot(async (context, index) => {
+           const done = []
+-          for (const file of parts[index])
+-            done.push(await unit(context, file, `unmutated:${pass}`, true))
++          if (options.baselineOnly) {
++            while (nextBaselineFile < files.length) {
++              const file = files[nextBaselineFile++]
++              done.push(await applicationUnit(context, index, file, pass))
++            }
++          } else {
++            for (const file of parts[index])
++              done.push(await unit(context, file, `unmutated:${pass}`, true))
++          }
+           await after(index)
+           return done
+         }),
+@@ -3108,7 +3179,7 @@
+       )
+     for (const file of firstFiles)
+       if (
+-        outsideTests(file) ||
++        (!options.baselineOnly && outsideTests(file)) ||
+         (!oracleFiles.has(file) &&
+           (first.failed.has(file) || !options.ordinary))
+       ) {
+@@ -3161,7 +3232,7 @@
+     const selectionChecks = new Map()
+     const planned = new Map()
+     const reach = baselineOf(first.rows, first.rows)
+-    for (const mutant of queue) {
++    for (const mutant of options.baselineOnly ? [] : queue) {
+       const owners = ownersOf(mutant)
+       if (owners.size === 0) continue
+       const { oracleKeys, oracleTargets } = targetsOf(
+@@ -3218,6 +3289,38 @@
+       [...first.failing.values()].flat(),
+     )
+     const { nondeterministic } = baseline
++    if (options.baselineOnly) {
++      const baselinePasses = [
++        baselinePassReceipt(`first`, firstFiles, oracleFiles, first, relative),
++        baselinePassReceipt(`repeat`, files, oracleFiles, second, relative),
++      ]
++      const report = {
++        schemaVersion: 1,
++        purpose: `baseline-only`,
++        status: `baseline-completed`,
++        run: runIdentity,
++        options: { ...options, only: options.only && [...options.only] },
++        oracleFiles: [...oracleFiles].map(relative).sort(),
++        provisional: baselinePasses.some((pass) => pass.baseline.some((row) => !row.ordinary && (row.failure || row.failed > 0))),
++        baseline: baselinePasses[0].baseline,
++        baselinePasses,
++        excluded: excluded.map(relative),
++        nondeterministic: [...nondeterministic],
++        evidence,
++        mutationAudit: { status: `not-run` },
++        results: null,
++      }
++      await store.flush?.()
++      const paths = {
++        report: escapeControls(posix(join(options.out, `summary.md`))),
++        results: join(options.out, `results.json`),
++      }
++      const summary = renderBaselineOnly(report, paths)
++      writeFileSync(paths.results, JSON.stringify(report, null, 1))
++      writeFileSync(join(options.out, `summary.md`), `# Oracle baseline check\n\n${summary}\n`)
++      span(`check`, checkStarted, { purpose: `baseline-only`, evidence })
++      return summary
++    }
+     // A nondeterministic test and a failing law judge nothing, so their
+     // verdicts must not stop a run at its first kill: a later test of the
+     // file may decide.
+@@ -3753,6 +3856,9 @@
+       join(options.out, `results.json`),
+       JSON.stringify(
+         {
++          schemaVersion: 1,
++          purpose: `mutation-audit`,
++          status: `completed`,
+           run: runIdentity,
+           options: { ...options, only: options.only && [...options.only] },
+           // A report with a failing oracle file is provisional: its failing
+--- a/oracle-gaps/index.mjs
++++ b/oracle-gaps/index.mjs
+@@ -104,6 +104,7 @@
+ //     [--pool threads|forks]  (Vitest's pool; default threads, or forks when
+ //                              a native addon is anywhere in the package's
+ //                              dependency tree)
++//     [--baseline-only]       (two full oracle baselines; mutations not run)
+ //     [--config <file>]       (the Vitest config, relative to <dir>; default
+ //                              the one Vitest discovers; the baseline names
+ //                              the config it loaded, or says it found none)
+@@ -464,7 +465,7 @@
+       decided = true
+       // An abort or a kill of the child skips its own cleanup, and the CLI
+       // outlives it, so a supervised run leaves no session directory.
+-      if (child) removeSession(pkg, child.pid)
++      if (child) removeSession(join(pkg, `build`), child.pid)
+       // The relay can still hold the end of what the run wrote: a line longer
+       // than the pipe's buffer waits for a slow reader, and an exit drops it,
+       // while the stream log, written at once, keeps it whole. So the CLI
