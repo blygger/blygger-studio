@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { blockquoteEdit, breakEdit, codeBlockEdit, formatEdit, formatKey, formulaEdit, indentEdit, structureKey, type FormatEdit, type FormatKind } from '../src/ui/format-shortcuts.ts';
+import { breakEdit, codeBlockEdit, formatEdit, formatKey, formulaEdit, indentEdit, structureKey, type FormatEdit, type FormatKind } from '../src/ui/format-shortcuts.ts';
+import { blockquoteEdit } from '../src/ui/blockquote-edit.ts';
 
 /** `«` and `»` mark the selection; `|` a caret. */
 function run(marked: string, kind: FormatKind): string {
