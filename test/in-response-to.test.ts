@@ -16,7 +16,7 @@ import { itemDocBody } from "./importer/fixtures.ts";
 import { apiJson, createAndPublish, login } from "./helpers.ts";
 
 const db = () => env.DB;
-type Entry = { key: string; inResponseTo?: { origin: string | null; id: string | null; version: number | null; url: string | null; label: string | null; sub: string | null; quoted: boolean; excerpt: string | null } };
+type Entry = { key: string; inResponseTo?: { origin: string | null; id: string | null; version: number | null; url: string | null; label: string | null; sub: string | null; quoted: boolean; excerpt: string | null; excerptHtml?: string | null } };
 
 async function subscribe(origin: string, title: string) {
   return (await createSubscription(db(), { kind: "blyg", origin, feedUrl: `${origin}feed.xml`, title })).id;
@@ -58,13 +58,13 @@ describe("stubTarget", () => {
   });
 
   it("an unquoted reply gets the target's opening text, its heading kept for the link", () => {
-    expect(describeTarget("<h1>Title</h1>\n<p>Body text.</p>", "thread", false)).toEqual({ label: "Title", excerpt: "Body text." });
-    expect(describeTarget("<p>Only words here.</p>", "fragment", false)).toEqual({ label: "a fragment", excerpt: "Only words here." });
+    expect(describeTarget("<h1>Title</h1>\n<p>Body text.</p>", "thread", false)).toEqual({ label: "Title", excerpt: "Body text.", excerptHtml: "<p>Body text.</p>" });
+    expect(describeTarget("<p>Only words here.</p>", "fragment", false)).toEqual({ label: "a fragment", excerpt: "Only words here.", excerptHtml: "<p>Only words here.</p>" });
     const long = describeTarget(`<p>${"word ".repeat(80)}</p>`, "thread", false);
     expect(long.excerpt!.length).toBeLessThanOrEqual(201);
     expect(long.excerpt!.endsWith("…")).toBe(true);
-    expect(describeTarget("<h1>Title</h1>\n<p>Body.</p>", "thread", true)).toEqual({ label: "Title", excerpt: null });
-    expect(describeTarget("<p>Only words here.</p>", "fragment", true)).toEqual({ label: "“Only words here.”", excerpt: null });
+    expect(describeTarget("<h1>Title</h1>\n<p>Body.</p>", "thread", true)).toEqual({ label: "Title", excerpt: null, excerptHtml: null });
+    expect(describeTarget("<p>Only words here.</p>", "fragment", true)).toEqual({ label: "“Only words here.”", excerpt: null, excerptHtml: null });
   });
 });
 
@@ -79,7 +79,7 @@ describe("Reading entries say what a stub answers", () => {
     await arrive(fSub, florian, { id: target, md: "# Team editorial life\n\nThe long post.", html: "<h1>Team editorial life</h1>\n<p>The long post.</p>\n" });
     await arrive(mSub, mike, { id: reply, kind: "thread", md: "This is clarifying.", stubOf: { origin: florian, id: target, version: 1, cited: { source: "florian.example", url: `${florian}items/${target}.json`, retrieved: new Date().toISOString() } } });
     const e = await entry(cookie, key(mSub, reply));
-    expect(e.inResponseTo).toEqual({ origin: florian, id: target, version: 1, url: null, label: "Team editorial life", sub: fSub, quoted: false, excerpt: "The long post." });
+    expect(e.inResponseTo).toEqual({ origin: florian, id: target, version: 1, url: null, label: "Team editorial life", sub: fSub, quoted: false, excerpt: "The long post.", excerptHtml: "<p>The long post.</p>" });
     // The target itself answers nothing.
     expect((await entry(cookie, key(fSub, target))).inResponseTo).toBeUndefined();
   });
@@ -90,7 +90,7 @@ describe("Reading entries say what a stub answers", () => {
     const sub = await subscribe(jdbb, "jdbb");
     const reply = newId(), elsewhere = newId();
     await arrive(sub, jdbb, { id: reply, kind: "thread", md: "yes :) stuck in TF review", stubOf: { origin: "https://unheld.example/", id: elsewhere, version: 2 } });
-    expect((await entry(cookie, key(sub, reply))).inResponseTo).toEqual({ origin: "https://unheld.example/", id: elsewhere, version: 2, url: null, label: null, sub: null, quoted: false, excerpt: null });
+    expect((await entry(cookie, key(sub, reply))).inResponseTo).toEqual({ origin: "https://unheld.example/", id: elsewhere, version: 2, url: null, label: null, sub: null, quoted: false, excerpt: null, excerptHtml: null });
   });
 
   it("labels the owner's own public item as ~own", async () => {
@@ -123,7 +123,7 @@ describe("Reading entries say what a stub answers", () => {
     const sub = await subscribe(origin, "Pages");
     const reply = newId();
     await arrive(sub, origin, { id: reply, kind: "thread", md: "On this page.", stubOf: { url: "https://web.example/article", cited: { source: "web.example", url: "https://web.example/article", retrieved: new Date().toISOString() } } });
-    expect((await entry(cookie, key(sub, reply))).inResponseTo).toEqual({ origin: null, id: null, version: null, url: "https://web.example/article", label: null, sub: null, quoted: false, excerpt: null });
+    expect((await entry(cookie, key(sub, reply))).inResponseTo).toEqual({ origin: null, id: null, version: null, url: "https://web.example/article", label: null, sub: null, quoted: false, excerpt: null, excerptHtml: null });
   });
 
   it("an entry that is not a stub carries nothing", async () => {

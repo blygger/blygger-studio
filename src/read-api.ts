@@ -11,7 +11,9 @@ import { parseScopes } from "./tk.ts";
 import { getItem, getSettings, getSettingsMap, getVersion, listVersions } from "./model.ts";
 import { getHopper, getImportedItem, listSubscriptions, getSubscription } from "./importer/store.ts";
 import { sanitizeHtml } from "./importer/sanitize.ts";
-import { renderMarkdown, plainTextFromHtml } from "./markdown.ts";
+import { markPlain, renderMarkdown, plainTextFromHtml } from "./markdown.ts";
+import { stripTransclusionQuotes } from "./preview.ts";
+import { excerptHtml } from "./excerpt-html.ts";
 import { clampText } from "./preview.ts";
 import { consumeHandles, withMentionCards } from "./contacts.ts";
 import { ownMentionTargets } from "./mention-targets.ts";
@@ -470,12 +472,14 @@ const searchOperation = async (context: OperationContext, input: OperationInput)
     // "#"/"*" markers otherwise, same bug class as the index rows.
     // A draft has no rendered HTML yet: its excerpt comes from the working copy.
     const html = r.draft_md !== null ? renderMarkdown(withoutComments(r.draft_md)) : r.html ?? "";
-    const excerpt = clampText(plainTextFromHtml(html), 140);
+    const excerpt = clampText(plainTextFromHtml(markPlain(stripTransclusionQuotes(html))) || plainTextFromHtml(markPlain(html)), 140);
     const label = linkLabel(html, r.kind);
+    const excerptAsHtml = excerptHtml(html, 300);
     const sourceTitle = r.source === "mine" ? null : r.source_title || (r.origin ? new URL(r.origin).host : null);
     return {
       id: r.id,
       excerpt,
+      excerptHtml: excerptAsHtml,
       label,
       version: r.version,
       updated: r.updated,

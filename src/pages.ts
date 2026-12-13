@@ -14,6 +14,7 @@ import { sanitizeHtml } from "./importer/sanitize.ts";
 import { decodeHTMLAttribute } from "entities";
 import { blygItemUrl } from "./importer/util.ts";
 import { isBlygStub, parseStoredCite, parseStoredFork, parseStoredStub } from "./stub.ts";
+import { displayStubUrl } from "./stub-page.ts";
 import { linkLabel } from "./link-label.ts";
 import { excerptFromHtml, plainTextFromHtml } from "./markdown.ts";
 import { clampText, leadingHeading, stripTransclusionQuotes } from "./preview.ts";
@@ -1497,7 +1498,7 @@ async function threadCard(db: D1Database, item: FeedItem, mount: string, tz: str
   const quoted = transclusions.length;
   const kindLine = `<p class="card-kind">thread${quoted ? ` <span class="quote-count">· ${quoted} quoted</span>` : ""}</p>`;
   return `<article class="fragment thread-card${highlightClass(item)}">
-${stubCitation(latest, tz, { compact: true })}
+${stubCitation(latest, tz, { compact: true, href: await citationHref(db, latest) })}
 ${forkLineage(item, tz, { compact: true })}
 ${kindLine}
 <div class="item-content card-clip"${generatedAttr(latest?.generated_json)}>
@@ -1515,7 +1516,7 @@ async function threadBlock(db: D1Database, item: ItemRow, mount: string, tz: str
   const html = await injectNestedProvenance(db, injectProvenance(await sanitizeHtml(latest?.content_html ?? ""), await transclusionProvenance(db, transclusions, mount)), mount);
   const media = await listVersionMedia(db, item.id, item.version);
   return `<article class="thread${highlightClass(item)}">
-${stubCitation(latest, tz)}
+${stubCitation(latest, tz, { href: await citationHref(db, latest) })}
 ${forkLineage(item, tz)}
 <div class="item-content"${generatedAttr(latest?.generated_json)}>
 ${html}
@@ -1525,6 +1526,13 @@ ${itemMeta(item, changelog.noteless ? null : latest?.note ?? null, await pinnedV
 ${changelog.html}
 ${permalinkLink(item.id, true, mount)}
 </article>`;
+}
+
+/** Our own HTML's link for a stub citation whose frozen link is the target's item document. */
+async function citationHref(db: D1Database, row: Pick<VersionRow, "stub_of" | "stub_cite"> | null | undefined): Promise<string | undefined> {
+  const stub = parseStoredStub(row?.stub_of ?? null);
+  if (!stub || !isBlygStub(stub)) return undefined;
+  return displayStubUrl(db, stub, parseStoredCite(row?.stub_cite ?? null)?.url);
 }
 
 /**
@@ -1538,11 +1546,12 @@ ${permalinkLink(item.id, true, mount)}
  * Versions published before migration 0008 have no frozen half and fall back
  * to the wire marker alone, which is always enough for identity.
  */
-export function stubCitation(row: Pick<VersionRow, "stub_of" | "stub_cite"> | null, tz: string, opts: { compact?: boolean } = {}): string {
+export function stubCitation(row: Pick<VersionRow, "stub_of" | "stub_cite"> | null, tz: string, opts: { compact?: boolean; href?: string } = {}): string {
   const stub = parseStoredStub(row?.stub_of ?? null);
   if (!stub) return "";
   const cite = parseStoredCite(row?.stub_cite ?? null);
-  const url = cite?.url ?? ("url" in stub ? stub.url : `${stub.origin}f/${stub.id}/`);
+  // `href`: a page shown in place of a frozen item-document link (src/stub-page.ts).
+  const url = opts.href ?? cite?.url ?? ("url" in stub ? stub.url : `${stub.origin}f/${stub.id}/`);
   if (opts.compact) {
     // Summary contexts (feed card, RSS description) get the shortest true
     // form: who it answers, linked. The full citation lives on the permalink.

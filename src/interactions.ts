@@ -1,4 +1,5 @@
 import { tupleRead } from './d1-tuples.ts';
+import { excerptHtml, inlineHtml } from "./excerpt-html.ts";
 // The owner's interaction log (migration 0019, 0.25.0): a private, append-only
 // record of what the owner did with other people's items — thumbs, hopper
 // membership, and the publishes that reference them (stubs, forks, quotes).
@@ -130,10 +131,11 @@ export async function recordPublishInteractions(db: D1Database, itemId: string, 
 export interface InteractionView extends InteractionRow {
   subscription_id: string | null;
   label: string | null;
+  label_html: string | null;
 }
 
 /** Labels from the local import of each target, when we still hold one. */
-export async function withLabels<T extends { origin: string; remote_id: string }>(db: D1Database, rows: T[]): Promise<(T & { subscription_id: string | null; label: string | null })[]> {
+export async function withLabels<T extends { origin: string; remote_id: string }>(db: D1Database, rows: T[]): Promise<(T & { subscription_id: string | null; label: string | null; label_html: string | null })[]> {
   const pairs = rows.map((r): [string, string] => [r.origin, r.remote_id]);
   const held = await tupleRead<{ origin: string; remote_id: string; subscription_id: string; content_html: string }>(db, pairs, values =>
     `WITH pairs(origin, id) AS ${values}
@@ -143,7 +145,8 @@ export async function withLabels<T extends { origin: string; remote_id: string }
   const byKey = new Map(held.results.map((h) => [JSON.stringify([h.origin.replace(/\/+$/, ""), h.remote_id]), h]));
   return rows.map((r) => {
     const h = byKey.get(JSON.stringify([r.origin.replace(/\/+$/, ""), r.remote_id]));
-    return { ...r, subscription_id: h?.subscription_id ?? null, label: h ? excerptFromHtml(h.content_html, 100) || null : null };
+    // The HTML twin keeps the target's formatting for a view to render (0.80.0).
+    return { ...r, subscription_id: h?.subscription_id ?? null, label: h ? excerptFromHtml(h.content_html, 100) || null : null, label_html: h ? inlineHtml(excerptHtml(h.content_html, 140)) || null : null };
   });
 }
 
@@ -161,7 +164,7 @@ export async function listInteractions(db: D1Database, offset: number, limit: nu
 }
 
 /** Current thumbs, newest first, with labels: the liked / disliked view. */
-export async function listThumbs(db: D1Database): Promise<{ thumb: 1 | -1; at: string; origin: string; remote_id: string; subscription_id: string | null; label: string | null }[]> {
+export async function listThumbs(db: D1Database): Promise<{ thumb: 1 | -1; at: string; origin: string; remote_id: string; subscription_id: string | null; label: string | null; label_html: string | null }[]> {
   const rows = await db
     .prepare(
       `SELECT sig.thumb, sig.at, sub.origin, sig.remote_id FROM signals sig

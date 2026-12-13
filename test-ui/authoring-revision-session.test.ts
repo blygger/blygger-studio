@@ -80,6 +80,7 @@ function harness(component: 'ItemRow' | 'Editor') {
     previewStrip: (text: string) => ({ text }), parseScopes: () => ({ scopes: [] }),
     withoutComments: (text: string) => text, useWithoutComments: (text: string) => text, parseComments: () => ({ ranges: [] }),
     renderMarkdown: (text: string) => text, previewFromHtml: (text: string) => ({ title: text, body: '' }),
+    excerptHtml: (html: string) => html, headingHtml: () => '', inlineHtml: (html: string) => html,
     linkInline: () => /\[\[never\]\]/g,
     rowDot: () => 'public', formatDateIn: () => '',
     Button: 'Button', Tooltip: 'Tooltip', Link: 'Link', Html: 'Html', Help: 'Help', Failure: 'Failure', mount: '', onFormatKey: () => {}, CharCount: 'CharCount', DraftCounter: 'DraftCounter', boxClass: () => undefined,

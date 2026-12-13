@@ -21,12 +21,14 @@ function splitHeading(html: string) {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   const first = parsed.body.firstElementChild;
   let title = '';
+  let headingHtml = '';
   if (first && /^H[1-6]$/.test(first.tagName)) {
     title = first.textContent?.trim() ?? '';
+    headingHtml = first.innerHTML;
     first.remove();
   }
   const text = parsed.body.textContent?.replace(/\s+/g, ' ').trim() ?? '';
-  return { title: title || text.slice(0, 60), html: parsed.body.innerHTML, heading: title };
+  return { title: title || text.slice(0, 60), html: parsed.body.innerHTML, heading: title, headingHtml };
 }
 
 /** Hover and navigation share one short-lived read; peeks never poll. */
@@ -112,7 +114,7 @@ export function PeekPage({ origin, id }: { origin: string; id: string }) {
                 responds to <a href={stub.url} target="_blank" rel="noreferrer">{stub.url}</a>
               </p>
             ) : null}
-            {split.heading ? <h2 className="entry-title article-title">{split.heading}</h2> : null}
+            {split.heading ? <h2 className="entry-title article-title" dangerouslySetInnerHTML={{ __html: split.headingHtml }} /> : null}
             <ReaderBody html={split.html} origin={origin} className="content entry-body article-body" />
             <p className="source-link">
               <a href={item.url} target="_blank" rel="noreferrer">

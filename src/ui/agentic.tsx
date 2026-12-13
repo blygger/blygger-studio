@@ -14,6 +14,7 @@ import { BlyggerApi, unwrap } from '../../sdk/dist/browser.js';
 import { client } from './data.ts';
 import { createSubscription } from './server-mutations.ts';
 import { Failure, Html, useSettings } from './components.tsx';
+import { excerptHtml, headingHtml } from '../excerpt-html.ts';
 import { formatDateIn } from '../dates.ts';
 
 type Edition = Awaited<ReturnType<typeof fetchEdition>>;
@@ -48,16 +49,55 @@ function useEdition() {
 }
 
 const text = (html: string) => new DOMParser().parseFromString(html, 'text/html').body;
-function titleOf(html: string) {
-  const first = text(html).firstElementChild;
-  return first && /^H[1-6]$/.test(first.tagName) ? (first.textContent ?? '').trim() : '';
-}
-/** The opening words, after the title heading when there is one, since the headline already says it. */
-function excerptOf(html: string) {
+/**
+ * The poster's own words (0.80.0): blocks quoted from other items are someone
+ * else's, so a card leaves them out. `quoting` names the source when a post is
+ * nothing but a quote. The title heading goes too, since the headline says it.
+ */
+function ownWords(html: string): { body: HTMLElement; quoting: string | null } {
   const body = text(html);
   const first = body.firstElementChild;
   if (first && /^H[1-6]$/.test(first.tagName)) first.remove();
-  return (body.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 280);
+  let quoting: string | null = null;
+  for (const quote of [...body.querySelectorAll('blockquote.blyg-transclusion')]) {
+    if (!quote.isConnected) continue;
+    const origin = quote.getAttribute('data-blyg-origin');
+    quoting ??= origin ? new URL(origin).host : 'this blyg';
+    quote.remove();
+  }
+  const empty = !body.textContent?.trim() && !body.querySelector('img');
+  return { body, quoting: empty ? quoting : null };
+}
+/**
+ * A card's excerpt: the poster's own words rendered as they are, formatting
+ * and images included, clipped by height like a Reading card (CSS).
+ */
+function Excerpt({ html }: { html: string }) {
+  const { quoting } = ownWords(html);
+  if (quoting) return <p className="edition-excerpt">quoting {quoting}</p>;
+  const own = excerptHtml(html, 900, { dropHeading: true });
+  return own ? <div className="content edition-excerpt"><Html html={own} /></div> : null;
+}
+/**
+ * A headline from the first block of the poster's own words, formatting kept,
+ * links unwrapped because the headline is itself a link. CSS clamps it.
+ */
+function OwnHeadline({ html }: { html: string }) {
+  const { body, quoting } = ownWords(html);
+  if (quoting) return <>quoting {quoting}</>;
+  for (const link of [...body.querySelectorAll('a')]) link.replaceWith(...link.childNodes);
+  const first = body.querySelector('p, li, pre, td, blockquote') ?? body;
+  return first.textContent?.trim() || first.querySelector('img') ? <span className="edition-headline-text" dangerouslySetInnerHTML={{ __html: first.innerHTML }} /> : <>untitled</>;
+}
+/** A title heading's own HTML, formatting kept; "" when there is none. */
+function titleOf(html: string) {
+  return headingHtml(html);
+}
+/** Inline HTML inside a headline link: formatting kept, its own links unwrapped. */
+function InlineHtml({ html }: { html: string }) {
+  const body = text(html);
+  for (const link of [...body.querySelectorAll('a')]) link.replaceWith(...link.childNodes);
+  return <span className="edition-headline-text" dangerouslySetInnerHTML={{ __html: body.innerHTML }} />;
 }
 
 /** Words the assistant wrote: always marked as its own and as generated. */
@@ -142,7 +182,7 @@ function EntryCard({ placed, also }: { placed: Held; also: Placed[] }) {
   return (
     <article className={`edition-entry present-${present}`} data-key={entry.key}>
       <Link className="edition-headline" to="/reading/$sub/$id" params={{ sub, id }}>
-        {placed.headline ? <Said as="span">{placed.headline}</Said> : ownTitle || excerptOf(entry.contentHtml).slice(0, 90) || 'untitled'}
+        {placed.headline ? <Said as="span">{placed.headline}</Said> : ownTitle ? <InlineHtml html={ownTitle} /> : <OwnHeadline html={entry.contentHtml} />}
       </Link>
       <p className="edition-byline">
         <SourceName entry={entry} className="" /> · {formatDateIn(entry.displayAt, settings?.timezone || 'UTC')}
@@ -150,7 +190,7 @@ function EntryCard({ placed, also }: { placed: Held; also: Placed[] }) {
       </p>
       {placed.summary ? <Said className="edition-summary">{placed.summary}</Said> : null}
       {present === 'full' ? <div className="content entry-body edition-body"><Html html={entry.contentHtml} /></div> : null}
-      {present === 'excerpt' && !placed.summary ? <p className="edition-excerpt">{excerptOf(entry.contentHtml)}</p> : null}
+      {present === 'excerpt' && !placed.summary ? <Excerpt html={entry.contentHtml} /> : null}
       {placed.reason ? <Said className="edition-reason">{placed.reason}</Said> : null}
       {also.length ? (
         <ul className="edition-also" aria-label="also in this group">
@@ -161,7 +201,7 @@ function EntryCard({ placed, also }: { placed: Held; also: Placed[] }) {
             return (
               <li key={o.key}>
                 <Link to="/reading/$sub/$id" params={{ sub: oSub, id: oId }}>
-                  {other.headline ?? (titleOf(o.contentHtml) || excerptOf(o.contentHtml).slice(0, 90))}
+                  {other.headline ?? (titleOf(o.contentHtml) ? <InlineHtml html={titleOf(o.contentHtml)} /> : <OwnHeadline html={o.contentHtml} />)}
                 </Link>
                 <span className="edition-byline"> · <SourceName entry={o} className="" /></span>
               </li>

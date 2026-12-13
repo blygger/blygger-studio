@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Blygger Studio API",
-    "version": "7.6.0",
+    "version": "7.7.0",
     "description": "Private authoring and reading API. Protocol files remain a separate public interface."
   },
   "servers": [
@@ -2053,6 +2053,13 @@
               "null"
             ],
             "description": "The target's opening text (up to 200 characters) from the copy held here, given only when the reply quotes nothing; null otherwise. For an unheld target the reader may read it with peekItem."
+          },
+          "excerptHtml": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same opening as HTML, the target's own words with their formatting and images, clipped with every element closed (0.80.0); null when `excerpt` is. Rendered from sanitized content; a reader clamps it."
           }
         },
         "required": [
@@ -2958,6 +2965,13 @@
               "string",
               "null"
             ]
+          },
+          "labelHtml": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The label as inline HTML, the target's own formatting kept (0.80.0)."
           }
         },
         "required": [
@@ -3015,6 +3029,13 @@
               "string",
               "null"
             ]
+          },
+          "labelHtml": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The label as inline HTML, the target's own formatting kept (0.80.0)."
           }
         },
         "required": [
@@ -20705,6 +20726,10 @@
                                 "excerpt": {
                                   "type": "string"
                                 },
+                                "excerptHtml": {
+                                  "type": "string",
+                                  "description": "The source's opening as HTML, formatting kept (0.80.0)."
+                                },
                                 "reason": {
                                   "type": "string",
                                   "description": "Why generate would refuse this source"
@@ -21047,6 +21072,10 @@
                           },
                           "excerpt": {
                             "type": "string"
+                          },
+                          "excerptHtml": {
+                            "type": "string",
+                            "description": "The opening as HTML: the item's own words with their formatting and images, clipped with every element closed (0.80.0). From sanitized or locally rendered content."
                           },
                           "label": {
                             "type": "string",

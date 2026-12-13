@@ -31,6 +31,15 @@ export const SINCE: Record<string, string> = {
 /** Per release, newest first: what changed for the owner, in a line each. */
 export const HIGHLIGHTS: { version: string; items: string[] }[] = [
   {
+    version: '0.80.0',
+    items: [
+      'Select a passage in a post in Reading, then press stub ↗: the stub opens quoting just that passage. With nothing selected it quotes the whole post, as before.',
+      'A new blockquote button in the editor\'s tool row puts > before the selected lines: an ordinary quote, not a verified one. Press it again to take the quoting off.',
+      'A reply to a post your blyg has not imported now links "in response to" to the post\'s page, not its data file.',
+      'Excerpts across the studio (Agentic feed cards, in-response-to lines, search, the item list, signals) show posts as written: italics, strikes, superscripts, formulas and images, never the words a thread quotes from someone else.',
+    ],
+  },
+  {
     version: '0.79.1',
     items: [
       'Text a model wrote stays marked as generated, and yours does not become marked, when you add, move or delete [TK] scopes around it. If you have published a post with more than one, check that the right text is marked.',

@@ -9,7 +9,10 @@
 .search-list li:first-child { border-top: none; }
 .search-list a { display: block; padding: 10px 12px; color: var(--ink); text-decoration: none; }
 .search-list a:hover, .search-list a:focus-visible { background: var(--sunk); }
-.search-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: .92rem; }
+/* The opening as written (0.80.0), clipped by height: line clamping cuts images. */
+.search-excerpt { display: block; max-height: 4.6em; overflow: hidden; overflow-wrap: anywhere; font-size: .92rem; }
+.search-excerpt > * { margin: 0 0 .25em; }
+.search-excerpt img { max-height: 4em; width: auto; max-width: 100%; }
 .search-excerpt mark { background: color-mix(in srgb, var(--pencil) 22%, transparent); color: inherit; border-radius: 2px; }
 .search-meta { display: block; font-size: .75rem; color: var(--ink-soft); margin-top: 3px; overflow-wrap: anywhere; }
 .search-meta .picker-mine { color: var(--pencil); font-weight: 600; }

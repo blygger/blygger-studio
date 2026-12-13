@@ -17,6 +17,7 @@ import { readingPage } from '../paging.ts';
 import { linkSource } from '../grammar.ts';
 import { linkLabel } from '../link-label.ts';
 import type { ReactNode } from 'react';
+import { excerptHtml } from '../excerpt-html.ts';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from '@tanstack/react-db';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -235,6 +236,7 @@ function splitTitle(html: string, l0: boolean) {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
   const first = parsed.body.firstElementChild;
   let title: string | undefined;
+  let titleHtml: string | undefined;
   if (
     first &&
     (/^H[1-6]$/.test(first.tagName) ||
@@ -244,21 +246,22 @@ function splitTitle(html: string, l0: boolean) {
         first.firstElementChild?.tagName === 'A'))
   ) {
     title = first.textContent || undefined;
+    // The title as written (0.80.0): its formatting kept, its own links
+    // unwrapped, since the title links to the post.
+    for (const link of [...first.querySelectorAll('a')]) link.replaceWith(...link.childNodes);
+    titleHtml = title ? first.innerHTML : undefined;
     first.remove();
   }
-  return { title, html: parsed.body.innerHTML };
+  return { title, titleHtml, html: parsed.body.innerHTML };
 }
-function EntryTitle({ title, url, as: Tag = 'h3', className = 'entry-title' }: { title?: string; url?: string; as?: 'h2' | 'h3'; className?: string }) {
+function EntryTitle({ title, titleHtml, url, as: Tag = 'h3', className = 'entry-title' }: { title?: string; titleHtml?: string; url?: string; as?: 'h2' | 'h3'; className?: string }) {
   if (!title) return null;
+  // Rendered as written when its HTML is known (0.80.0); plain text otherwise.
+  const inner = titleHtml ? { dangerouslySetInnerHTML: { __html: titleHtml } } : { children: title };
+  if (!url) return <Tag className={className} {...inner} />;
   return (
     <Tag className={className}>
-      {url ? (
-        <a href={url} target="_blank" rel="noreferrer">
-          {title}
-        </a>
-      ) : (
-        title
-      )}
+      <a href={url} target="_blank" rel="noreferrer" {...inner} />
     </Tag>
   );
 }
@@ -307,7 +310,7 @@ function Body({ html, url, l0, onMore }: { html: string; url?: string; l0: boole
   }, [content.html, self, lens]);
   return (
     <>
-      <EntryTitle title={content.title} url={url} />
+      <EntryTitle title={content.title} titleHtml={content.titleHtml} url={url} />
       <div
         ref={body}
         className={`content entry-body clamped ${overflow ? 'overflowing' : ''}`}
@@ -466,7 +469,9 @@ function InResponseTo({ entry }: { entry: Reading }) {
         </ReaderLink>
         <span className="irt-src"> · {host}</span>
       </p>
-      {target.quoted ? null : target.excerpt ? (
+      {target.quoted ? null : target.excerptHtml ? (
+        <div className="irt-excerpt content" data-irt-excerpt dangerouslySetInnerHTML={{ __html: target.excerptHtml }} />
+      ) : target.excerpt ? (
         <p className="irt-excerpt" data-irt-excerpt>{target.excerpt}</p>
       ) : target.sub === null ? (
         <UnheldExcerpt origin={origin} id={target.id} />
@@ -481,29 +486,19 @@ function InResponseTo({ entry }: { entry: Reading }) {
  * Silent while loading and when the origin cannot answer: the link stays.
  */
 function UnheldExcerpt({ origin, id }: { origin: string; id: string }) {
-  const [text, setText] = useState<string | null>(null);
+  const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    // Peeked items are sanitized by the server (src/peek.ts), as imports are.
     loadPeek(origin, id).then(
-      (item) => live && item.kind !== 'withdrawn' && setText(openingText(item.contentHtml)),
+      (item) => live && item.kind !== 'withdrawn' && setHtml(excerptHtml(item.contentHtml, 600, { dropHeading: true }) || null),
       () => undefined,
     );
     return () => {
       live = false;
     };
   }, [origin, id]);
-  return text ? <p className="irt-excerpt" data-irt-excerpt data-irt-peeked>{text}</p> : null;
-}
-
-/** A target's opening text, its leading heading left to the link: about two lines. */
-function openingText(html: string) {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const first = doc.body.firstElementChild;
-  if (first && /^H[1-6]$/.test(first.tagName)) first.remove();
-  const text = (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
-  if (text.length <= 200) return text || null;
-  const cut = text.slice(0, 200);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 120)).trimEnd()}…`;
+  return html ? <div className="irt-excerpt content" data-irt-excerpt data-irt-peeked dangerouslySetInnerHTML={{ __html: html }} /> : null;
 }
 
 const hostOf = (origin: string) => {
@@ -553,8 +548,21 @@ function useEntryActions({
         thumb: signal?.thumb === thumb ? null : thumb,
       }).when('settled');
     });
-  const stub = () =>
-    source ? run(() => openDraft({ mode: 'response', source })) : undefined;
+  // With a passage selected in this entry, the stub opens quoting just that
+  // passage; the server checks it against the snapshot publish will check, and
+  // one it can't find opens the whole post instead, to choose in the editor.
+  const stub = (passage?: string) =>
+    source
+      ? run(async () => {
+          if (!passage) return openDraft({ mode: 'response', source });
+          try {
+            await openDraft({ mode: 'response', source, selection: passage });
+          } catch {
+            toast('That passage could not be matched to the version this node holds, so the stub quotes the whole post. Choose the passage in the stub editor.');
+            await openDraft({ mode: 'response', source });
+          }
+        })
+      : undefined;
   const linkPost = () =>
     void run(() => openDraft({ contentMd: `[[${id}]]\n\n`, kind: 'fragment' }));
   const forkPage = () => {
@@ -887,12 +895,29 @@ function Tomb({ entry }: { entry: Reading }) {
   ) : null;
 }
 /**
+ * The text selected inside the entry `from` sits in, if any: a passage of its
+ * body (the card's or the full view's `.entry-body`), with no formula in it,
+ * since a partial quote can't include one (#105). Read when the stub button
+ * is pressed, before the tap can clear the selection.
+ */
+function selectedPassage(from: Element): string | undefined {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return undefined;
+  const body = from.closest('.entry, .reading-article')?.querySelector('.entry-body');
+  const range = selection.getRangeAt(0);
+  if (!body || !body.contains(range.commonAncestorContainer)) return undefined;
+  if ([...body.querySelectorAll('math')].some((formula) => range.intersectsNode(formula))) return undefined;
+  return selection.toString().trim() || undefined;
+}
+
+/**
  * The action row, the same on the card and in the full view: line-icon
  * thumbs, then edit / stub ↗ / + add to hopper… as quiet text, then ⋯.
  * Small to look at; every control is still a 40px target (.act).
  */
 function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
   const { imported, id, signal } = a;
+  const passage = useRef<string | undefined>(undefined);
   return (
     <div className="entry-bar">
       {imported
@@ -922,7 +947,15 @@ function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
             data-action="stub"
             data-sub={imported?.subscriptionId ?? OWN_SUB}
             data-remote={id}
-            onClick={() => void a.stub()}
+            title="Respond. Select a passage first to quote only that."
+            // Read the selection before the press can clear it, and keep it alive.
+            onPointerDown={(event) => { passage.current = selectedPassage(event.currentTarget); }}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              const picked = passage.current ?? selectedPassage(event.currentTarget);
+              passage.current = undefined;
+              void a.stub(picked);
+            }}
           >
             stub ↗
           </Button>}
@@ -1389,7 +1422,7 @@ function Article({ entry, actions, origin }: { entry: Reading; actions: Actions;
         <Tomb entry={entry} />
         <InResponseTo entry={entry} />
         <ChangeLead entry={entry} opened />
-        <EntryTitle title={content.title} url={a.url} as="h2" className="entry-title article-title" />
+        <EntryTitle title={content.title} titleHtml={content.titleHtml} url={a.url} as="h2" className="entry-title article-title" />
         <ReaderBody html={content.html} origin={origin} className="content entry-body article-body" />
         <SourceLink url={a.url} />
         <CopiesElsewhere entries={entry.imported?.syndication} />

@@ -1,6 +1,7 @@
 /// <reference path="./markdown-it-plugins.d.ts" />
 import MarkdownIt from "markdown-it";
 import { graphemePrefix } from "./text.ts";
+import { stripTransclusionQuotes } from "./preview.ts";
 import markdownItMark from "markdown-it-mark";
 import markdownItSub from "markdown-it-sub";
 import markdownItSup from "markdown-it-sup";
@@ -347,7 +348,31 @@ export function quoteLines(selection: string): string {
 }
 
 /** First ~n chars of already-rendered HTML's plain text, ellipsized. */
+/**
+ * Formatting that carries meaning, kept visible when HTML becomes plain text
+ * for people to read (0.80.0): struck text as `~~…~~`, superscript as `^…^`,
+ * subscript as `~…~` (markdown's own spellings, which this studio writes), and
+ * an image as `[image: alt]`. Flattening "for <s>insects</s> agents" or
+ * "10<sup>6</sup>" said something else. Pure emphasis is dropped: a plain-text
+ * title cannot show italics, and asterisks would be noise. Only for excerpts;
+ * `plainTextFromHtml`, which comparisons rely on, is unchanged.
+ */
+export function markPlain(html: string): string {
+  const wrap = (mark: string) => (_: string, _tag: string, inner: string) => (inner.replace(/<[^>]+>/g, "").trim() ? `${mark}${inner}${mark}` : inner);
+  return html
+    .replace(/<(s|del|strike)\b[^>]*>([\s\S]*?)<\/\1>/gi, wrap("~~"))
+    .replace(/<(sup)\b[^>]*>([\s\S]*?)<\/\1>/gi, wrap("^"))
+    .replace(/<(sub)\b[^>]*>([\s\S]*?)<\/\1>/gi, wrap("~"))
+    .replace(/<img\b[^>]*>/gi, (tag) => {
+      const alt = /\balt="([^"]*)"/i.exec(tag)?.[1]?.trim();
+      return alt ? ` [image: ${alt}] ` : " [image] ";
+    });
+}
+
 export function excerptFromHtml(html: string, n = 60): string {
-  const text = plainTextFromHtml(html);
+  // The author's own words: a block quoted from another item is theirs, not this
+  // post's (0.80.0). A post that is only a quote keeps the quote.
+  const own = plainTextFromHtml(markPlain(stripTransclusionQuotes(html)));
+  const text = own || plainTextFromHtml(markPlain(html));
   return text.length <= n ? text : graphemePrefix(text, n).trimEnd() + "…";
 }

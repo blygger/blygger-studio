@@ -266,7 +266,10 @@ async function citedUrl(db: D1Database, stub: { origin: string; id: string }, ou
     )
     .bind(stub.id, stub.origin)
     .first<{ kind: string; page: string | null }>();
-  return row ? blygItemUrl(stub.origin, row.kind, stub.id, row.page) : itemUrl(stub.origin, await storedSurface(db, stub.origin), stub.id);
+  if (row) return blygItemUrl(stub.origin, row.kind, stub.id, row.page);
+  // A page learned when the stub was made (src/stub-page.ts, 0.80.0).
+  const learned = await db.prepare("SELECT page FROM remote_pages WHERE origin = ? AND id = ?").bind(stub.origin, stub.id).first<{ page: string }>();
+  return learned?.page ?? itemUrl(stub.origin, await storedSurface(db, stub.origin), stub.id);
 }
 
 function safeHost(url: string): string {

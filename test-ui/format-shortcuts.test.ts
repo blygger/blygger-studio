@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { breakEdit, codeBlockEdit, formatEdit, formatKey, formulaEdit, indentEdit, structureKey, type FormatEdit, type FormatKind } from '../src/ui/format-shortcuts.ts';
+import { blockquoteEdit } from '../src/ui/blockquote-edit.ts';
 
 /** `«` and `»` mark the selection; `|` a caret. */
 function run(marked: string, kind: FormatKind): string {
@@ -169,6 +170,28 @@ describe('the code block button', () => {
     ['«let a = 1;\nlet b = 2;»', '```\n«let a = 1;\nlet b = 2;»\n```'],
     ['before\n«code\n»after', 'before\n\n```\n«code»\n```\n\nafter'],
   ])('%j becomes %j', (before, after) => expect(code(before)).toBe(after));
+});
+
+describe('the quote button', () => {
+  const quote = (marked: string) => apply(marked, blockquoteEdit);
+  it.each([
+    ['|', '> |'],
+    ['one «two» three', '«> one two three»'],
+    ['a\n«b\nc»\nd', 'a\n\n«> b\n> c»\n\nd'],
+    ['a\n\n«b»\n\nd', 'a\n\n«> b»\n\nd'],
+    ['«p1\n\np2»', '«> p1\n>\n> p2»'],
+    ['«> a\n> b»', '«a\nb»'],
+    ['«> p1\n>\n> p2»', '«p1\n\np2»'],
+    ['«> quoted\nplain»', '«> > quoted\n> plain»'],
+    ['```\n|x\n```', '∅'],
+  ])('%j becomes %j', (before, after) => expect(quote(before)).toBe(after));
+
+  it('never attaches to a transclusion directive above it, and nothing below runs into it', async () => {
+    const out = quote('![[0123456789abcdefghjkmnpqrs]]\n«my own words»\nnext line').replace(/[«»|]/g, '');
+    expect(out).toBe('![[0123456789abcdefghjkmnpqrs]]\n\n> my own words\n\nnext line');
+    const { default: MarkdownIt } = await import('markdown-it');
+    expect(new MarkdownIt().render(out.split('\n').slice(2).join('\n'))).toBe('<blockquote>\n<p>my own words</p>\n</blockquote>\n<p>next line</p>\n');
+  });
 });
 
 describe('which keys are structure', () => {

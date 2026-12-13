@@ -292,8 +292,8 @@ describe("studio (R6): the preview names each scope's sources before generating"
     const res = await apiJson(cookie, "POST", "/blyg/api/preview", { contentMd: `[TK]compare ![[${R1}]] ![[${own}]] ![[${R2}]][/TK]` });
     expect(res.status).toBe(200);
     expect(res.json.scopes[0].sources).toEqual([
-      { id: R1, ok: true, from: "Friend's Blyg", remote: true, excerpt: "Their words." },
-      { id: own, ok: true, from: "you", excerpt: "Own words." },
+      { id: R1, ok: true, from: "Friend's Blyg", remote: true, excerpt: "Their words.", excerptHtml: "<p>Their words.</p>" },
+      { id: own, ok: true, from: "you", excerpt: "Own words.", excerptHtml: "<p>Own words.</p>" },
       { id: R2, ok: false, reason: "source is a plain RSS (L0) item, not a blyg item" },
     ]);
   });
