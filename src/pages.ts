@@ -24,7 +24,7 @@ import { loadFeedData, sourceKey, type FeedCardData, type FeedProvenance, type F
 import { WEBMENTION_PATH } from "./types.ts";
 import { meaningful, ownChangelog, ownSubject, storedSummary, type ChangelogEntry } from "./changelog-summary.ts";
 import { httpsUrl, listSyndication, type SyndicationEntry } from "./syndication.ts";
-import { escapeHtml, escapeHref, formatDateIn, unplacedMedia, visibleMedia } from "./util.ts";
+import { attachmentHtml, escapeHtml, escapeHref, formatDateIn, unplacedMedia, visibleMedia } from "./util.ts";
 import { graphemePrefix } from "./text.ts";
 import { EMBED_CSS, EMBED_SCRIPT } from "./embeds.ts";
 import { DATA_CARD_CSS } from "./data-cards.ts";
@@ -224,6 +224,7 @@ body {
 article.fragment, article.thread { border-top: 1px solid var(--rule); padding: 2rem 0 1.75rem; }
 article.fragment:first-of-type, article.thread:first-of-type { border-top: none; padding-top: 0; }
 article.fragment img, article.thread img { max-width: 100%; border-radius: 2px; }
+article.fragment video, article.thread video { max-width: 100%; height: auto; border-radius: 2px; }
 /* height: auto keeps a scaled image in proportion; an author's lone height (§16.10) is left to stand. */
 article.fragment img:not([height]), article.fragment img[width], article.thread img:not([height]), article.thread img[width] { height: auto; }
 article.fragment > :first-child, article.thread > :first-child { margin-top: 0; }
@@ -1121,7 +1122,7 @@ function permalinkLink(id: string, isThread: boolean, mount: string): string {
 
 function mediaHtml(media: MediaRow[], mount: string, contentHtml: string): string {
   return unplacedMedia(media, contentHtml)
-    .map((m) => `<p><img src="${mount}/${m.r2_key}" alt="${escapeHtml(m.alt ?? "")}" loading="lazy"></p>`)
+    .map((m) => attachmentHtml(`${mount}/${m.r2_key}`, escapeHtml(m.alt ?? ""), ' loading="lazy"'))
     .join("\n");
 }
 
@@ -1747,7 +1748,7 @@ ${itemMeta(item, null, await pinnedVersions(db, item.id), mount, isThread, tz)}
  * pages (home, archive) always use the avatar: there it is the subject.
  */
 async function socialImage(db: D1Database, settings: Settings, media: MediaRow[], origin: string, post = true): Promise<Pick<PageMeta, "image" | "imageIsAvatar">> {
-  const first = media[0];
+  const first = media.find((m) => m.mime.startsWith("image/")); // a clip is never a card image (row 190)
   if (first) return { image: origin + first.r2_key };
   if (post && !settings.social_avatar) return {};
   const avatar = settings.avatar_media_id ? await getMedia(db, settings.avatar_media_id) : null;

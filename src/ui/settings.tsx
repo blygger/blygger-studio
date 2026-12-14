@@ -74,6 +74,8 @@ const fields = [
   "agenticFrequency",
   "quoteRefresh",
   "quoteRefreshLimit",
+  "videoClipMb",
+  "videoClipsMax",
   "agenticTitle",
   "aiStylePrompt",
   "changelogDisplay",
@@ -455,6 +457,25 @@ function SettingsForm({ initial }: { initial: Settings }) {
             published.
           </p>
         )}
+      </section>
+      <section className="card" id="video-clips">
+        <h3 className="card-h">video clips</h3>
+        <p className="hint">
+          Short MP4 or WebM clips upload like images and play inline. The defaults keep a
+          blyg inside Cloudflare R2&apos;s free 10 GB; if you pay for more storage, raise them.
+        </p>
+        <div className="field">
+          <label htmlFor="video_clip_mb">Largest clip (MB)</label>
+          <input id="video_clip_mb" type="number" min={1} max={500} step={1} value={form.videoClipMb}
+            onChange={(event) => change('videoClipMb', Math.round(Number(event.target.value)) || 1)} />
+          <p className="hint">Above 7 MB, also raise the Worker&apos;s <code>API_BODY_LIMIT</code> (8 MB by default): no upload can be larger than it.</p>
+        </div>
+        <div className="field">
+          <label htmlFor="video_clips_max">Most clips</label>
+          <input id="video_clips_max" type="number" min={0} max={100000} step={1} value={form.videoClipsMax}
+            onChange={(event) => change('videoClipsMax', Math.max(0, Math.round(Number(event.target.value)) || 0))} />
+          <p className="hint">0 turns clip uploads off. Clips already published keep playing.</p>
+        </div>
       </section>
       </section>
       <section className="settings-section" id="feed" aria-labelledby="feed-h">

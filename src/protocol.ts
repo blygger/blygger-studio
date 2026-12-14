@@ -23,7 +23,7 @@ import {
 import type { ItemRow, ScopeProvenance, Settings, Transclusion, VersionRow } from "./types.ts";
 import type { LinkEntry } from "./transclusion.ts";
 import { BRAND, FEED_WINDOW, GENERATOR, GENERATOR_URL, PROTOCOL_LEVEL, PROTOCOL_VERSION, WEBMENTION_PATH } from "./types.ts";
-import { absolutizeHtml, cdata, escapeXml, rfc822, unplacedMedia, visibleMedia } from "./util.ts";
+import { absolutizeHtml, attachmentHtml, cdata, escapeXml, rfc822, unplacedMedia, visibleMedia } from "./util.ts";
 
 /**
  * Canonical origin for this deployment — the blyg's base URL, always ending
@@ -308,7 +308,7 @@ export async function buildFeedXml(db: D1Database, settings: Settings, origin: s
         );
     if (!isWithdrawn) {
       for (const m of unplacedMedia(mediaById.get(item.id) ?? [], html)) {
-        html += `<p><img src="${origin}${m.r2_key}" alt="${escapeXml(m.alt ?? "")}"></p>`;
+        html += attachmentHtml(`${origin}${m.r2_key}`, escapeXml(m.alt ?? ""));
       }
     }
     // A citation travels with the work: an RSS reader showing this item should

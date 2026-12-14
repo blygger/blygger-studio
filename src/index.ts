@@ -14,6 +14,7 @@ import { studioSpa } from "./spa.ts";
 import { authorizationApi } from './authorization-api.ts';
 import { oauthRoutes } from './oauth-routes.ts';
 import { serveMcp } from './mcp.ts';
+import { byteRange } from "./media-range.ts";
 import { conditionalResponse, EXPOSED_RESPONSE_HEADERS, setResponseHeaders, validatedResponse } from './http-response.ts';
 import { createOwnerApi } from "./owner-api.ts";
 // Studio is mounted at {mount}/studio and its assets share that range.
@@ -386,7 +387,7 @@ export function makeApp(mount: string) {
     const media = await getMedia(c.env.DB, id ?? file.split('.')[0]);
     const key = id ? `media/${id}/${file}` : `media/${file}`;
     if (!media || media.r2_key !== key) return c.notFound();
-    const digest = id ? /^([a-f0-9]{64})\.[a-z]+$/.exec(file)?.[1] : undefined;
+    const digest = id ? /^([a-f0-9]{64})\.[a-z0-9]+$/.exec(file)?.[1] : undefined; // the extension may hold a digit: mp4 (row 190)
     if (id && (!digest || digest !== media.sha256)) return c.notFound();
     // An avatar or a not-yet-published attachment can become private/deletable.
     // Only historical references justify an immutable public cache lifetime.
@@ -404,18 +405,33 @@ export function makeApp(mount: string) {
       // Media attached to a private item is the notebook's, like the item (private-access.ts).
       if (bearer && media.item_id && await privateItemHidden(c.env.DB, access, media.item_id)) return c.notFound();
     }
-    const object = await c.env.MEDIA.get(media.r2_key);
+    const cacheControl = publicUse ? digest && usage?.retained ? "public, max-age=31536000, immutable" : "public, no-cache" : "no-store";
+    // Only past the visibility check above: a range is which bytes, never whether (row 190).
+    const rangeHeader = c.req.header('range');
+    const head = rangeHeader ? await c.env.MEDIA.head(media.r2_key) : null;
+    if (rangeHeader && !head) return c.notFound();
+    const range = head ? byteRange(rangeHeader, head.size, head.httpEtag, c.req.header('if-range'), c.req.header('if-none-match')) : { kind: 'full' as const };
+    if (range.kind === 'unsatisfiable') {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${head!.size}`, "Accept-Ranges": "bytes", "Cache-Control": cacheControl } });
+    }
+    const object = await c.env.MEDIA.get(media.r2_key, range.kind === 'partial' ? { range: { offset: range.offset, length: range.length } } : undefined);
     if (!object) return c.notFound();
-    const response = c.body(object.body as ReadableStream, 200, {
+    const headers: Record<string, string> = {
       "Content-Type": media.mime,
       // Uploaded SVG can be opened as a document. Keep it inert and give it an
       // opaque origin so delegated uploads cannot inherit an owner's authority.
       "Content-Security-Policy": "sandbox; script-src 'none'",
-      "Cache-Control": publicUse ? digest && usage?.retained ? "public, max-age=31536000, immutable" : "public, no-cache" : "no-store",
+      "Cache-Control": cacheControl,
       "ETag": object.httpEtag,
       "X-Content-Type-Options": "nosniff",
-    });
-    return conditionalResponse(c.req.raw, response);
+      "Accept-Ranges": "bytes",
+    };
+    if (range.kind === 'partial') {
+      headers["Content-Range"] = `bytes ${range.offset}-${range.offset + range.length - 1}/${head!.size}`;
+      headers["Content-Length"] = String(range.length);
+      return conditionalResponse(c.req.raw, c.body(object.body as ReadableStream, 206, headers));
+    }
+    return conditionalResponse(c.req.raw, c.body(object.body as ReadableStream, 200, headers));
   };
   pub.get('/media/:file', serveMedia);
   pub.get('/media/:id/:file', serveMedia);

@@ -714,7 +714,8 @@ function useUpload(
     }
   };
   const uploadFiles = (files: Iterable<File>, at: { start: number; end: number }) => {
-    const images = [...files].filter((f) => f.type.startsWith('image/'));
+    // Images, and short clips (row 190): mp4 or webm, which the resize below passes through untouched.
+    const images = [...files].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
     if (!images.length) return false;
     void action.run(async () => {
       for (const file of images) await upload(file, at);
@@ -770,7 +771,7 @@ function useUpload(
       <input
         ref={input}
         type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+        accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,video/mp4,video/webm"
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0];

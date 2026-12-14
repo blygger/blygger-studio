@@ -41,6 +41,29 @@ space apart on the line. Enter inserts the checked rows, or the highlighted
 row when none is checked, so picking one from the keyboard is unchanged; with
 a mouse or finger, one pick is now two taps. Migrations: none.
 
+**Short video clips** (ROADMAP row 190). Upload an MP4 or WebM clip the way
+you upload an image (the editor's image button, paste or drop); `![alt](clip.mp4)`
+plays inline as `<video controls preload="metadata" playsinline>`, with a plain
+link to the file inside for any reader that can't play it. The type is checked
+from the file's bytes, and media is now served with byte ranges (206, 416,
+`If-Range`), which Safari and iOS need to play video at all; a range goes
+through the same draft and private checks as a whole download. A clip attached
+but not placed in the text is appended as a player on its page and in the
+feed, and never becomes the social card image. Two new settings (General →
+video clips) set the limits: the largest clip, 7 MB by default, and the most
+clips, 100 by default (0 turns uploads off). The defaults keep a blyg inside
+R2's free tier; raise them if you pay for more, and raise the Worker's
+`API_BODY_LIMIT` (8 MB by default) for clips over 7 MB, since no upload can be
+larger. Receiving: a `<video>` in an imported post is now redrawn rather than
+unwrapped: an https (or relative) source from the element or its first
+`<source>`, an https poster, whole-number width and height, and always
+controls, metadata-only preload and inline playback; no autoplay, loop or
+muted survives. With no usable source it is unwrapped as before, leaving the
+fallback link. `<audio>` is still unwrapped. Also fixed: a media file whose
+extension holds a digit (`.mp4`) was refused by the media route. Private
+contract 7.8.0 (`videoClipMb`, `videoClipsMax` in settings), SDK 0.34.0.
+Migrations: none.
+
 ## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
 
 **Select a passage, then stub.** In Reading, on a card or in the full view,

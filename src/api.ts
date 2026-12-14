@@ -38,6 +38,8 @@ import {
   getItem,
   getMedia,
   getSettings,
+  VIDEO_CLIP_MB,
+  VIDEO_CLIPS_MAX,
   getVersion,
   findDuplicateMedia,
   insertMedia,
@@ -54,6 +56,7 @@ import {
   QuotePlanChanged,
   type PlannedQuote,
 } from "./model.ts";
+import { securityLimit } from "./security-budgets.ts";
 import { mentionFetchFor } from "./mentions/http.ts";
 import { drainOutbound, enqueueForVersion } from "./mentions/send.ts";
 import { checkForkTarget, resolveForkSource } from "./fork.ts";
@@ -96,8 +99,25 @@ const MEDIA_TYPES: Record<string, string> = {
   "image/gif": "gif",
   "image/webp": "webp",
   "image/svg+xml": "svg",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
 };
 const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
+/**
+ * Short clips (ROADMAP row 190). Size and count are settings (`video_clip_mb`,
+ * `video_clips_max`), defaulting to free-tier heuristics: 7 MB fits under the
+ * API's request body limit (`API_BODY_LIMIT`, 8 MB by default, a security budget
+ * this does not raise) with room for the multipart wrapping, and 100 clips keep
+ * a blyg to about 700 MB of R2's 10 GB. An operator who pays raises both, and
+ * the body limit with them. This client's policy, not the protocol's.
+ */
+const MULTIPART_MARGIN = 64 * 1024;
+/** A clip's type, read from its bytes: an ISO BMFF `ftyp` box (MP4), or EBML's magic (WebM). Null when they say neither. */
+export function sniffVideo(bytes: Uint8Array): "video/mp4" | "video/webm" | null {
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") return "video/mp4";
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return "video/webm";
+  return null;
+}
 
 
 type ItemBody = z.infer<typeof ItemEditSchema>;
@@ -856,8 +876,18 @@ const uploadMediaOperation = async (context: OperationContext, input: OperationI
   const file = media?.file;
   if (!file) return failure('invalid-input', { error: "file field required (multipart)" });
   const ext = MEDIA_TYPES[file.mime];
-  if (!ext) return failure('unsupported-media', { error: `unsupported type ${file.mime || "(none)"}; allowed: png/jpg/gif/webp/svg` });
-  if (file.bytes.byteLength > MEDIA_MAX_BYTES) return failure('too-large', { error: "file exceeds 5 MB" });
+  if (!ext) return failure('unsupported-media', { error: `unsupported type ${file.mime || "(none)"}; allowed: png/jpg/gif/webp/svg/mp4/webm` });
+  const video = file.mime.startsWith("video/");
+  let videoMax = 0;
+  if (video) {
+    // Served as its declared type with nosniff, so the declared type must be what the bytes are.
+    if (sniffVideo(new Uint8Array(file.bytes.slice(0, 16))) !== file.mime) return failure('unsupported-media', { error: `the file is not a ${ext.toUpperCase()} video` });
+    // The setting, unless the body limit is lower: then the body limit is what an upload can carry.
+    const settings = await getSettings(context.env.DB);
+    const cap = Math.min(settings.video_clip_mb * 1024 * 1024, securityLimit(context.env.API_BODY_LIMIT, 8 * 1024 * 1024) - MULTIPART_MARGIN);
+    if (file.bytes.byteLength > cap) return failure('too-large', { error: `a clip may be at most ${(cap / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB` });
+    videoMax = settings.video_clips_max;
+  } else if (file.bytes.byteLength > MEDIA_MAX_BYTES) return failure('too-large', { error: "file exceeds 5 MB" });
   const itemId = media?.itemId;
   // A private item is an unknown one to an access without owner:private (studio#178 R10).
   const item = itemId && !(await privateItemHidden(context.env.DB, context.access, itemId)) ? await getItem(context.env.DB, itemId) : null;
@@ -876,6 +906,10 @@ const uploadMediaOperation = async (context: OperationContext, input: OperationI
   const sha256 = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
   const existing = itemId ? await findDuplicateMedia(context.env.DB, itemId as string, sha256, file.mime, inline) : null;
   if (existing) return success({ id: existing.id, url: mediaUrl(existing.r2_key, deploymentUrls(context.url, context.env).publicBase), mime: existing.mime, duplicate: true, ...(item ? { revision: item.revision } : {}) });
+  if (video) {
+    const clips = await context.env.DB.prepare("SELECT COUNT(*) AS n FROM media WHERE mime LIKE 'video/%'").first<{ n: number }>();
+    if ((clips?.n ?? 0) >= videoMax) return failure('too-large', { error: videoMax === 0 ? "video clips are turned off in Settings" : `this blyg holds at most ${videoMax} clips; remove one, or raise the limit in Settings` });
+  }
   const id = newMediaId();
   const r2Key = `media/${id}/${sha256}.${ext}`;
   await context.env.MEDIA.put(r2Key, bytes, { httpMetadata: { contentType: file.mime } });
@@ -989,6 +1023,12 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
     if (typeof body[key] === "string") patch[key] = body[key] as string;
   }
   if (typeof body.quote_refresh_limit === "number") patch.quote_refresh_limit = String(body.quote_refresh_limit);
+  for (const [key, bounds] of [["video_clip_mb", VIDEO_CLIP_MB], ["video_clips_max", VIDEO_CLIPS_MAX]] as const) {
+    const value = body[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < bounds.min || value > bounds.max) return failure('invalid-input', { error: `${key === "video_clip_mb" ? "videoClipMb" : "videoClipsMax"} must be a whole number from ${bounds.min} to ${bounds.max}` });
+    patch[key] = String(value);
+  }
   for (const key of ["accept_mentions", "update_check", "show_responses_default", "highlight_generated_default", "auto_change_notes", "change_category_in_note", "update_notice_ack", "links_collections", "links_opml", "links_blogroll", "social_avatar", "links_blygger_org", "links_blygger_com", "hopper_feeds", "bg_model_imported", "bg_flag_disagreement", "agentic_hidden"] as const) {
     if (typeof body[key] === "boolean") patch[key] = body[key] ? "on" : "off";
   }

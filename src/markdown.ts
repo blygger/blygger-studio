@@ -41,9 +41,28 @@ function altText(children: InlineToken[]): string {
     )
     .join("");
 }
+/** A clip by its address (ROADMAP row 190): the path ends in a video type the studio uploads. */
+export const VIDEO_PATH = /\.(mp4|webm)$/i;
+function isVideoUrl(src: string) {
+  try {
+    return VIDEO_PATH.test(new URL(src, "https://x.invalid/").pathname);
+  } catch {
+    return false;
+  }
+}
 md.renderer.rules.image = (tokens, idx, options, _env, self) => {
   const token = tokens[idx];
-  token.attrSet("alt", altText((token.children ?? []) as unknown as InlineToken[]));
+  const alt = altText((token.children ?? []) as unknown as InlineToken[]);
+  const src = String(token.attrGet("src") ?? "");
+  // A clip draws as a player that loads nothing until asked, with a link to the
+  // file inside: the one thing a reader that can't play it (or unwraps <video>) shows.
+  if (isVideoUrl(src)) {
+    const esc = md.utils.escapeHtml;
+    const size = ["width", "height"].map((name) => token.attrGet(name)).map((value, i) => (value && /^\d+$/.test(String(value)) ? ` ${i ? "height" : "width"}="${value}"` : "")).join("");
+    const href = esc(src); // already normalized and validated by the parser, as an <img> src is
+    return `<video src="${href}" controls preload="metadata" playsinline${size}><a href="${href}">${esc(alt || "video")}</a></video>`;
+  }
+  token.attrSet("alt", alt);
   return self.renderToken(tokens, idx, options);
 };
 
