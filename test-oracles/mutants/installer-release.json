@@ -1,0 +1,34 @@
+[
+  {
+    "source": "src/installer/release.ts",
+    "id": "release-trusts-artifacts-after-signature",
+    "author": "Claude Opus 5.5, from the approved integrity law (U8)",
+    "intent": "Verify the signature, then trust whatever artifacts arrived: a substituted worker.js deploys under a genuine signature.",
+    "find": "if (hex(await crypto.subtle.digest(\"SHA-256\", file)) !== sha256) return refuse",
+    "replace": "if (hex(await crypto.subtle.digest(\"SHA-256\", file)) !== sha256 && name === \"\") return refuse"
+  },
+  {
+    "source": "src/installer/release.ts",
+    "id": "release-verifies-with-first-trusted-key",
+    "author": "Claude Opus 5.5, from the approved integrity law (U8)",
+    "intent": "Verify under the first trusted key whatever key the signature names.",
+    "find": "const key = trusted.find((k) => k.id === signed.keyId);",
+    "replace": "const key = trusted[0];"
+  },
+  {
+    "source": "src/installer/release.ts",
+    "id": "release-hands-back-everything",
+    "author": "Claude Opus 5.5, from the approved integrity law (U8)",
+    "intent": "Hand back every file that arrived, listed or not.",
+    "find": "return { ok: true, manifest: parsed, artifacts: listed };",
+    "replace": "return { ok: true, manifest: parsed, artifacts: new Map(artifacts) };"
+  },
+  {
+    "source": "src/installer/release.ts",
+    "id": "release-skips-missing-artifact",
+    "author": "Claude Opus 5.5, from the approved integrity law (U8)",
+    "intent": "Accept a release with a listed artifact missing.",
+    "find": "    if (!file) return refuse(`${name} is listed in release.json but missing`);",
+    "replace": "    if (!file) continue;"
+  }
+]
