@@ -42,7 +42,9 @@ describe("sanitizeHtml()", () => {
     expect(out).toContain('<img src="https://x.test/a.png" alt="A">');
     expect(out).toContain("legacy text");
     expect(out).toContain("fallback");
-    expect(out).not.toMatch(/<(picture|source|font|video)\b/);
+    expect(out).not.toMatch(/<(picture|source|font)\b/);
+    // A video with a usable source is redrawn now, not unwrapped (row 190; test/video-clips.test.ts).
+    expect(out).toContain('<video src="https://x.test/v.mp4" controls="" preload="metadata" playsinline="">fallback</video>');
   });
 
   it("drops raw-text and foreign elements whole, so unwrapping cannot revive markup", async () => {
