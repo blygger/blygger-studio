@@ -14,11 +14,13 @@ import { Tab, Tabs } from './primitives.tsx';
 const VIEWS = ['liked', 'disliked', 'activity'] as const;
 type View = (typeof VIEWS)[number];
 const PAGE = 50;
+/** The stored views keep their names (the summary's fields); the owner sees the signal in words. */
+const VIEW_LABELS: Record<View, string> = { liked: 'more like this', disliked: 'less like this', activity: 'activity' };
 
 const KIND_LABELS: Record<Interaction['kind'], string> = {
-  thumb_up: '👍 liked',
-  thumb_down: '👎 disliked',
-  thumb_clear: 'cleared a thumb',
+  thumb_up: 'more like this',
+  thumb_down: 'less like this',
+  thumb_clear: 'cleared more / less like this',
   hopper_add: 'added to hopper',
   hopper_remove: 'removed from hopper',
   stub: 'responded with a stub',
@@ -60,14 +62,14 @@ export function SignalsPage() {
       </Link>
       <h2 className="view-h">signals</h2>
       <p className="view-sub signals-note">
-        A private record of what you have liked, disliked, collected in hoppers
+        A private record of what you marked more or less like this, collected in hoppers
         and responded to. It is never published. A future feed agent will read it,
         with the prompt you set in Settings, to organize your Agentic feed.
       </p>
       <Tabs label="signals view" value={view} onValueChange={(value) => setView(value as View)}>
         {VIEWS.map((v) => (
           <Tab key={v} value={v}>
-            {v}
+            {VIEW_LABELS[v]}
             {count(v) !== undefined ? <span className="n">{count(v)}</span> : null}
           </Tab>
         ))}
@@ -103,9 +105,9 @@ function ThumbSignals({ view, when }: { view: 'liked' | 'disliked'; when: (iso: 
           ))}
         </ul>
       ) : !error ? (
-        <p className="h-hint">Nothing {view} yet. Use 👍 and 👎 on reading entries.</p>
+        <p className="h-hint">Nothing marked {VIEW_LABELS[view]} yet. Use the trend arrows on reading entries.</p>
       ) : null}
-      {thumbRows.hasNextPage ? <Button disabled={thumbRows.isFetchingNextPage} onClick={() => void thumbRows.fetchNextPage()}>load more {view} items</Button> : null}
+      {thumbRows.hasNextPage ? <Button disabled={thumbRows.isFetchingNextPage} onClick={() => void thumbRows.fetchNextPage()}>load more</Button> : null}
     </>
   );
 }

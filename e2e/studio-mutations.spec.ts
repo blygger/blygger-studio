@@ -78,7 +78,7 @@ test('a thumb changes before the write completes and rolls back on failure', asy
   expect((await page.request.delete(path)).ok()).toBe(true);
   await page.goto('/studio/reading?sub=parity-native');
   const entry = page.locator('.reading-entry').filter({ hasText: 'Native title' });
-  const up = entry.getByRole('button', { name: 'thumbs up', exact: true });
+  const up = entry.getByRole('button', { name: 'more like this', exact: true });
   await expect(up).toHaveAttribute('aria-pressed', 'false');
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });

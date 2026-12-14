@@ -1007,8 +1007,8 @@ function SettingsForm({ initial }: { initial: Settings }) {
           it makes editorial judgments about what you should see and how, which
           the Feed never does (the Feed uses AI only for structure, like folding
           small changes). This prompt is its brief. It will read your{' '}
-          <Link to="/signals">signals</Link> (thumbs, hoppers, stubs, forks and
-          quotes) to know what you have liked and engaged with. The assistant is
+          <Link to="/signals">signals</Link> (more / less like this, hoppers, stubs, forks and
+          quotes) to know what you want more of and have engaged with. The assistant is
           not built yet: the prompt is saved now so it can use it when it is.
         </p>
       </section>

@@ -104,7 +104,7 @@ test('an imported blyg entry opens by its address with the action row, and openi
     await expect(article).toContainText('Frozen quote from a prior version.');
     await expect(article.locator('.byline')).toContainText('Native source');
     await expect(article.locator('.entry-src')).toHaveAttribute('href', 'https://source.example/native');
-    for (const name of ['thumbs up', 'thumbs down', 'stub ↗', 'add to hopper', 'more actions'])
+    for (const name of ['more like this', 'less like this', 'stub ↗', 'add to hopper', 'more actions'])
       await expect(article.getByRole('button', { name, exact: true })).toBeVisible();
     expect((await put).postDataJSON()).toEqual({ version: 1 });
     // The ⋯ sheet carries the card's rows, history among them.
@@ -159,8 +159,8 @@ test('the card action row is compact: line-icon thumbs, quiet labels, 40px targe
   // The wording is unchanged.
   await expect(bar.getByRole('button', { name: 'stub ↗', exact: true })).toHaveText('stub ↗');
   await expect(bar.getByRole('button', { name: 'add to hopper', exact: true })).toHaveText('+ add to hopper…');
-  // Thumbs are icons now, not emoji, still named.
-  const up = bar.getByRole('button', { name: 'thumbs up', exact: true });
+  // More / less like this are icons, not emoji, still named.
+  const up = bar.getByRole('button', { name: 'more like this', exact: true });
   await expect(up.locator('svg')).toHaveCount(1);
   await expect(up).not.toContainText('👍');
   for (const button of await bar.locator('button, a').all()) {

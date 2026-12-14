@@ -24,6 +24,14 @@ not have its own repo until session 26.
 which at phone size read as the list indent buttons next to it. Icon only; the
 button does what it did. Migrations: none.
 
+**More / less like this, not thumbs.** The thumbs on Reading entries read as a
+like sent to the author; they were always a private signal for your own reader,
+never on the wire. They are now trend arrows named "more like this" and "less
+like this", and pressing one says so in a toast ("· private, never sent"). The
+signals page, the More menu, Settings and the swipe label use the same words.
+The stored data, routes and interaction kinds (`thumb_up`, `thumb_down`) are
+unchanged. Migrations: none.
+
 ## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
 
 **Select a passage, then stub.** In Reading, on a card or in the full view,

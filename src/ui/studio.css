@@ -608,3 +608,5 @@ main.login .btn { width: 100%; }
 /* A signal's target shows its opening as written (0.80.0), on one line. */
 .signal-target img { height: 1.2em; width: auto; vertical-align: middle; }
 .signal-target math { display: inline; }
+/* More / less like this: line arrows have nothing to fill, so pressed also thickens the stroke. */
+.act.thumb[aria-pressed=true] .ico { stroke-width: 2.5; }
