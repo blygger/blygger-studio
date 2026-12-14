@@ -1,0 +1,50 @@
+[
+  {
+    "source": "src/installer/update-worker.ts",
+    "id": "update-keeps-instead-of-sending",
+    "author": "Claude Opus 5.5, from the approved settings-preserved law (U3 made exact) and the keep_bindings measurement of 2026-12-13",
+    "intent": "Keep every binding type from the newest version instead of sending the serving version's settings, so a rolled-back release's variables leak into the next update.",
+    "find": "    bindings: [\n      ...current.bindings.filter((b) => !SECRET_TYPES.includes(b.type)),\n",
+    "replace": "    bindings: [\n"
+  },
+  {
+    "source": "src/installer/update-worker.ts",
+    "id": "update-keeps-every-type",
+    "author": "Claude Opus 5.5, companion to update-keeps-instead-of-sending",
+    "intent": "Send nothing readable and keep all types, Cloudflare's suggested way to preserve settings.",
+    "find": "    keep_bindings: SECRET_TYPES,",
+    "replace": "    keep_bindings: [...SECRET_TYPES, \"plain_text\", \"d1\", \"r2_bucket\"],"
+  },
+  {
+    "source": "src/installer/update-worker.ts",
+    "id": "update-release-defaults-win",
+    "author": "Claude Opus 5.5, from the approved settings-preserved law: no release default replaces an existing value",
+    "intent": "Send every release variable, so the release's MOUNT replaces the installation's.",
+    "find": "Object.entries(release.vars).filter(([name]) => !have.has(name))",
+    "replace": "Object.entries(release.vars)"
+  },
+  {
+    "source": "src/installer/update-worker.ts",
+    "id": "update-ignores-newer-version",
+    "author": "Claude Opus 5.5, from the approved refusal law",
+    "intent": "Update over a version uploaded after the serving one, inheriting its secrets.",
+    "find": "  if (latest !== base && engineBase((await api.version(latest)).message) !== base) {",
+    "replace": "  if (latest !== latest && engineBase((await api.version(latest)).message) !== base) {"
+  },
+  {
+    "source": "src/installer/update-worker.ts",
+    "id": "update-trusts-any-engine-version",
+    "author": "Claude Opus 5.5, from the approved refusal law: only an engine version made from the serving one",
+    "intent": "Accept any version this engine made, whatever it was based on.",
+    "find": "engineBase((await api.version(latest)).message) !== base",
+    "replace": "engineBase((await api.version(latest)).message) === null"
+  },
+  {
+    "source": "src/installer/update-worker.ts",
+    "id": "update-no-rollback",
+    "author": "Claude Opus 5.5, from the approved rollback law (U7)",
+    "intent": "Leave a release that failed its health check serving.",
+    "find": "  await api.deploy(base);\n  return { status: \"rolled-back\"",
+    "replace": "  return { status: \"rolled-back\""
+  }
+]
