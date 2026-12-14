@@ -1,0 +1,66 @@
+[
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-ledger-row-sent-apart",
+    "author": "Claude Opus 5.5, from the approved retry law (blygger-spec web-install-update-plan §7.1 U4)",
+    "intent": "Send a migration and its ledger row as two requests, so a crash between them leaves an effect the ledger does not record and the retry applies it again.",
+    "find": "const answer = await db.query(`${file.sql}\\n;\\nINSERT INTO d1_migrations (name) VALUES (${text(file.name)});`);\n      if (!answer.ok) return { status: \"failed\", applied, migration: file.name, error: answer.error };",
+    "replace": "const answer = await db.query(file.sql);\n      if (!answer.ok) return { status: \"failed\", applied, migration: file.name, error: answer.error };\n      await rows(db, `INSERT INTO d1_migrations (name) VALUES (${text(file.name)});`);"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-lock-live-at-its-end",
+    "author": "Claude Opus 5.5, from the approved one-job-at-a-time law (U5) and its stated boundary",
+    "intent": "Treat a lock as still live at the instant it ends, so a job finding a lock that ends now is turned away.",
+    "find": "OR installer_lock.expires <= ${now}",
+    "replace": "OR installer_lock.expires < ${now}"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-retry-cannot-reclaim",
+    "author": "Claude Opus 5.5, from the approved retry law (U4)",
+    "intent": "A retry of the same job cannot take back the lock its crashed run left, so it reports itself as the holder that locks it out.",
+    "find": "WHERE installer_lock.holder = excluded.holder OR installer_lock.expires",
+    "replace": "WHERE installer_lock.expires"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-lock-never-released",
+    "author": "Claude Opus 5.5, from the approved retry law (U4): a later job finds the lock free",
+    "intent": "Finish without releasing the lock, so the next job is locked out until expiry.",
+    "find": "    await db.query(`DELETE FROM installer_lock WHERE id = 1 AND holder = ${text(options.job)};`);",
+    "replace": "    await Promise.resolve();"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-ledger-unchecked",
+    "author": "Claude Opus 5.5, from the approved ledger law (U2): a ledger that is not a prefix is refused",
+    "intent": "Never refuse, so a ledger with a gap or a foreign name is extended by position.",
+    "find": "    if (at >= 0) return",
+    "replace": "    if (at < -1) return"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-ledger-checked-without-order",
+    "author": "Claude Opus 5.5, from the approved ledger law (U2): a prefix, in order",
+    "intent": "Accept any ledger whose names the release lists, in any order or with a gap.",
+    "find": "ledger.findIndex((name, i) => name !== files[i]?.name)",
+    "replace": "ledger.findIndex((name) => !files.some((file) => file.name === name))"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-continues-past-failure",
+    "author": "Claude Opus 5.5, from the approved ledger law (U2): the ledger stops before the migration D1 rejected",
+    "intent": "Skip a migration D1 rejected and apply the ones after it, leaving a gap in the ledger.",
+    "find": "      if (!answer.ok) return { status: \"failed\", applied, migration: file.name, error: answer.error };\n      applied.push(file.name);",
+    "replace": "      if (!answer.ok) continue;\n      applied.push(file.name);"
+  },
+  {
+    "source": "src/installer/migrate.ts",
+    "id": "installer-ledger-row-after-comment",
+    "author": "Claude Opus 5.5, from the approved ledger law (U2) and the live probe of 2026-12-13",
+    "intent": "Append the ledger row on the migration's last line, where a trailing comment swallows it (Wrangler's own failure on such files).",
+    "find": "${file.sql}\\n;\\nINSERT INTO d1_migrations",
+    "replace": "${file.sql};INSERT INTO d1_migrations"
+  }
+]
