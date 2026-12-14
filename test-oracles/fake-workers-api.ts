@@ -81,6 +81,12 @@ export class FakeWorkers {
   splitExisting() {
     if (this.versions.length > 1) this.active = [{ version_id: this.latest.id, percentage: 50 }, { version_id: this.versions[this.versions.length - 2].id, percentage: 50 }];
   }
+  /** A gradual deployment to a new version with the given bindings, half the traffic each. */
+  splitWith(bindings: WorkerBinding[]) {
+    const serving = this.active[0].version_id;
+    const id = this.add(bindings, this.latest.modules, 'wrangler', this.latest.runtime);
+    this.active = [{ version_id: serving, percentage: 50 }, { version_id: id, percentage: 50 }];
+  }
   rollbackTo(index: number) {
     this.active = [{ version_id: this.versions[index].id, percentage: 100 }];
   }
