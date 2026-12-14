@@ -20,6 +20,10 @@ not have its own repo until session 26.
 
 ## Unreleased
 
+**The blockquote button is a speech bubble.** Its icon was a bar beside lines,
+which at phone size read as the list indent buttons next to it. Icon only; the
+button does what it did. Migrations: none.
+
 ## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
 
 **Select a passage, then stub.** In Reading, on a card or in the full view,

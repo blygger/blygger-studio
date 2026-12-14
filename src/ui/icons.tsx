@@ -96,9 +96,10 @@ export const LineBreak = () => (
     <path d="M19 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4" />
   </Svg>
 );
+/* A speech bubble, not a quote bar: a bar beside lines read as the indent icons at phone size. */
 export const Quote = () => (
   <Svg>
-    <path d="M4 6v12M9 9h11M9 13h11M9 17h7" />
+    <path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
   </Svg>
 );
 export const CodeBlock = () => (
