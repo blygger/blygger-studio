@@ -32,6 +32,15 @@ signals page, the More menu, Settings and the swipe label use the same words.
 The stored data, routes and interaction kinds (`thumb_up`, `thumb_down`) are
 unchanged. Migrations: none.
 
+**Pick several items at once in the `[[` / `![[` picker.** A click or tap on a
+row now checks it instead of inserting it; checks stay while you search again
+or switch tabs, and **insert N** (in a tray at the bottom, on phones too) puts
+them all in, in the order checked: links one per line, quotes one per line a
+blank line apart so each is its own directive, sources in a [TK] instruction a
+space apart on the line. Enter inserts the checked rows, or the highlighted
+row when none is checked, so picking one from the keyboard is unchanged; with
+a mouse or finger, one pick is now two taps. Migrations: none.
+
 ## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
 
 **Select a passage, then stub.** In Reading, on a card or in the full view,

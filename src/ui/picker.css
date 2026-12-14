@@ -52,3 +52,10 @@
 .sheet .contact-help { font-size: .8rem; }
 .add-sub-done { margin: 0 0 4px; color: var(--ink-soft); }
 #add-sub-offer ~ .add-sub-more { display: none; }
+/* Several at once (session 102): a check per row, and a tray that shows on touch too (the foot hides there). */
+.picker-list li { display: grid; grid-template-columns: 1.3em 1fr; column-gap: 8px; }
+.picker-list li > :not(.picker-check) { grid-column: 2; }
+.picker-check { grid-row: 1 / span 2; align-self: start; margin-top: 2px; width: 1.1em; height: 1.1em; border: 1.5px solid var(--rule); border-radius: 4px; font-size: .8rem; line-height: 1; display: grid; place-items: center; color: var(--paper); }
+.picker-check.on { background: var(--pencil); border-color: var(--pencil); }
+.picker-tray { display: flex; align-items: center; gap: 8px; padding: 8px 0 4px; border-top: 1px solid var(--rule); }
+.picker-tray-n { flex: 1; font-size: .86rem; }

@@ -221,7 +221,9 @@ test('palette pages all candidates and applies bracket grammar in each composer'
   await expect(page.getByRole('listbox', { name: 'items' }).getByRole('option')).toHaveCount(20);
   await page.getByRole('button', { name: 'load more', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'items' }).getByRole('option')).toHaveCount(23);
+  // A click checks the row (session 102); insert puts it in.
   await page.getByRole('listbox', { name: 'items' }).getByRole('option').last().click();
+  await page.getByRole('button', { name: 'insert 1', exact: true }).click();
   await expect(page.locator('#composer-text')).toHaveValue(/^\[\[[0-9a-z]{26} \| “[^\]]+”\]\]$/); // the long form (#70)
   await page.locator('#composer-text').fill(`![[${token}`);
   await expect(page.getByRole('listbox')).toHaveCount(0);
@@ -231,6 +233,7 @@ test('palette pages all candidates and applies bracket grammar in each composer'
   await page.locator('#md-input').fill(`![[${token}`);
   await expect(page.getByRole('listbox', { name: 'items' }).getByRole('option')).toHaveCount(20);
   await page.getByRole('listbox', { name: 'items' }).getByRole('option').first().click();
+  await page.getByRole('button', { name: 'insert 1', exact: true }).click();
   await expect(page.locator('#md-input')).toHaveValue(/^!\[\[[0-9a-z]{26} \| “[^\]]+”\]\]$/);
   await expect(page.locator('#palette-search')).toHaveCount(0);
 });

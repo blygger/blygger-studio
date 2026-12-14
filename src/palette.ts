@@ -69,9 +69,26 @@ function bracketAt(text: string, caret: number, allowTransclude: boolean): Trigg
  * the link would have shown anyway, so nothing changes until it is edited.
  */
 export function paletteInsert(text: string, caret: number, trigger: NonNullable<Trigger>, id: string, label?: string) {
+  return paletteInsertMany(text, caret, trigger, [{ id: id, label: label }]);
+}
+
+/**
+ * Several picked items, in the order picked, each on its own line: the first
+ * where the brackets were typed, the rest on new lines after it. Quotes are
+ * also a blank line apart, so each stays its own block and the next line
+ * written can't run into one. A source sits inside a [TK] instruction, which
+ * is prose, so sources stay on the line, a space apart.
+ */
+export function paletteInsertMany(text: string, caret: number, trigger: NonNullable<Trigger>, picks: { id: string; label?: string }[]) {
   var before = text.slice(0, trigger.start);
   var after = text.slice(caret);
-  var l = label === undefined ? "" : labelText(label);
-  var insertion = (trigger.form === "link" ? "[[" : "![[") + id + (l ? " | " + l : "") + "]]";
+  var open = trigger.form === "link" ? "[[" : "![[";
+  var gap = trigger.form === "source" ? " " : trigger.form === "transclude" ? "\n\n" : "\n";
+  var insertion = picks
+    .map(function (pick) {
+      var l = pick.label === undefined ? "" : labelText(pick.label);
+      return open + pick.id + (l ? " | " + l : "") + "]]";
+    })
+    .join(gap);
   return { text: before + insertion + after, caret: (before + insertion).length };
 }
