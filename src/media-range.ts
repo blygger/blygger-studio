@@ -15,8 +15,7 @@ export type ByteRange = { kind: 'full' } | { kind: 'partial'; offset: number; le
 
 const sameTag = (a: string, b: string) => a.trim().replace(/^W\//, '') === b.trim().replace(/^W\//, '');
 
-export function byteRange(header: string | undefined, size: number, etag: string, ifRange?: string, ifNoneMatch?: string): ByteRange {
-  if (!header) return { kind: 'full' };
+export function byteRange(header: string, size: number, etag: string, ifRange?: string, ifNoneMatch?: string): ByteRange {
   if (ifNoneMatch?.split(',').some((tag) => tag.trim() === '*' || sameTag(tag, etag))) return { kind: 'full' };
   // If-Range takes a strong validator; a date or a weak or different tag means "send it all".
   if (ifRange !== undefined && (ifRange.trim().startsWith('W/') || !sameTag(ifRange, etag))) return { kind: 'full' };
@@ -31,8 +30,10 @@ export function byteRange(header: string | undefined, size: number, etag: string
     return size === 0 ? { kind: 'unsatisfiable' } : { kind: 'partial', offset: size - length, length };
   }
   const offset = Number(first);
-  if (offset >= size) return { kind: 'unsatisfiable' };
+  // §14.1.1: a last position below the first is an invalid range, ignored like a malformed one,
+  // before any test of where it starts.
   if (last && Number(last) < offset) return { kind: 'full' };
+  if (offset >= size) return { kind: 'unsatisfiable' };
   const end = last ? Math.min(Number(last), size - 1) : size - 1;
   return { kind: 'partial', offset, length: end - offset + 1 };
 }

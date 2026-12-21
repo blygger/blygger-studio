@@ -37,7 +37,7 @@ describe("byteRange", () => {
     expect(byteRange("bytes=-0", 10, tag)).toEqual({ kind: "unsatisfiable" });
   });
   it("serves the whole file for what it does not handle", () => {
-    for (const header of [undefined, "bytes=0-1,4-5", "items=0-1", "bytes=5-2", "bytes=-", "nonsense"]) expect(byteRange(header, 10, tag)).toEqual({ kind: "full" });
+    for (const header of ["bytes=0-1,4-5", "items=0-1", "bytes=5-2", "bytes=-", "nonsense"]) expect(byteRange(header, 10, tag)).toEqual({ kind: "full" });
   });
   it("lets If-None-Match and a stale If-Range win over the range", () => {
     expect(byteRange("bytes=0-3", 10, tag, undefined, '"abc"')).toEqual({ kind: "full" });

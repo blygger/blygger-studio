@@ -78,6 +78,8 @@ export const workerOracleProperties = [
   "mcp-media",
   "mcp-notebook",
   "media-visibility-security",
+  "media-byte-range",
+  "media-inert",
   "private-items-public-surface",
   "private-items-raise-to-public",
   "private-items-publish-block",
