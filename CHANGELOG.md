@@ -65,6 +65,19 @@ extension holds a digit (`.mp4`) was refused by the media route. Private
 contract 7.8.0 (`videoClipMb`, `videoClipsMax` in settings), SDK 0.34.0.
 Migrations: none.
 
+**Not yet: iPhone `.mov`.** An iPhone records into QuickTime `.mov`, with the
+video in HEVC (the camera's default, "High Efficiency") or H.264 ("Most
+Compatible"). The studio refuses `.mov` for now: HEVC plays in Safari but only
+on some hardware in Chrome and Firefox, and the studio does not transcode. Until
+then, convert the clip first. On a Mac, an H.264 clip needs only a new
+container: `ffmpeg -i clip.mov -c copy clip.mp4`. An HEVC clip needs re-encoding
+(`ffmpeg -i clip.mov -c:v libx264 -c:a aac clip.mp4`, or QuickTime Player's
+Export). Uploading from iPhone Safari may already work if iOS converts the clip
+for the page; that is untested. Three options are open (ROADMAP row 201):
+accept H.264 `.mov` and store it as MP4, refusing HEVC with directions; accept
+HEVC as well, served as recorded, so that only some browsers play it; or
+convert in the uploader's browser before upload.
+
 ## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
 
 **Select a passage, then stub.** In Reading, on a card or in the full view,
