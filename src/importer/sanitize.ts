@@ -67,7 +67,9 @@ async function collectVideoSources(html: string, marker: string) {
     .transform(new Response(html)).text();
   return { marked, sources };
 }
-function redrawVideo(el: Element, fromSource: string | null) {
+/** The rewriter's element, named from its handler type: the global `Element` is the DOM's where DOM types are loaded. */
+type RewriterElement = Parameters<NonNullable<Parameters<HTMLRewriter['on']>[1]['element']>>[0];
+function redrawVideo(el: RewriterElement, fromSource: string | null) {
   const src = videoUrl(el.getAttribute('src')) ?? fromSource;
   if (!src) { el.removeAndKeepContent(); return; }
   const poster = el.getAttribute('poster');
