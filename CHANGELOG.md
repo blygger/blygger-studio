@@ -18,7 +18,7 @@ not have its own repo until session 26.
 
 ---
 
-## Unreleased
+## 0.81.0 — Short video clips; more / less like this; pick several in the picker
 
 **The blockquote button is a speech bubble.** Its icon was a bar beside lines,
 which at phone size read as the list indent buttons next to it. Icon only; the
@@ -59,7 +59,8 @@ unwrapped: an https (or relative) source from the element or its first
 `<source>`, an https poster, whole-number width and height, and always
 controls, metadata-only preload and inline playback; no autoplay, loop or
 muted survives. With no usable source it is unwrapped as before, leaving the
-fallback link. `<audio>` is still unwrapped. Also fixed: a media file whose
+fallback link. `<audio>` is still unwrapped. A reversed range (`bytes=12-3`) is ignored and the whole file sent, as
+RFC 9110 says. Also fixed: a media file whose
 extension holds a digit (`.mp4`) was refused by the media route. Private
 contract 7.8.0 (`videoClipMb`, `videoClipsMax` in settings), SDK 0.34.0.
 Migrations: none.
