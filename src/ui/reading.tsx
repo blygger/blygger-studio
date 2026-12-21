@@ -78,7 +78,7 @@ import { useSwipe } from './swipe.ts';
 import type { EntryContext, StudioExtension } from './extension-api.ts';
 import { EntryBylineSlot, EntrySheetSlot, entryActionRows, enabledExtensions, type HostContext, type OpenSheet } from './extensions.tsx';
 import { compiledExtensions } from '../../build/extensions.ui.ts';
-import { More, ThumbDown, ThumbUp } from './icons.tsx';
+import { LessLike, More, MoreLike } from './icons.tsx';
 import { SearchBox, SearchResults, type SearchFilters } from './search.tsx';
 import { addAuthorContact } from './contacts.tsx';
 import { markOwnMentions, useOwnMentionTargets } from './own-mentions.ts';
@@ -542,11 +542,14 @@ function useEntryActions({
   const vote = (thumb: 1 | -1) =>
     run(async () => {
       if (!imported) return;
+      const next = signal?.thumb === thumb ? null : thumb;
       await setThumb({
         sub: imported.subscriptionId,
         remoteId: id,
-        thumb: signal?.thumb === thumb ? null : thumb,
+        thumb: next,
       }).when('settled');
+      // Say what it means, since nothing on the card does: a private signal, not a like.
+      toast(next === null ? 'cleared' : `${signalLabel(next)} · private, never sent`);
     });
   // With a passage selected in this entry, the stub opens quoting just that
   // passage; the server checks it against the snapshot publish will check, and
@@ -910,9 +913,12 @@ function selectedPassage(from: Element): string | undefined {
   return selection.toString().trim() || undefined;
 }
 
+/** The owner's private reading signal (stored as a thumb), in words. */
+const signalLabel = (thumb: 1 | -1) => (thumb === 1 ? 'more like this' : 'less like this');
+
 /**
  * The action row, the same on the card and in the full view: line-icon
- * thumbs, then edit / stub ↗ / + add to hopper… as quiet text, then ⋯.
+ * more / less like this, then edit / stub ↗ / + add to hopper… as quiet text, then ⋯.
  * Small to look at; every control is still a 40px target (.act).
  */
 function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
@@ -922,14 +928,14 @@ function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
     <div className="entry-bar">
       {imported
         ? ([1, -1] as const).map((thumb) => (
-            <Tooltip key={thumb} label={thumb === 1 ? 'thumbs up' : 'thumbs down'}>
+            <Tooltip key={thumb} label={`${signalLabel(thumb)}: a private signal for your own reading, never sent to the author`}>
               <Button
                 className="act icon-only thumb"
-                aria-label={thumb === 1 ? 'thumbs up' : 'thumbs down'}
+                aria-label={signalLabel(thumb)}
                 aria-pressed={signal?.thumb === thumb}
                 onClick={() => void a.vote(thumb)}
               >
-                {thumb === 1 ? <ThumbUp /> : <ThumbDown />}
+                {thumb === 1 ? <MoreLike /> : <LessLike />}
               </Button>
             </Tooltip>
           ))
@@ -1028,7 +1034,7 @@ function Entry({
       {imported ? (
         <div className="swipe-bg" aria-hidden="true">
           <span className="sl">
-            👍 {signal?.thumb === 1 ? 'clear' : 'thumb up'}
+            {signal?.thumb === 1 ? 'clear' : 'more like this'}
           </span>
           <span className="sr">stub ↗</span>
         </div>

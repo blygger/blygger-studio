@@ -7,7 +7,7 @@ import { enabledExtensions, pickerSources, searchPickerSource } from './extensio
 import type { PickerResult } from './extension-api.ts';
 import { Button, Failure, useSettings } from './components.tsx';
 import { Toggle, ToggleGroup } from './buttons.tsx';
-import { paletteTrigger, paletteInsert } from '../palette.ts';
+import { paletteTrigger, paletteInsertMany } from '../palette.ts';
 import { setTextAt } from './caret.ts';
 import './picker.css';
 import { ago, canSearchText, MarkedHtml, SEARCH_PROMPT, store, stored, useSearch } from './search.tsx';
@@ -32,6 +32,12 @@ import { ago, canSearchText, MarkedHtml, SEARCH_PROMPT, store, stored, useSearch
  * query, and the picker lists them, moves through them and inserts the one
  * picked, in the form being typed, as it does its own. With no source enabled
  * there is no tab row.
+ *
+ * Several at once (Venkat, session 102): a click or tap checks a row rather
+ * than inserting it, checks survive a new query or tab, and "insert" puts them
+ * all in, in the order checked, one per line (`paletteInsertMany`). Enter
+ * inserts the checked rows, or the highlighted one when none is checked, so
+ * the keyboard's one-step pick is unchanged.
  */
 type Source = 'all' | 'mine' | 'imported';
 type Sort = 'newest' | 'oldest';
@@ -71,6 +77,8 @@ export function BracketPicker({
   const [subs, setSubs] = useState<{ id: string; title: string }[]>([]);
   const [panelQuery, setPanelQuery] = useState('');
   const [dismissed, setDismissed] = useState<string>();
+  // The rows checked for one insert, in the order checked; kept with the brackets they answer.
+  const [checked, setChecked] = useState<{ key?: string; picks: { id: string; label?: string }[] }>({ picks: [] });
   const search = useRef<HTMLInputElement>(null);
   const [caret, setCaret] = useState(text.length);
   const routerNavigate = useNavigate();
@@ -91,6 +99,10 @@ export function BracketPicker({
   // One trigger is one bracket being typed; Escape dismisses that one only.
   const triggerKey = trigger ? `${trigger.form}:${trigger.start}` : undefined;
   const open = !!trigger && dismissed !== triggerKey;
+  const picks = checked.key === triggerKey ? checked.picks : [];
+  const isChecked = (id: string) => picks.some((p) => p.id === id);
+  const toggle = (hit: { id: string; label?: string }) =>
+    setChecked({ key: triggerKey, picks: isChecked(hit.id) ? picks.filter((p) => p.id !== hit.id) : [...picks, { id: hit.id, label: hit.label }] });
   useEffect(() => setPanelQuery(trigger?.query ?? ''), [trigger?.query]);
   const query = !open ? undefined : focusMode === 'panel' ? panelQuery : trigger.query;
   // The extensions' tabs for this form; the remembered tab if it is one of them, else the Studio's.
@@ -167,10 +179,11 @@ export function BracketPicker({
       input.current?.focus();
       input.current?.setSelectionRange(at, at);
     });
-  const pick = (hit: { id: string; label?: string }) => {
-    if (!trigger) return;
-    const next = paletteInsert(text, caret, trigger, hit.id, hit.label);
+  const insert = (chosen: { id: string; label?: string }[]) => {
+    if (!trigger || !chosen.length) return;
+    const next = paletteInsertMany(text, caret, trigger, chosen);
     cancel();
+    setChecked({ picks: [] });
     // Caret placed now, not on the next frame: see setTextAt.
     if (input.current) setTextAt(input.current, change, next.text, next.caret);
     else change(next.text);
@@ -190,6 +203,11 @@ export function BracketPicker({
       dismiss();
       return;
     }
+    if (event.key === 'Enter' && picks.length) {
+      event.preventDefault();
+      insert(picks);
+      return;
+    }
     if (!listed.length) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -201,7 +219,7 @@ export function BracketPicker({
     }
     if (event.key === 'Enter' && listed[selected]) {
       event.preventDefault();
-      pick(listed[selected]);
+      insert([listed[selected]]);
     }
   };
   useEffect(() => {
@@ -282,14 +300,16 @@ export function BracketPicker({
               <li
                 role="option"
                 aria-selected={i === selected}
+                aria-checked={isChecked(result.id)}
                 className={i === selected ? 'sel' : ''}
                 key={result.id}
                 onMouseEnter={() => setSelected(i)}
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  pick(result);
+                  toggle(result);
                 }}
               >
+                <Check on={isChecked(result.id)} />
                 <span className="picker-excerpt">{result.excerpt}</span>
                 {result.meta ? <span className="picker-meta">{result.meta}</span> : null}
               </li>
@@ -353,14 +373,16 @@ export function BracketPicker({
               <li
                 role="option"
                 aria-selected={i === selected}
+                aria-checked={isChecked(hit.id)}
                 className={i === selected ? 'sel' : ''}
                 key={JSON.stringify([hit.source, hit.subscriptionId, hit.id])}
                 onMouseEnter={() => setSelected(i)}
                 onMouseDown={(event) => {
                   event.preventDefault();
-                  pick(hit);
+                  toggle(hit);
                 }}
               >
+                <Check on={isChecked(hit.id)} />
                 <MarkedHtml className="picker-excerpt" html={hit.excerptHtml} text={hit.excerpt} q="" />
                 <span className="picker-meta">
                   {hit.source === 'mine' ? <span className="picker-mine">mine</span> : <span>{hit.sourceTitle}</span>} · {hit.kind} · {ago(hit.updated)} · v{hit.version}
@@ -380,9 +402,25 @@ export function BracketPicker({
           ) : null}
         </>
       )}
+      {picks.length ? (
+        <div className="picker-tray">
+          <span className="picker-tray-n" aria-live="polite">{picks.length} selected</span>
+          <Button className="btn btn-ghost btn-mini" onMouseDown={(event) => event.preventDefault()} onClick={() => setChecked({ picks: [] })}>
+            clear
+          </Button>
+          <Button className="btn btn-mini" onMouseDown={(event) => event.preventDefault()} onClick={() => insert(picks)}>
+            insert {picks.length}
+          </Button>
+        </div>
+      ) : null}
       <footer className="picker-foot">
-        <span className="hint">↑↓ to move · Enter to insert · Esc to close</span>
+        <span className="hint">click to select · ↑↓ to move · Enter to insert · Esc to close</span>
       </footer>
     </aside>
   );
+}
+
+/** A row's check: drawn, not a form control, since the row is the target. */
+function Check({ on }: { on: boolean }) {
+  return <span className={on ? 'picker-check on' : 'picker-check'} aria-hidden="true">{on ? '✓' : ''}</span>;
 }

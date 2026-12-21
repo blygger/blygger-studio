@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Blygger Studio API",
-    "version": "7.7.0",
+    "version": "7.8.0",
     "description": "Private authoring and reading API. Protocol files remain a separate public interface."
   },
   "servers": [
@@ -772,6 +772,18 @@
             ],
             "description": "Threads one run may republish (default 25)."
           },
+          "videoClipMb": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips."
+          },
+          "videoClipsMax": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "How many video clips this blyg holds (default 100); 0 turns clip uploads off."
+          },
           "agenticTitle": {
             "type": "string",
             "description": "The owner's name for the Agentic feed tab (\"Daily digest\", \"My briefing\"), at most 40 characters; also the heading of each edition's thread. Empty restores \"Agentic feed\"."
@@ -1039,6 +1051,8 @@
           "agenticFrequency",
           "quoteRefresh",
           "quoteRefreshLimit",
+          "videoClipMb",
+          "videoClipsMax",
           "agenticTitle",
           "readerMarkRead",
           "readerOrder",
@@ -9616,6 +9630,18 @@
                       }
                     ],
                     "description": "Threads one run may republish (default 25)."
+                  },
+                  "videoClipMb": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 500,
+                    "description": "The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips."
+                  },
+                  "videoClipsMax": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "description": "How many video clips this blyg holds (default 100); 0 turns clip uploads off."
                   },
                   "agenticTitle": {
                     "type": "string",

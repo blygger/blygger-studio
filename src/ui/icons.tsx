@@ -26,14 +26,17 @@ function Svg({ children, ...props }: SVGProps<SVGSVGElement> & { children: React
     </svg>
   );
 }
-export const ThumbUp = () => (
+/* More / less like this: the owner's private reading signal (stored as thumbs).
+   Trend lines, not thumbs, which read as a like sent to the author; and not a
+   bare diagonal arrow, which is the studio's "stub ↗" / "open ↗" glyph. */
+export const MoreLike = () => (
   <Svg>
-    <path className="fillable" d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3Zm0 0 4-7a2.5 2.5 0 0 1 2.5 3L13 9h5.5a2 2 0 0 1 2 2.4l-1.3 6.6a2.5 2.5 0 0 1-2.5 2H7" />
+    <path d="m3 17 6-6 4 4 8-8M15 7h6v6" />
   </Svg>
 );
-export const ThumbDown = () => (
+export const LessLike = () => (
   <Svg>
-    <path className="fillable" d="M17 14V4h3a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-3Zm0 0-4 7a2.5 2.5 0 0 1-2.5-3L11 15H5.5a2 2 0 0 1-2-2.4l1.3-6.6a2.5 2.5 0 0 1 2.5-2H17" />
+    <path d="m3 7 6 6 4-4 8 8M15 17h6v-6" />
   </Svg>
 );
 export const More = () => (
@@ -96,9 +99,10 @@ export const LineBreak = () => (
     <path d="M19 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4" />
   </Svg>
 );
+/* A speech bubble, not a quote bar: a bar beside lines read as the indent icons at phone size. */
 export const Quote = () => (
   <Svg>
-    <path d="M4 6v12M9 9h11M9 13h11M9 17h7" />
+    <path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
   </Svg>
 );
 export const CodeBlock = () => (

@@ -369,9 +369,9 @@ test('swipes: a source ← opens its inspector, an entry → thumbs it, and the 
   await native.getByRole('link').click();
   await expect(page).toHaveURL(/sub=parity-native/);
   await api(page, 'PATCH', '/subscriptions/parity-rss', { paused: false });
-  // → on an entry (from its byline, with a mouse) toggles 👍; the button agrees.
+  // → on an entry (from its byline, with a mouse) toggles more like this; the button agrees.
   const entry = nativeEntry(page);
-  const up = entry.getByRole('button', { name: 'thumbs up', exact: true });
+  const up = entry.getByRole('button', { name: 'more like this', exact: true });
   await expect(up).toHaveAttribute('aria-pressed', 'false');
   await swipe(page, entry.locator('.byline'), 140);
   await expect(up).toHaveAttribute('aria-pressed', 'true');

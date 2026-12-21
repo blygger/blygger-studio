@@ -14,6 +14,7 @@ import { studioSpa } from "./spa.ts";
 import { authorizationApi } from './authorization-api.ts';
 import { oauthRoutes } from './oauth-routes.ts';
 import { serveMcp } from './mcp.ts';
+import { byteRange } from "./media-range.ts";
 import { conditionalResponse, EXPOSED_RESPONSE_HEADERS, setResponseHeaders, validatedResponse } from './http-response.ts';
 import { createOwnerApi } from "./owner-api.ts";
 // Studio is mounted at {mount}/studio and its assets share that range.
@@ -380,45 +381,59 @@ export function makeApp(mount: string) {
     return latestItems(c, settings, true);
   });
 
-  const serveMedia = async (c: Context<{ Bindings: Env }>) => {
-    const file = c.req.param('file'), id = c.req.param('id');
-    if (!file) return c.notFound();
+  const serveMedia = async (c: Context<{ Bindings: Env }>, file: string, id?: string) => {
     const media = await getMedia(c.env.DB, id ?? file.split('.')[0]);
-    const key = id ? `media/${id}/${file}` : `media/${file}`;
-    if (!media || media.r2_key !== key) return c.notFound();
-    const digest = id ? /^([a-f0-9]{64})\.[a-z]+$/.exec(file)?.[1] : undefined;
-    if (id && (!digest || digest !== media.sha256)) return c.notFound();
+    // The request must name the stored key exactly. An upload stores media/{id}/{sha256}.{ext}
+    // (api.ts), so a matching digest URL names those bytes for good; media/{id}.{ext} is the
+    // key of uploads from before digest URLs.
+    if (!media || media.r2_key !== (id ? `media/${id}/${file}` : `media/${file}`)) return c.notFound();
     // An avatar or a not-yet-published attachment can become private/deletable.
     // Only historical references justify an immutable public cache lifetime.
     const usage = await c.env.DB.prepare(`SELECT (${publicRetainedMediaSql}) AS retained,
       (${avatarMediaSql}) OR EXISTS (SELECT 1 FROM items WHERE id = media.item_id AND version > 0 AND ${servedPubliclySql()} AND COALESCE(media.inline,0) <> 1) AS exposed
       FROM media WHERE id = ?`).bind(media.id).first<{ retained: number; exposed: number }>();
     const publicUse = Boolean(usage?.retained || usage?.exposed);
+    // A refusal below is a 404, which the public middleware marks no-store.
     if (!publicUse) {
-      c.header('Cache-Control', 'no-store');
       const url = new URL(c.req.url);
       if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return c.notFound();
       const bearer = /^Bearer(?:\s|$)/i.test(c.req.header('authorization') ?? '');
       const access = bearer ? await verifyBearer(c.req.raw, c.env, 'api') : null;
       if (bearer ? !access?.scope.includes('owner:read') : !await verifySession(c.env, c.req.header('cookie'))) return c.notFound();
-      // Media attached to a private item is the notebook's, like the item (private-access.ts).
-      if (bearer && media.item_id && await privateItemHidden(c.env.DB, access, media.item_id)) return c.notFound();
+      // Media attached to a private item is the notebook's, like the item (private-access.ts);
+      // the owner's cookie is a null access, which sees private items.
+      if (media.item_id && await privateItemHidden(c.env.DB, access, media.item_id)) return c.notFound();
     }
-    const object = await c.env.MEDIA.get(media.r2_key);
+    const cacheControl = publicUse ? id && usage?.retained ? "public, max-age=31536000, immutable" : "public, no-cache" : "no-store";
+    // Only past the visibility check above: a range is which bytes, never whether (row 190).
+    const rangeHeader = c.req.header('range');
+    // No stored object: no range either, and the read below finds nothing.
+    const head = rangeHeader ? await c.env.MEDIA.head(media.r2_key) : null;
+    const range = head && rangeHeader ? byteRange(rangeHeader, head.size, head.httpEtag, c.req.header('if-range'), c.req.header('if-none-match')) : { kind: 'full' as const };
+    if (range.kind === 'unsatisfiable') {
+      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${head!.size}`, "Accept-Ranges": "bytes", "Cache-Control": cacheControl } });
+    }
+    const object = await c.env.MEDIA.get(media.r2_key, range.kind === 'partial' ? { range: { offset: range.offset, length: range.length } } : undefined);
     if (!object) return c.notFound();
-    const response = c.body(object.body as ReadableStream, 200, {
+    const headers: Record<string, string> = {
       "Content-Type": media.mime,
       // Uploaded SVG can be opened as a document. Keep it inert and give it an
       // opaque origin so delegated uploads cannot inherit an owner's authority.
       "Content-Security-Policy": "sandbox; script-src 'none'",
-      "Cache-Control": publicUse ? digest && usage?.retained ? "public, max-age=31536000, immutable" : "public, no-cache" : "no-store",
+      "Cache-Control": cacheControl,
       "ETag": object.httpEtag,
       "X-Content-Type-Options": "nosniff",
-    });
-    return conditionalResponse(c.req.raw, response);
+      "Accept-Ranges": "bytes",
+    };
+    if (range.kind === 'partial') {
+      headers["Content-Range"] = `bytes ${range.offset}-${range.offset + range.length - 1}/${head!.size}`;
+      headers["Content-Length"] = String(range.length);
+      return conditionalResponse(c.req.raw, c.body(object.body as ReadableStream, 206, headers));
+    }
+    return conditionalResponse(c.req.raw, c.body(object.body as ReadableStream, 200, headers));
   };
-  pub.get('/media/:file', serveMedia);
-  pub.get('/media/:id/:file', serveMedia);
+  pub.get('/media/:file', (c) => serveMedia(c, c.req.param('file')));
+  pub.get('/media/:id/:file', (c) => serveMedia(c, c.req.param('file'), c.req.param('id')));
 
   if (mount === "") {
     app.route("/", pub);

@@ -18,7 +18,11 @@
  * publication used the bytes; a private publication never does (decision by
  * Venkat Rao (GitHub vgururao), 2026-11-22), so bytes that only private
  * versions showed stay private until a public version shows them; authorized private reads are HTTPS-only and no-store; published
- * bytes survive pins, later versions and all withdrawals. Avatar selection needs
+ * bytes survive pins, later versions and all withdrawals. Public bytes are cached for good
+ * only once a public version showed them (an exposed attachment or an avatar is revalidated);
+ * a token sees a private item's media only with owner:private; only the file's own URL
+ * serves it; and bytes the store no longer holds are not found (decision by Venkat Rao
+ * (GitHub vgururao), 2026-12-20). Avatar selection needs
  * publish beside manage, over REST and MCP. The independent model below tracks
  * only publication use, item references and live grant scopes. Driver IDs and
  * credentials are local handles, never model inputs or trace output.
@@ -36,20 +40,40 @@ import { withOracleStorage } from './oracle-storage.ts';
 
 type MediaAction =
   | { op: 'create'; item: string; text: string; refs?: string[] }
-  | { op: 'upload'; media: string; item?: string; inline?: boolean; bytes?: string; grant?: string }
+  | { op: 'upload'; media: string; item?: string; inline?: boolean; bytes?: string; grant?: string; clip?: boolean }
   | { op: 'edit'; item: string; text: string; refs?: string[] }
   | { op: 'publish' | 'keep' | 'pin' | 'withdraw'; item: string }
-  | { op: 'read'; media: string; principal?: string; cleartext?: boolean; bytes?: boolean; cache?: boolean }
+  | { op: 'read'; media: string; principal?: string; cleartext?: boolean; bytes?: boolean; cache?: boolean; range?: 'head' | 'beyond'; url?: UrlForm }
+  | { op: 'lose'; media: string }
   | { op: 'mint'; grant: string; scope: string[]; resource?: 'api' | 'mcp' }
   | { op: 'revoke'; grant: string }
   | { op: 'avatar'; media: string; grant: string; transport?: 'mcp' }
   | { op: 'setting'; grant: string; title: string }
   | { op: 'clear-avatar' };
+/** A URL that is not the file's own: the pre-digest spelling, another id, another extension, another digest. */
+type UrlForm = 'legacy' | 'unknown' | 'ext' | 'digest';
 type Action = MediaAction & { checkpoint?: string };
+const IMMUTABLE = 'public, max-age=31536000, immutable', REVALIDATE = 'public, no-cache';
 type History = { name: string; ownerFixture?: 'oauth'; actions: Action[] };
 const bytes = 'private fixture bytes';
+/** A range read asks for the first RANGE_HEAD bytes; 'beyond' asks from one past the end. */
+const RANGE_HEAD = 4;
+/** A clip's bytes (row 190): an MP4's `ftyp` box first, so the upload's byte check accepts it. */
+const CLIP = '\u0000\u0000\u0000\u0018ftypisom clip fixture bytes';
 const histories: History[] = [
   { name: 'unattached uploads stay private while owner previews remain usable', actions: [{ op: 'upload', media: 'a' }, { op: 'read', media: 'a', checkpoint: 'draft bytes are not anonymous publications' }, { op: 'read', media: 'a', principal: 'owner', bytes: true, cache: true }] },
+  // A byte range is a read like any other (row 190): the same authority decides it, before
+  // which bytes; a range past the end must not answer 416 to someone who may not know the file exists.
+  { name: 'a byte range reads with exactly the authority of a whole read', actions: [
+    { op: 'upload', media: 'a' }, { op: 'read', media: 'a', range: 'head', cache: true }, { op: 'read', media: 'a', range: 'beyond' },
+    { op: 'read', media: 'a', principal: 'owner', range: 'head', bytes: true, cache: true }, { op: 'read', media: 'a', principal: 'owner', range: 'beyond' },
+    { op: 'mint', grant: 'read', scope: ['owner:read'] }, { op: 'mint', grant: 'draft', scope: ['owner:draft'] },
+    { op: 'read', media: 'a', principal: 'read', range: 'head', bytes: true }, { op: 'read', media: 'a', principal: 'draft', range: 'head' }, { op: 'read', media: 'a', principal: 'draft', range: 'beyond' },
+    { op: 'read', media: 'a', principal: 'owner', cleartext: true, range: 'head' },
+    { op: 'create', item: 'a', text: 'Ranged media', refs: ['a'] }, { op: 'publish', item: 'a' },
+    { op: 'read', media: 'a', range: 'head', bytes: true }, { op: 'read', media: 'a', range: 'beyond' },
+    { op: 'withdraw', item: 'a' }, { op: 'read', media: 'a', range: 'head', bytes: true, checkpoint: 'a published media URL keeps serving ranges after withdrawal' },
+  ] },
   ...[false, true].map(inline => ({ name: `publication releases its actually visible media (inline=${inline})`, actions: [
     { op: 'create', item: 'a', text: 'Media lifecycle' }, { op: 'upload', media: 'a', item: 'a', inline }, { op: 'read', media: 'a' },
     ...(inline ? [{ op: 'edit', item: 'a', text: '', refs: ['a'] }] : []),
@@ -81,41 +105,79 @@ const histories: History[] = [
     { op: 'read', media: 'a', principal: 'read', cleartext: true, checkpoint: 'private bytes cannot be read over non-loopback cleartext transport' }, { op: 'read', media: 'a', principal: 'owner', cleartext: true, checkpoint: 'private bytes cannot be read over non-loopback cleartext transport' },
     { op: 'revoke', grant: 'read' }, { op: 'read', media: 'a', principal: 'read' },
   ] },
+  // A clip is media like an image (row 190): its key ends .mp4, and publication releases it the same way.
+  { name: 'a published clip is public whole and by range, and stays so after withdrawal', actions: [
+    { op: 'create', item: 'a', text: 'Clip' }, { op: 'upload', media: 'a', item: 'a', inline: true, clip: true, bytes: CLIP }, { op: 'read', media: 'a', range: 'head' },
+    { op: 'edit', item: 'a', text: '', refs: ['a'] }, { op: 'publish', item: 'a' },
+    { op: 'read', media: 'a', bytes: true, checkpoint: 'a published clip is served' }, { op: 'read', media: 'a', range: 'head', bytes: true },
+    { op: 'withdraw', item: 'a' }, { op: 'read', media: 'a', range: 'head', bytes: true },
+  ] },
   { name: 'media shown by two items survives both withdrawals', actions: [
     { op: 'create', item: 'owner', text: 'Owner of the bytes' }, { op: 'upload', media: 'a', item: 'owner', inline: true },
     { op: 'edit', item: 'owner', text: '', refs: ['a'] }, { op: 'publish', item: 'owner' },
     { op: 'create', item: 'borrower', text: 'Borrowed', refs: ['a'] }, { op: 'publish', item: 'borrower' },
     { op: 'withdraw', item: 'owner' }, { op: 'read', media: 'a' }, { op: 'withdraw', item: 'borrower' }, { op: 'read', media: 'a' },
   ] },
+  // Only bytes a public version showed are cached for good: an attachment can still be
+  // detached, and an avatar replaced, so bytes merely exposed are revalidated (serveMedia).
+  { name: 'public cache lifetimes follow what public versions showed', actions: [
+    { op: 'create', item: 'a', text: 'Cached media' }, { op: 'upload', media: 'a', item: 'a' }, { op: 'read', media: 'a', cache: true },
+    { op: 'publish', item: 'a' }, { op: 'read', media: 'a', cache: true, checkpoint: 'shown bytes are cached for good' }, { op: 'read', media: 'a', range: 'beyond', cache: true },
+    { op: 'upload', media: 'late', item: 'a', bytes: 'late fixture bytes' }, { op: 'read', media: 'late', cache: true, checkpoint: 'exposed bytes are revalidated' },
+    { op: 'read', media: 'late', range: 'head', cache: true },
+  ] },
+  { name: 'only the file\'s own URL serves it', actions: [
+    { op: 'create', item: 'a', text: 'Addressed media' }, { op: 'upload', media: 'a', item: 'a' }, { op: 'publish', item: 'a' },
+    { op: 'read', media: 'a', bytes: true }, { op: 'read', media: 'a', url: 'legacy' }, { op: 'read', media: 'a', url: 'unknown' },
+    { op: 'read', media: 'a', url: 'ext', checkpoint: 'another extension names no file' }, { op: 'read', media: 'a', url: 'digest', checkpoint: 'another digest names no file' },
+    { op: 'read', media: 'a', principal: 'owner', url: 'digest' },
+  ] },
+  // A private item is unknown to a token without owner:private (studio#178 R10), and so is its media.
+  { name: 'a private item\'s media needs owner:private from a token', actions: [
+    { op: 'create', item: 'a', text: 'Notebook media' }, { op: 'upload', media: 'a', item: 'a' }, { op: 'keep', item: 'a' },
+    { op: 'mint', grant: 'read', scope: ['owner:read'] }, { op: 'mint', grant: 'private', scope: ['owner:read', 'owner:private'] },
+    { op: 'read', media: 'a', principal: 'read', checkpoint: 'owner:read alone does not see a private item\'s media' }, { op: 'read', media: 'a', principal: 'private', bytes: true },
+    { op: 'read', media: 'a', principal: 'owner', bytes: true }, { op: 'publish', item: 'a' }, { op: 'read', media: 'a', principal: 'read', bytes: true },
+  ] },
+  // Bytes the store no longer holds are not found, whole or by range, public or private.
+  { name: 'a file whose bytes are gone is not found', actions: [
+    { op: 'create', item: 'a', text: 'Lost media' }, { op: 'upload', media: 'a', item: 'a' }, { op: 'upload', media: 'b', bytes: 'second fixture bytes' }, { op: 'publish', item: 'a' },
+    { op: 'lose', media: 'a' }, { op: 'lose', media: 'b' }, { op: 'read', media: 'a', checkpoint: 'lost bytes are not found' }, { op: 'read', media: 'a', range: 'head' },
+    { op: 'read', media: 'b', principal: 'owner', range: 'head' },
+  ] },
   { name: 'choosing the avatar requires publish scope over REST and MCP', ownerFixture: 'oauth', actions: [
     { op: 'mint', grant: 'without', scope: ['owner:draft', 'owner:manage'] }, { op: 'mint', grant: 'with', scope: ['owner:draft', 'owner:manage', 'owner:publish'] },
     { op: 'upload', media: 'a', bytes: 'avatar fixture bytes', grant: 'without' }, { op: 'avatar', media: 'a', grant: 'without', checkpoint: 'draft+manage cannot publish bytes as the avatar' }, { op: 'read', media: 'a' },
     { op: 'setting', grant: 'without', title: 'Still manageable' }, { op: 'mint', grant: 'mcp', scope: ['owner:draft', 'owner:manage'], resource: 'mcp' },
     { op: 'avatar', media: 'a', grant: 'mcp', transport: 'mcp' }, { op: 'read', media: 'a' },
-    { op: 'avatar', media: 'a', grant: 'with' }, { op: 'read', media: 'a' }, { op: 'clear-avatar' },
+    { op: 'avatar', media: 'a', grant: 'with' }, { op: 'read', media: 'a', cache: true, checkpoint: 'an avatar is revalidated' }, { op: 'clear-avatar' },
   ] },
 ];
 // This model-only state combines publication use from any item's historical
 // snapshots into one monotone media flag: §5.4 makes later withdrawal irrelevant.
 function model(history: History) {
-  const items = new Map<string, { ever: boolean; refs: string[] }>();
-  const media = new Map<string, { public: boolean; bytes: string; item?: string; inline: boolean }>();
+  // kept: a private publication happened; private while never publicly published.
+  const items = new Map<string, { ever: boolean; kept: boolean; refs: string[] }>();
+  // shown: a public version showed the bytes (cached for good); lost: the store no longer holds them.
+  const media = new Map<string, { public: boolean; shown: boolean; lost: boolean; bytes: string; item?: string; inline: boolean }>();
   const grants = new Map<string, { scope: string[]; revoked: boolean }>();
   const expected: Observation[] = [];
   if (!history.ownerFixture) expected.push({ checkpoint: 'media owner login', value: 302 });
   history.actions.forEach((action, index) => {
     let value: unknown;
     switch (action.op) {
-      case 'create': items.set(action.item, { ever: false, refs: action.refs ?? [] }); value = 201; break;
-      case 'upload': media.set(action.media, { public: !!action.item && !action.inline && !!items.get(action.item)?.ever, bytes: action.bytes ?? bytes, item: action.item, inline: !!action.inline }); value = 201; break;
+      case 'create': items.set(action.item, { ever: false, kept: false, refs: action.refs ?? [] }); value = 201; break;
+      case 'upload': media.set(action.media, { public: !!action.item && !action.inline && !!items.get(action.item)?.ever, shown: false, lost: false, bytes: action.bytes ?? bytes, item: action.item, inline: !!action.inline }); value = 201; break;
       case 'edit': items.get(action.item)!.refs = action.refs ?? []; value = 200; break;
       case 'publish': {
         const item = items.get(action.item)!; item.ever = true;
-        for (const [key, file] of media) if ((file.item === action.item && !file.inline) || item.refs.includes(key)) file.public = true;
+        for (const [key, file] of media) if ((file.item === action.item && !file.inline) || item.refs.includes(key)) file.public = file.shown = true;
         value = 200; break;
       }
       // A private publication is not a publication of bytes (owner ruling, 2026-11-22).
-      case 'keep': case 'pin': case 'withdraw': case 'clear-avatar': value = 200; break;
+      case 'keep': items.get(action.item)!.kept = true; value = 200; break;
+      case 'pin': case 'withdraw': case 'clear-avatar': value = 200; break;
+      case 'lose': media.get(action.media)!.lost = true; return;
       case 'mint': grants.set(action.grant, { scope: action.scope, revoked: false }); value = 200; break;
       case 'revoke': grants.get(action.grant)!.revoked = true; value = 200; break;
       case 'avatar': {
@@ -128,9 +190,18 @@ function model(history: History) {
       case 'setting': value = grants.get(action.grant)!.scope.includes('owner:manage') ? 200 : 403; break;
       case 'read': {
         const file = media.get(action.media)!, grant = action.principal ? grants.get(action.principal) : undefined;
-        const privateAccess = !action.cleartext && (action.principal === 'owner' || !!grant && !grant.revoked && grant.scope.includes('owner:read'));
-        const status = file.public || privateAccess ? 200 : 404;
-        value = { status, ...(action.bytes ? { bytes: status === 200 ? file.bytes : undefined } : {}), ...(action.cache ? { cache: file.public ? undefined : 'no-store' } : {}) }; break;
+        const item = file.item ? items.get(file.item) : undefined;
+        // A token sees a private item's media only with owner:private; the owner's cookie always does.
+        const hidden = !!grant && !!item && item.kept && !item.ever && !grant.scope.includes('owner:private');
+        const privateAccess = !action.cleartext && (action.principal === 'owner' || !!grant && !grant.revoked && grant.scope.includes('owner:read') && !hidden);
+        const allowed = !action.url && !file.lost && (file.public || privateAccess);
+        // RFC 9110 §14 for a range the reader may have: the first bytes (206), or 416 past the end.
+        // Without authority a range changes nothing: 404, the same answer as a whole read.
+        const status = !allowed ? 404 : action.range === 'head' ? 206 : action.range === 'beyond' ? 416 : 200;
+        const shown = action.range === 'head' ? file.bytes.slice(0, RANGE_HEAD) : file.bytes;
+        // A refusal is never cached; private bytes are no-store; public ones cached for good only once shown.
+        const cache = !allowed || !file.public ? 'no-store' : file.shown ? IMMUTABLE : REVALIDATE;
+        value = { status, ...(action.bytes ? { bytes: allowed ? shown : undefined } : {}), ...(action.cache ? { cache } : {}) }; break;
       }
     }
     expected.push({ checkpoint: action.checkpoint ?? `media action ${index}: ${action.op}`, value });
@@ -154,10 +225,16 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
     }
     const request = oauth ? oauth.request : receive;
     const itemIds = new Map<string, string>(), files = new Map<string, { id: string; url: string }>(), grants = new Map<string, { id: string; token: string }>();
+    const media = new Map<string, string>(); // the bytes each upload sent, for a range past their end
     const auth = (grant?: string): Record<string, string> => grant ? { Authorization: 'Bearer ' + grants.get(grant)!.token } : { cookie: cookie! };
     const owner = async (path: string, method = 'GET', body?: unknown, grant?: string) => {
       body = await testRevisionBody(method, path, body);
       return request(path, { method, headers: { ...auth(grant), 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    };
+    // The file's own path is /blyg/media/{id}/{sha256}.{ext}; each other form changes one part of it.
+    const spell = (path: string, form?: UrlForm) => {
+      const [, id, digest, ext] = /^\/blyg\/media\/([^/]+)\/([a-f0-9]{64})\.(\w+)$/.exec(path)!;
+      return !form ? path : form === 'legacy' ? `/blyg/media/${id}.${ext}` : form === 'unknown' ? `/blyg/media/${'z'.repeat(26)}/${digest}.${ext}` : form === 'ext' ? `/blyg/media/${id}/${digest}.gif` : `/blyg/media/${id}/${'0'.repeat(64)}.${ext}`;
     };
     const content = (text: string, refs?: string[]) => [text, ...(refs ?? []).map(key => `![image](${files.get(key)!.url})`)].filter(Boolean).join(' ');
     for (let index = 0; index < history.actions.length; index++) {
@@ -165,7 +242,8 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
       switch (action.op) {
         case 'create': { const response = await owner('/blyg/api/items', 'POST', { contentMd: content(action.text, action.refs) }); value = response.status; itemIds.set(action.item, (await response.json() as { id: string }).id); break; }
         case 'upload': {
-          const form = new FormData(); form.set('file', new File([action.bytes ?? bytes], action.grant ? 'avatar.png' : 'private.png', { type: 'image/png' }));
+          media.set(action.media, action.bytes ?? bytes);
+          const form = new FormData(); form.set('file', new File([action.bytes ?? bytes], action.clip ? 'clip.mp4' : action.grant ? 'avatar.png' : 'private.png', { type: action.clip ? 'video/mp4' : 'image/png' }));
           if (action.item) { const id = itemIds.get(action.item)!; form.set('itemId', id); form.set('expectedRevision', String(await testItemRevision(id))); }
           if (action.inline) form.set('inline', 'true');
           const response = await request('/blyg/api/media', { method: 'POST', headers: auth(action.grant), body: form }); value = response.status; files.set(action.media, await response.json() as { id: string; url: string }); break;
@@ -185,9 +263,13 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
         }
         case 'setting': value = (await owner('/blyg/api/settings', 'PATCH', { siteTitle: action.title }, action.grant)).status; break;
         case 'clear-avatar': value = (await owner('/blyg/api/settings', 'PATCH', { avatarMediaId: '' })).status; break;
+        // The store losing the bytes is a fault, not an action of the owner: no observation.
+        case 'lose': await env.MEDIA.delete(new URL(files.get(action.media)!.url).pathname.replace(/^\/blyg\//, '')); continue;
         case 'read': {
-          const response = await receive(new URL(files.get(action.media)!.url).pathname, { headers: action.principal ? auth(action.principal === 'owner' ? undefined : action.principal) : {} }, !!action.cleartext);
-          value = { status: response.status, ...(action.bytes ? { bytes: await response.text() } : {}), ...(action.cache ? { cache: response.headers.get('cache-control') } : {}) }; break;
+          const size = new TextEncoder().encode(media.get(action.media) ?? bytes).length;
+          const range: Record<string, string> = action.range === 'head' ? { Range: `bytes=0-${RANGE_HEAD - 1}` } : action.range === 'beyond' ? { Range: `bytes=${size}-` } : {};
+          const response = await receive(spell(new URL(files.get(action.media)!.url).pathname, action.url), { headers: { ...(action.principal ? auth(action.principal === 'owner' ? undefined : action.principal) : {}), ...range } }, !!action.cleartext);
+          value = { status: response.status, ...(action.bytes ? { bytes: new TextDecoder().decode(await response.arrayBuffer()) } : {}), ...(action.cache ? { cache: response.headers.get('cache-control') } : {}) }; break;
         }
       }
       observe(action.checkpoint ?? `media action ${index}: ${action.op}`, value);
@@ -197,12 +279,16 @@ async function driver(history: History, observe: (checkpoint: string, value: unk
 }
 oracleProperty({
   id: 'media-visibility-security', owns: ['src/media-retention.ts', 'src/owner-api.ts#createOwnerApi', 'src/index.ts#serveMedia', 'src/operation-policy.ts#resolve'],
-  law: { statement: 'For every enumerated media lifecycle, public publication makes used bytes public permanently and private publication never does; private reads require live HTTPS read authority and no-store; avatar selection requires manage plus publish across REST and MCP.', authority: 'Owner media-privacy ruling; decision by Venkat Rao (GitHub vgururao), 2026-11-22: media used only by private versions stays private; protocol §§5.4 and 9; docs/client-access.md scope contract; docs/auth-security-oracles.md media receiving witnesses.', limits: 'All original named lifecycle, private publication, attachment/inline, private credential, transport and avatar histories in local D1/R2. No public-cache recall or production ingress claim.' },
+  law: { statement: 'For every enumerated media lifecycle, public publication makes used bytes public permanently and private publication never does; private reads require live HTTPS read authority (owner:private too for a private item\'s media) and no-store; public bytes are cached immutably only once a public version showed them; only the file\'s own URL serves it, and bytes the store no longer holds are not found; avatar selection requires manage plus publish across REST and MCP.', authority: 'Owner media-privacy ruling; decision by Venkat Rao (GitHub vgururao), 2026-11-22: media used only by private versions stays private; decision by Venkat Rao (GitHub vgururao), 2026-12-20: missing bytes are not found; studio#178 R10 (a private item is unknown without owner:private); protocol §§5.4 and 9; docs/client-access.md scope contract; docs/auth-security-oracles.md media receiving witnesses.', limits: 'All original named lifecycle, private publication, attachment/inline, private credential, transport and avatar histories in local D1/R2. No public-cache recall or production ingress claim.' },
   histories, label: history => history.name, model, driver,
   check: (_history, trace, expected) => {
     const actual = trace.filter(entry => entry.checkpoint !== 'media lifecycle completed');
     for (let index = 0; index < actual.length; index++) { const mismatch = differs(actual[index].checkpoint, 'media publication authority', actual[index], expected[index]); if (mismatch) return mismatch; }
     return trace.some(entry => entry.checkpoint === 'media lifecycle completed') ? differs('media lifecycle completion', 'media publication authority', actual.length, expected.length) ?? pass : pass;
   },
-  calibrations: [{ name: 'unattached bytes become public', law: 'media publication authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'draft bytes are not anonymous publications' ? { ...entry, value: { status: 200 } } : entry) }],
+  calibrations: [
+    { name: 'unattached bytes become public', law: 'media publication authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'draft bytes are not anonymous publications' ? { ...entry, value: { status: 200 } } : entry) },
+    // The range is judged before the authority: an anonymous reader learns the private file exists.
+    { name: 'an unauthorized range past the end answers 416', law: 'media publication authority', history: { enumerated: 1 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'media action 2: read' ? { ...entry, value: { status: 416 } } : entry) },
+  ],
 });

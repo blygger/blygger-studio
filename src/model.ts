@@ -34,6 +34,14 @@ import { parseEnabledExtensions } from "./extensions/names.ts";
 import { parseBackgroundRules } from "./background.ts";
 import { absolutizeHtml, authoredText, contentHash, escapeHtml, isFollowableUrl, newId, nowIso, visibleMedia } from "./util.ts";
 
+/** Bounds of the clip settings (row 190): what a value may be, not what it defaults to. */
+export const VIDEO_CLIP_MB = { min: 1, max: 500 } as const;
+export const VIDEO_CLIPS_MAX = { min: 0, max: 100000 } as const;
+function boundedInt(raw: string | undefined, bounds: { min: number; max: number }) {
+  const n = raw !== undefined && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return Number.isSafeInteger(n) && n >= bounds.min && n <= bounds.max ? n : undefined;
+}
+
 export { MathPublishError, TkPublishError, TransclusionResolveError };
 
 /** Thrown by publish() when the *published* (TK-stripped) fragment length exceeds the studio cap (§2.7). */
@@ -171,6 +179,9 @@ export function settingsFromMap(map: Record<string, string>): Settings {
     // setup writes "daily" for a new install (blygger-spec docs/quote-refresh-plan.md §8.6).
     quote_refresh: (["hourly", "every-6-hours", "daily", "weekly"] as const).find((f) => f === map.quote_refresh) ?? "manual",
     quote_refresh_limit: ([10, 25, 50, 100, 250] as const).find((n) => String(n) === map.quote_refresh_limit) ?? 25,
+    // Free-tier heuristics by default (row 190): an operator who pays for more raises them.
+    video_clip_mb: boundedInt(map.video_clip_mb, VIDEO_CLIP_MB) ?? 7,
+    video_clips_max: boundedInt(map.video_clips_max, VIDEO_CLIPS_MAX) ?? 100,
     // Default on: an existing deployment's behaviour must not change under it.
     accept_mentions: map.accept_mentions !== "off",
     // On by default (Venkat, session 28). The argument for off was that a

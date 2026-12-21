@@ -229,6 +229,8 @@ export const zSettings = z.object({
         z.literal(100),
         z.literal(250)
     ]),
+    videoClipMb: z.int().gte(1).lte(500),
+    videoClipsMax: z.int().gte(0).lte(100000),
     agenticTitle: z.string(),
     readerMarkRead: z.enum([
         'seen',
@@ -1659,6 +1661,8 @@ export const zUpdateSettingsBody = z.object({
         z.literal(100),
         z.literal(250)
     ]).optional(),
+    videoClipMb: z.int().gte(1).lte(500).optional(),
+    videoClipsMax: z.int().gte(0).lte(100000).optional(),
     agenticTitle: z.string().optional(),
     readerMarkRead: z.enum([
         'seen',

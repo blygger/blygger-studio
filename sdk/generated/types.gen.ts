@@ -220,6 +220,14 @@ export type Settings = {
      */
     quoteRefreshLimit: 10 | 25 | 50 | 100 | 250;
     /**
+     * The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips.
+     */
+    videoClipMb: number;
+    /**
+     * How many video clips this blyg holds (default 100); 0 turns clip uploads off.
+     */
+    videoClipsMax: number;
+    /**
      * The owner's name for the Agentic feed tab ("Daily digest", "My briefing"), at most 40 characters; also the heading of each edition's thread. Empty restores "Agentic feed".
      */
     agenticTitle: string;
@@ -3448,6 +3456,14 @@ export type UpdateSettingsData = {
          * Threads one run may republish (default 25).
          */
         quoteRefreshLimit?: 10 | 25 | 50 | 100 | 250;
+        /**
+         * The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips.
+         */
+        videoClipMb?: number;
+        /**
+         * How many video clips this blyg holds (default 100); 0 turns clip uploads off.
+         */
+        videoClipsMax?: number;
         /**
          * The owner's name for the Agentic feed tab ("Daily digest", "My briefing"), at most 40 characters; also the heading of each edition's thread. Empty restores "Agentic feed".
          */

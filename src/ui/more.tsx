@@ -103,7 +103,7 @@ export function MorePage() {
             </span>
             <span className="ml">
               signals
-              <span className="md">your thumbs and activity, kept private</span>
+              <span className="md">more / less like this and activity, kept private</span>
             </span>
             <span className="chev" aria-hidden="true">
               ›

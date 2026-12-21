@@ -31,6 +31,14 @@ export const SINCE: Record<string, string> = {
 /** Per release, newest first: what changed for the owner, in a line each. */
 export const HIGHLIGHTS: { version: string; items: string[] }[] = [
   {
+    version: '0.81.0',
+    items: [
+      'Short video clips: upload an MP4 or WebM clip like an image, and it plays inline. Settings → General → video clips sets the largest clip (7 MB) and how many you keep (100).',
+      'The thumbs on Reading entries are now "more like this" and "less like this": a private signal for your own reader, never sent.',
+      'In the [[ and ![[ picker, a click checks a row; insert N puts every checked item in at once.',
+    ],
+  },
+  {
     version: '0.80.0',
     items: [
       'Select a passage in a post in Reading, then press stub ↗: the stub opens quoting just that passage. With nothing selected it quotes the whole post, as before.',

@@ -548,6 +548,10 @@ export interface Settings {
   quote_refresh: "manual" | "hourly" | "every-6-hours" | "daily" | "weekly";
   /** Threads one quote-refresh run may republish (src/quote-refresh.ts REFRESH_LIMITS). */
   quote_refresh_limit: 10 | 25 | 50 | 100 | 250;
+  /** The largest clip an upload takes, in MB (row 190); the API body limit also bounds it. */
+  video_clip_mb: number;
+  /** How many clips this blyg holds (row 190); 0 turns clip uploads off. */
+  video_clips_max: number;
   /**
    * Whether this blyg receives Webmentions (0.3 §15, which is **OPTIONAL at
    * every level**). When false the endpoint 404s, the manifest omits its

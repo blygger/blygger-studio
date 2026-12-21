@@ -18,7 +18,65 @@ not have its own repo until session 26.
 
 ---
 
-## Unreleased
+## 0.81.0 — Short video clips; more / less like this; pick several in the picker
+
+**The blockquote button is a speech bubble.** Its icon was a bar beside lines,
+which at phone size read as the list indent buttons next to it. Icon only; the
+button does what it did. Migrations: none.
+
+**More / less like this, not thumbs.** The thumbs on Reading entries read as a
+like sent to the author; they were always a private signal for your own reader,
+never on the wire. They are now trend arrows named "more like this" and "less
+like this", and pressing one says so in a toast ("· private, never sent"). The
+signals page, the More menu, Settings and the swipe label use the same words.
+The stored data, routes and interaction kinds (`thumb_up`, `thumb_down`) are
+unchanged. Migrations: none.
+
+**Pick several items at once in the `[[` / `![[` picker.** A click or tap on a
+row now checks it instead of inserting it; checks stay while you search again
+or switch tabs, and **insert N** (in a tray at the bottom, on phones too) puts
+them all in, in the order checked: links one per line, quotes one per line a
+blank line apart so each is its own directive, sources in a [TK] instruction a
+space apart on the line. Enter inserts the checked rows, or the highlighted
+row when none is checked, so picking one from the keyboard is unchanged; with
+a mouse or finger, one pick is now two taps. Migrations: none.
+
+**Short video clips** (ROADMAP row 190). Upload an MP4 or WebM clip the way
+you upload an image (the editor's image button, paste or drop); `![alt](clip.mp4)`
+plays inline as `<video controls preload="metadata" playsinline>`, with a plain
+link to the file inside for any reader that can't play it. The type is checked
+from the file's bytes, and media is now served with byte ranges (206, 416,
+`If-Range`), which Safari and iOS need to play video at all; a range goes
+through the same draft and private checks as a whole download. A clip attached
+but not placed in the text is appended as a player on its page and in the
+feed, and never becomes the social card image. Two new settings (General →
+video clips) set the limits: the largest clip, 7 MB by default, and the most
+clips, 100 by default (0 turns uploads off). The defaults keep a blyg inside
+R2's free tier; raise them if you pay for more, and raise the Worker's
+`API_BODY_LIMIT` (8 MB by default) for clips over 7 MB, since no upload can be
+larger. Receiving: a `<video>` in an imported post is now redrawn rather than
+unwrapped: an https (or relative) source from the element or its first
+`<source>`, an https poster, whole-number width and height, and always
+controls, metadata-only preload and inline playback; no autoplay, loop or
+muted survives. With no usable source it is unwrapped as before, leaving the
+fallback link. `<audio>` is still unwrapped. A reversed range (`bytes=12-3`) is ignored and the whole file sent, as
+RFC 9110 says. Also fixed: a media file whose
+extension holds a digit (`.mp4`) was refused by the media route. Private
+contract 7.8.0 (`videoClipMb`, `videoClipsMax` in settings), SDK 0.34.0.
+Migrations: none.
+
+**Not yet: iPhone `.mov`.** An iPhone records into QuickTime `.mov`, with the
+video in HEVC (the camera's default, "High Efficiency") or H.264 ("Most
+Compatible"). The studio refuses `.mov` for now: HEVC plays in Safari but only
+on some hardware in Chrome and Firefox, and the studio does not transcode. Until
+then, convert the clip first. On a Mac, an H.264 clip needs only a new
+container: `ffmpeg -i clip.mov -c copy clip.mp4`. An HEVC clip needs re-encoding
+(`ffmpeg -i clip.mov -c:v libx264 -c:a aac clip.mp4`, or QuickTime Player's
+Export). Uploading from iPhone Safari may already work if iOS converts the clip
+for the page; that is untested. Three options are open (ROADMAP row 201):
+accept H.264 `.mov` and store it as MP4, refusing HEVC with directions; accept
+HEVC as well, served as recorded, so that only some browsers play it; or
+convert in the uploader's browser before upload.
 
 ## 0.80.0 — Quote a passage from Reading; a blockquote button; reply links go to pages
 

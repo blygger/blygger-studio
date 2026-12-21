@@ -14,7 +14,7 @@
 // mirror that file's: own-line vs inline, and the `!` that separates them.
 import { describe, expect, it } from "vitest";
 import { apiJson, createAndPublish, login } from "./helpers.ts";
-import { paletteTrigger as trigger, paletteInsert as insert, type Trigger } from "../src/palette.ts";
+import { paletteTrigger as trigger, paletteInsert as insert, paletteInsertMany as insertMany, type Trigger } from "../src/palette.ts";
 
 /** `|` marks the caret, which is how these cases are easiest to read. */
 function at(withCaret: string, allowTransclude = true): Trigger {
@@ -162,6 +162,44 @@ describe("paletteInsert — the insertion matches the trigger", () => {
     const caret = "para one\n\nsee [[q".length;
     const t = trigger(text, caret, true)!;
     expect(insert(text, caret, t, id).text).toBe(`para one\n\nsee [[${id}]]\n\npara three`);
+  });
+});
+
+describe("paletteInsertMany — several picks, one per line (session 102)", () => {
+  const a = "7c9wk2n4h6q1x8v0z3m5rjy2ke";
+  const b = "0180khm1xmrgpsqqe65v51bp4w";
+  const many = (text: string, picks: { id: string; label?: string }[], caretAt = text.length) =>
+    insertMany(text, caretAt, trigger(text, caretAt, true)!, picks);
+
+  it("puts links one per line, the first where the brackets were typed", () => {
+    const out = many("see [[fo", [{ id: a }, { id: b }]);
+    expect(out.text).toBe(`see [[${a}]]\n[[${b}]]`);
+    expect(out.caret).toBe(out.text.length);
+  });
+
+  it("puts quotes a blank line apart, so each is its own directive line", () => {
+    const out = many("intro\n\n![[fo", [{ id: a, label: "One" }, { id: b }]);
+    expect(out.text).toBe(`intro\n\n![[${a} | One]]\n\n![[${b}]]`);
+    for (const line of out.text.split("\n").filter((l) => l.startsWith("![[")))
+      expect(trigger(line, line.length, true)).toBeNull();
+  });
+
+  it("keeps sources inside a TK instruction on the line, a space apart", () => {
+    const text = "[TK]compare ![[fo";
+    const out = many(text, [{ id: a }, { id: b }]);
+    expect(out.text).toBe(`[TK]compare ![[${a}]] ![[${b}]]`);
+  });
+
+  it("leaves the rest of the line after the caret alone", () => {
+    const text = "see [[fo and more";
+    const out = many(text, [{ id: a }, { id: b }], "see [[fo".length);
+    expect(out.text).toBe(`see [[${a}]]\n[[${b}]] and more`);
+  });
+
+  it("is paletteInsert for one pick", () => {
+    const text = "see [[fo";
+    const t = trigger(text, text.length, true)!;
+    expect(insertMany(text, text.length, t, [{ id: a, label: "x" }])).toEqual(insert(text, text.length, t, a, "x"));
   });
 });
 

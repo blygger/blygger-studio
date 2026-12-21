@@ -159,3 +159,55 @@ test('![[ inside a [TK] instruction opens a source picker and inserts the id in 
     await typing(page, 'auto');
   }
 });
+
+test('several at once: clicks check rows across queries, insert puts them in one per line, Enter still picks one', async ({ page }, info) => {
+  await login(page);
+  await page.evaluate(() => localStorage.clear());
+  await typing(page, 'editor');
+  const token = `${info.project.name}multitoken`;
+  const [first, second, third] = await publish(page, [`Alpha of three ${token}`, `Beta of three ${token}`, `Gamma of three ${token}`]);
+  await page.reload();
+  // Links: two checked by click, newest first, inserted in the order checked.
+  const editor = page.locator('#composer-text');
+  await editor.fill(`see [[${token}`);
+  const panel = page.getByRole('complementary', { name: 'link picker' });
+  await expect(options(page)).toHaveCount(3);
+  const row = (text: string) => options(page).filter({ hasText: text });
+  await row('Alpha').click();
+  await row('Gamma').click();
+  await expect(row('Alpha')).toHaveAttribute('aria-checked', 'true');
+  await expect(panel.getByText('2 selected')).toBeVisible();
+  await page.screenshot({ path: info.outputPath(`picker-multi-${info.project.name}.png`) });
+  // A click again unchecks; clicking it back puts it last.
+  await row('Alpha').click();
+  await expect(row('Alpha')).toHaveAttribute('aria-checked', 'false');
+  await row('Alpha').click();
+  await panel.getByRole('button', { name: 'insert 2', exact: true }).click();
+  await expect(editor).toHaveValue(new RegExp(`^see \\[\\[${third} \\| [^\\]]+\\]\\]\n\\[\\[${first} \\| [^\\]]+\\]\\]$`));
+  await expect(panel).toHaveCount(0);
+
+  // Quotes, in the full editor: checks survive a narrower query, and Enter inserts the checked rows.
+  await editor.fill('multi picker thread');
+  await page.getByRole('button', { name: 'thread', exact: true }).click();
+  await page.locator('#composer-full').click();
+  const md = page.locator('#md-input');
+  await md.fill(`![[${token}`);
+  const quote = page.getByRole('complementary', { name: 'quote picker' });
+  await expect(options(page)).toHaveCount(3);
+  await row('Beta').click();
+  await md.focus();
+  await md.press('End');
+  await md.pressSequentially(' Gamma');
+  await expect(options(page)).toHaveCount(1);
+  await row('Gamma').click();
+  await expect(quote.getByText('2 selected')).toBeVisible();
+  await md.press('Enter');
+  await expect(md).toHaveValue(new RegExp(`^!\\[\\[${second} \\| [^\\]]+\\]\\]\n\n!\\[\\[${third} \\| [^\\]]+\\]\\]$`));
+
+  // Nothing checked: Enter inserts the highlighted row, as before.
+  await md.press('End');
+  await md.pressSequentially(`\n\n![[${token} Alpha`);
+  await expect(options(page)).toHaveCount(1);
+  await md.press('Enter');
+  await expect(md).toHaveValue(new RegExp(`\n\n!\\[\\[${first} \\| [^\\]]+\\]\\]$`));
+});
