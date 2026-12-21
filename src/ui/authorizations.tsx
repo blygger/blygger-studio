@@ -23,12 +23,12 @@ export function AuthorizationsPage() {
   return <div className="prose"><h1>Client access</h1><Failure error={error} />
     <p>Connect an OAuth client or an MCP app without sharing your owner password. Each authorization has its own permissions and can be revoked here.</p>
     <p>MCP URL: <code>{location.origin + basepath}/mcp</code></p>
-    <p>Owner API: <code>{apiBase}</code>. Access tokens from OAuth last one hour; clients can refresh them for up to 30 days.</p>
+    <p>Owner API: <code>{apiBase}</code>. Access tokens from OAuth last one hour. A client with offline access keeps renewing them for as long as it is used; its authorization ends after 90 days without a renewal.</p>
     <p>For a mounted node, older REST grants for the host's /api address need replacement or new consent. MCP grants keep their existing audience.</p>
     <h2>Authorizations</h2>
     {rows.length ? rows.map(row => <section key={row.id}><strong>{row.name}</strong> {row.manual ? '(manual token)' : '(OAuth)'}
       <p><code>{row.resource}</code><br />{row.scope.join(', ')}</p>
-      <p>Created {new Date(row.createdAt * 1000).toLocaleString()}{row.expiresAt ? ` · expires ${new Date(row.expiresAt * 1000).toLocaleString()}` : ''}</p>
+      <p>Created {new Date(row.createdAt * 1000).toLocaleString()}{row.expiresAt ? ` · ${row.manual ? 'expires' : 'ends if unused'} ${new Date(row.expiresAt * 1000).toLocaleString()}` : ''}</p>
       <Button disabled={busy} onClick={() => setRemove(row.id)}>revoke access</Button></section>) : <p>No authorizations.</p>}
     <p><Button disabled={busy} onClick={() => setRemove('all')}>revoke all client access</Button></p>
     <p>Changing the owner password logs out Studio sessions but keeps client authorizations, so use revoke-all when resetting it. Rotating the cookie secret invalidates them all.</p>

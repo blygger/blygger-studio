@@ -14,8 +14,8 @@
  * completeness. Fixture/cleanup exceptions remain original runner diagnostics.
  * Two pending pages from one Studio sign-in keep separate consent and codes
  * while their browser renews its provider session. The two-tab histories check
- * both approval orders, with the same or different clients. The expected grant
- * deadline comes from the password sign-in, including when the old provider
+ * both approval orders, with the same or different clients. Each new grant is
+ * listed until ninety days after its exchange, including when the old provider
  * session already expired. Same-client refresh-family isolation is outside
  * these histories.
  */
@@ -117,12 +117,15 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 }
 const firstLogin = Date.UTC(2026, 10, 1) / 1000;
 const day = 86400;
+// Both exchanges happen at the sign-in's clock second, and each grant is listed
+// until ninety idle days after it (studio#245).
+const idleWindow = 90 * day;
 const tabs = ['first', 'second'] as const;
 const observations = (checkpoint: string, value: unknown): Observation => ({ checkpoint, value });
 const renewalHistories = [-1, 1, 29 * day + 1].flatMap(offset => [false, true].flatMap(sharedClient =>
   ['overlap', 'in sequence'].flatMap(schedule =>
     ['first page first', 'second page first'].map(approvalOrder => ({
-      name: `${schedule}, ${sharedClient ? 'one client' : 'two clients'}, ${approvalOrder}, sign-in at old deadline offset ${offset}s`,
+      name: `${schedule}, ${sharedClient ? 'one client' : 'two clients'}, ${approvalOrder}, sign-in at earlier session end offset ${offset}s`,
       offset, sharedClient, schedule, approvalOrder,
     })),
   ),
@@ -180,8 +183,8 @@ function renewalModel(plan: RenewalPlan): Observation[] {
     ...orderOfApproval(plan).map(tab => observations('approval callback', { tab, status: 302, state: tab, code: true })),
     ...tabs.map(tab => observations('usable new grant', { tab, status: 200, access: 200 })),
     observations('listed grants', [
-      { client: 'first', expiresAt: signedInAgain(plan) + 30 * day },
-      { client: plan.sharedClient ? 'first' : 'second', expiresAt: signedInAgain(plan) + 30 * day },
+      { client: 'first', expiresAt: signedInAgain(plan) + idleWindow },
+      { client: plan.sharedClient ? 'first' : 'second', expiresAt: signedInAgain(plan) + idleWindow },
     ]),
   ];
 }

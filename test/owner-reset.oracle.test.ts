@@ -5,7 +5,7 @@
  * ```ts
  * POST /api/authorizations // → 401 with an owner cookie from before reset
  * GET /api/settings // → 200 with an existing delegated read token after reset
- * POST /oauth2/token // → successor within the original grant deadline
+ * POST /oauth2/token // → successor; the grant's listed end moves to 90 days after the refresh
  * GET /oauth2/authorize?prompt=none // → login_required with the stale browser
  * ```
  * Why does a password reset leave a client token usable? Decision #31 separates
@@ -18,8 +18,8 @@
  * as separate facts. The finite histories retain all four original credential
  * forms and the native refresh's one-minute clock advance. Drivers call makeApp
  * and native provider routes, recording response decisions and grant invariance.
- * Opaque grant identity/deadline equality is a relation, not a captured expected
- * token or clock value. Configuration propagation across deployed isolates is
+ * Opaque grant identity equality and the listed end's distance from the
+ * driver's own clock are relations, not captured expected tokens or clock values. Configuration propagation across deployed isolates is
  * outside this local binding-cutover boundary.
  */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
@@ -39,6 +39,9 @@ const histories: Plan[] = [
 // Password changes make an old owner session stale; they never revoke a grant.
 // Only explicit revoke-all changes the next delegated receiving decision.
 const ownerStatus = (fresh: boolean) => fresh ? 200 : 401;
+// A refresh, not a reset, moves an OAuth grant's listed end: ninety days after
+// the refresh (studio#245). A manual token has no refresh and keeps its end.
+const refreshIdleSeconds = 90 * 86400;
 const grantStatus = (revoked: boolean) => revoked ? 401 : 200;
 function model(plan: Plan): Observation[] {
   const trace: Observation[] = [];
@@ -59,7 +62,7 @@ function model(plan: Plan): Observation[] {
       add('native approval', 302); add('native issuance', grantStatus(false));
       add('native access after password reset', grantStatus(false)); add('native refresh after password reset', grantStatus(false));
       add('successor access after password reset', grantStatus(false)); add('owner login', 302);
-      add('listed grant invariance', true); add('owner revoke-all', ownerStatus(true));
+      add('listed grant invariance', true); add('listed grant end after refresh', refreshIdleSeconds); add('owner revoke-all', ownerStatus(true));
       for (const _token of ['original', 'successor']) add('delegated access after revoke-all', grantStatus(true)); break;
     case 'native-browser':
       add('native approval', 302); add('silent authorization before password reset', true);
@@ -138,7 +141,9 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       observe('owner login', loggedIn.status);
       const cookie = loggedIn.headers.get('set-cookie')!.split(';')[0];
       const after = await (await f.request('/blyg/api/authorizations', { headers: { cookie } }, changed)).json() as typeof before;
-      observe('listed grant invariance', sameFields(after.items.find(value => value.id === grant.id), grant));
+      const { expiresAt: _end, ...identity } = grant, listed = after.items.find(value => value.id === grant.id);
+      observe('listed grant invariance', sameFields(listed, identity));
+      observe('listed grant end after refresh', listed ? listed.expiresAt - Math.floor(resetAt / 1000) : null);
       observe('owner revoke-all', (await f.request('/blyg/api/authorizations', { method: 'DELETE', headers: { cookie } }, changed)).status);
       for (const token of [original.access_token, successor.access_token]) observe('delegated access after revoke-all', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + token } }, changed)).status);
     } finally { clock.mockRestore(); }
@@ -147,7 +152,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
 }
 oracleProperty({
   id: 'owner-reset', owns: ['src/auth.ts', 'src/oauth.ts', 'src/authorization-api.ts', 'src/oauth-routes.ts#oauthRoutes'],
-  law: { statement: 'For every password-only cutover, stale owner and native browser sessions lose delegation authority, delegated API/MCP access and refresh retain their existing grant and deadline, and explicit revoke-all denies that surviving authority.', authority: 'Decision #31; docs/client-access.md; docs/auth-oracles.md Password sessions and delegated authority; OIDC Core §3.1.2.1', limits: 'The four original local binding-cutover histories, including native refresh after one minute; no distributed secret-propagation guarantee.' },
+  law: { statement: 'For every password-only cutover, stale owner and native browser sessions lose delegation authority, delegated API/MCP access and refresh retain their existing grant, a manual token keeps its end while an OAuth refresh moves its grant\'s end to ninety days after the refresh, and explicit revoke-all denies that surviving authority.', authority: 'Decision #31; decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-21, studio#245; docs/client-access.md; docs/auth-oracles.md Password sessions and delegated authority; OIDC Core §3.1.2.1', limits: 'The four original local binding-cutover histories, including native refresh after one minute; no distributed secret-propagation guarantee.' },
   histories, label: plan => plan.name, model, driver,
   check: (_plan, trace, expected) => {
     const entries = trace.filter(entry => entry.checkpoint !== 'password cutover complete');

@@ -333,9 +333,9 @@ The task-local oauth-oracle-evaluation.md records exact source hashes, RED/GREEN
 
 ### OL21 — OIDC redirect status and lifetime/revocation breadth
 
-**Bounded evidence:** Actual OAuth access has 3599/3600 observations; long grant has thirty-day observations; visible consent explains hour/30 days/revoke. Main approval/denial redirects exclude 307.
+**Bounded evidence:** Actual OAuth access has 3599/3600 observations; an offline grant has no fixed deadline and its refresh token is checked one second either side of 90 idle days; visible consent explains the hour, 90 days unused, and revoke. Main approval/denial redirects exclude 307.
 
-**Residual / owner:** Short/single-use guidance is SHOULD with no universal TTL. Native inactivity, every redirect branch and deployed host schedules are distinct cells. Owner: provider lifecycle/deployment review.
+**Residual / owner:** Short/single-use guidance is SHOULD with no universal TTL. Inactivity is the 90-day refresh window (studio#245). Every redirect branch and deployed host schedules are distinct cells. Owner: provider lifecycle/deployment review.
 
 **Preserved source clauses (2):**
 

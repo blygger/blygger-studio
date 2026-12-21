@@ -69,7 +69,7 @@ export function oauthRoutes() {
     const handle = crypto.randomUUID(), scope = (params.get('scope') ?? '').split(' ');
     await new OAuthStorage(c.env.DB).put('consent:' + handle, JSON.stringify({ query, session: session.session.id, version: await credentialVersion(c.env), scope }), { expirationTtl: 600 });
     const { base, issuer } = authLocations(c.req.url, c.env);
-    const offline = scope.includes('offline_access') ? '<p>This client requests offline access: it can renew its access while you are away, until this grant expires within 30 days or you revoke it.</p>' : '';
+    const offline = scope.includes('offline_access') ? '<p>This client requests offline access: it can renew its access while you are away, until it goes unused for 90 days or you revoke it.</p>' : '';
     const scopeList = OWNER_SCOPES.filter(value => scope.includes(value)).map(value => `<p><label><input type="checkbox" name="scope" value="${value}" checked> ${escapeHtml(SCOPE_DESCRIPTIONS[value])}</label></p>`).join('');
     // Name the blyg being granted, as the login page does: an owner of several
     // blygs must see which one a client is asking for (Venkat, session 97).

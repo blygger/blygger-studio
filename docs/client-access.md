@@ -48,13 +48,13 @@ A Studio browser uses its HttpOnly cookie through `credentials: 'same-origin'` w
 
 ## Revocation and password reset
 
-Studio lists each grant, its permissions, resource and expiry. Revoke one authorization to disable its access and refresh credentials, or choose revoke-all. Revoke-all leaves your Studio session active. Revoking one OAuth grant also removes remembered consent for that client. Existing sibling access grants remain valid; a new grant requires a fresh owner decision.
+Studio lists each grant, its permissions, resource and when it ends if it goes unused. Revoke one authorization to disable its access and refresh credentials, or choose revoke-all. Revoke-all leaves your Studio session active. Revoking one OAuth grant also removes remembered consent for that client. Existing sibling access grants remain valid; a new grant requires a fresh owner decision.
 
-Changing `OWNER_PASSWORD` invalidates existing Studio sessions and preserves delegated access and refresh credentials. Existing permissions and grant deadlines stay unchanged. Log in again and open **More → Client access** to review the surviving grants. Choose revoke-all when you want to remove their access. Changing `COOKIE_SECRET` invalidates both owner sessions and delegated grants. Set secrets through Wrangler's interactive prompts; do not place them in committed config.
+Changing `OWNER_PASSWORD` invalidates existing Studio sessions and preserves delegated access and refresh credentials. Existing permissions and grant ends stay unchanged. Log in again and open **More → Client access** to review the surviving grants. Choose revoke-all when you want to remove their access. Changing `COOKIE_SECRET` invalidates both owner sessions and delegated grants. Set secrets through Wrangler's interactive prompts; do not place them in committed config.
 
 ## OAuth and MCP status
 
-OAuth uses S256 PKCE, explicit owner consent, one-hour access tokens and rotating refresh credentials. Grants end no later than 30 days after the owner session began. Resource metadata, login, consent, registration, tokens and MCP are under the Studio mount.
+OAuth uses S256 PKCE, explicit owner consent, one-hour access tokens and rotating refresh credentials. An OAuth grant has no fixed end. It lasts while its client keeps refreshing it, and ends after 90 days without a refresh, on revoke or revoke-all, or when `COOKIE_SECRET` changes. Each refresh moves the grant's listed end to 90 days later. A grant without `offline_access` has no refresh token, so it ends with its one-hour access token. A refresh that narrows the scope must keep `offline_access`, or the grant cannot be refreshed again. Resource metadata, login, consent, registration, tokens and MCP are under the Studio mount.
 
 Authorization requests that omit `resource` default to `{mount}/studio/mcp`. The login continuation and consent page include that resource, and the resulting access and refresh credentials cannot gain REST API access. REST OAuth clients must request `resource=https://example.com/blyg/api` explicitly. Token requests may omit `resource` to retain the audience approved at authorization.
 

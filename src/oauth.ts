@@ -24,11 +24,31 @@ export async function credentialVersion(env: Env) {
   // authority changes only with signing-secret rotation or explicit revoke-all.
   return hashCredential(JSON.stringify([env.COOKIE_SECRET, epoch]));
 }
-async function grantReference(env: Env, createdAt: Date = new Date(Date.now()), manual = false) { return await credentialVersion(env) + '.' + (Math.floor(new Date(createdAt).getTime() / 1000) + 30 * 86400) + (manual ? '.' + crypto.randomUUID() : ''); }
-async function grantClaims(env: Env, reference?: string) {
-  const [version, deadline, grantId] = (reference ?? '').split('.'), expires = Number(deadline);
-  if (grantId && await env.DB.prepare('SELECT grant_id FROM oauth_revocations WHERE grant_id=?').bind(grantId).first() || version !== await credentialVersion(env) || !Number.isInteger(expires) || expires <= Math.floor(Date.now() / 1000)) throw new APIError('BAD_REQUEST', { error: 'invalid_grant', error_description: 'Authorization has expired or been revoked' });
-  return { credentialVersion: version, grantExpires: expires, ...(grantId ? { grantId } : {}) };
+// An OAuth grant has no absolute deadline (studio#245). It lives while its
+// client keeps renewing it: each refresh token is good for REFRESH_IDLE_SECONDS
+// after it is issued, and a grant without offline_access ends with its one
+// access token. Its referenceId, `version.signedInSecond`, is the provider's
+// remembered-consent key, so consent is remembered within one sign-in; the
+// second is not a deadline. A manual token cannot be renewed, so its reference
+// carries its fixed end and a grant id: `version.end.grantId`. The native
+// provider session (30 days) is not a bound either: an offline_access refresh
+// token outlives it and drops the session id (provider 1.7.28).
+const REFRESH_IDLE_SECONDS = 90 * 86400;
+const ACCESS_SECONDS = 3600, MANUAL_SECONDS = 30 * 86400;
+async function grantReference(env: Env, signedInAt: Date, manual = false) {
+  const second = Math.floor(new Date(signedInAt).getTime() / 1000);
+  return await credentialVersion(env) + '.' + (manual ? second + MANUAL_SECONDS + '.' + crypto.randomUUID() : second);
+}
+// Claims are made only when a token is minted, from a reference this file
+// wrote. A manual token is minted in the request that made its reference and
+// grant id, so it is neither past its end nor revoked yet; an OAuth end is
+// counted from now. Nothing is refused here: the token route re-verifies every
+// issued credential (verifyBearer: version, revocation, end) before a client
+// sees it, and every receipt does the same.
+function grantClaims(scopes: readonly string[], reference = '') {
+  const [credentialVersion, second, grantId] = reference.split('.');
+  const grantExpires = grantId ? Number(second) : Math.floor(Date.now() / 1000) + (scopes.includes('offline_access') ? REFRESH_IDLE_SECONDS : ACCESS_SECONDS);
+  return { credentialVersion, grantExpires, ...(grantId ? { grantId } : {}) };
 }
 const manualBody = z.object({ clientId: z.string(), scope: z.array(z.enum(OWNER_SCOPES)).min(1), resource: z.enum(['api', 'mcp']) }).strict();
 const ownerSessionBody = z.union([
@@ -45,18 +65,21 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
     loginPage: locations.base + '/login', consentPage: locations.issuer + '/consent',
     allowDynamicClientRegistration: true, allowUnauthenticatedClientRegistration: true,
     grantTypes: ['authorization_code', 'refresh_token'],
-    accessTokenExpiresIn: manual ? 30 * 86400 : 3600, refreshTokenExpiresIn: 30 * 86400,
+    accessTokenExpiresIn: manual ? MANUAL_SECONDS : ACCESS_SECONDS, refreshTokenExpiresIn: REFRESH_IDLE_SECONDS,
     resources: [locations.api, locations.mcp], clientRegistrationDefaultResources: [locations.api, locations.mcp],
     clientPrivileges: ({ user }) => user?.id === 'owner',
-    postLogin: { page: locations.issuer + '/consent', shouldRedirect: () => false, consentReferenceId: ({ session }) => grantReference(env, session?.createdAt) },
-    customAccessTokenClaims: ({ referenceId }) => grantClaims(env, referenceId),
+    postLogin: { page: locations.issuer + '/consent', shouldRedirect: () => false, consentReferenceId: ({ session }) => grantReference(env, session.createdAt) },
+    customAccessTokenClaims: ({ referenceId, scopes }) => grantClaims(scopes, referenceId),
     extensions: [{ claims: { accessToken: async info => {
       const provider = getOAuthProviderApi(info.ctx, oauth);
       let codeId: string | undefined;
       if (info.grantType === 'authorization_code') codeId = await provider.hashToken(info.ctx.body.code, 'authorization_code');
       if (info.grantType === 'refresh_token') {
         const stored = await provider.hashToken(info.ctx.body.refresh_token, 'refresh_token');
-        const row = await info.ctx.context.adapter.findOne<{ authorizationCodeId?: string }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: stored }] });
+        const row = await info.ctx.context.adapter.findOne<{ authorizationCodeId?: string; expiresAt?: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: stored }] });
+        // The provider still accepts a refresh token at the instant it expires.
+        // With no grant deadline behind it, that instant is the idle window's end.
+        if (row?.expiresAt !== undefined && new Date(row.expiresAt).getTime() <= Date.now()) throw new APIError('BAD_REQUEST', { error: 'invalid_grant' });
         codeId = row?.authorizationCodeId;
       }
       if (codeId && await env.DB.prepare('SELECT grant_id FROM oauth_revocations WHERE grant_id = ?').bind(codeId).first()) throw new APIError('BAD_REQUEST', { error: 'invalid_grant' });
@@ -169,7 +192,7 @@ async function createAuthorizationServer(url: string, env: Env, manual: boolean)
 }
 // Cache provider configuration, never credentials or authorization decisions.
 // Each DB binding owns an isolated, bounded cache. Live epoch/revocation checks
-// remain in grantClaims/verifyBearer so cache hits cannot resurrect a grant.
+// remain in verifyBearer so cache hits cannot resurrect a grant.
 type AuthorizationServer = Awaited<ReturnType<typeof createAuthorizationServer>>;
 const servers = new WeakMap<Env['DB'], { secret: string; configurations: Map<string, Promise<AuthorizationServer>> }>();
 export async function authorizationServer(url: string, env: Env, manual = false) {

@@ -7,9 +7,9 @@
  * POST /oauth2/revoke(accessJwt) // → unsupported_token_type; JWT still usable
  * POST /oauth2/revoke(refresh) // → refresh denied; JWT usable until attempted reuse
  * GET /api/settings // → denied at access expiry or after root-secret cutover
- * POST /oauth2/token // → offline grant usable at T-1, denied at fixed deadline T
+ * POST /oauth2/token(refresh) // → renewed at any grant age; refused 90 days after its token was issued
  * POST /studio/login // → no cookie with missing root configuration
- * POST /oauth2/token after owner sign-in and consent // → grant dated from that sign-in
+ * GET /api/authorizations // → each grant listed until 90 days after it was last issued
  * ```
  * Revoking a refresh credential is not revoking its signed access token. Attempted
  * refresh reuse invokes Blygger's stronger grant-family policy. RFC7009 §2.1 allows
@@ -26,10 +26,12 @@
  *
  * All original finite cases and table rows remain. Storage expiry is a scheduling
  * locator, not an independent configured-duration proof; issuance checks one hour
- * and the offline walk checks the fixed thirty-day grant. No full OIDC profile or
- * every concurrent refresh schedule is claimed. Renewed password sessions are
- * exercised around the original grant deadline, with and without the old
- * provider cookie, over the public Worker routes.
+ * and the offline chains check the ninety-day idle window. An offline grant has
+ * no absolute deadline, and it outlives the owner's 30-day native session: a
+ * refresh after that session ends issues an access token with no session id.
+ * No full OIDC profile or every concurrent refresh schedule is claimed. Renewed
+ * password sessions are exercised around the earlier native session's end, with
+ * and without its provider cookie, over the public Worker routes.
  */
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { vi } from 'vitest';
@@ -147,11 +149,13 @@ const cutovers = [{ name: 'rejects a pending code and old access token after coo
 oracleProperty({
   id: 'auth-lifecycle-cutover', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth-routes.ts'],
   law: { statement: 'For every retained root-secret cutover, pending authorization codes and earlier access credentials lose receiving authority.', authority, limits },
-  histories: cutovers, label: plan => plan.name, model: () => [fact('OAuth issuance', 200), fact('cutover exchange', 400), fact('cutover access', 401)],
+  histories: cutovers, label: plan => plan.name, model: () => [fact('OAuth issuance', 200), fact('cutover exchange', { status: 400, error: 'invalid_grant' }), fact('cutover access', 401)],
   driver: async (plan, observe) => withLifecycleStorage(observe, async () => {
     const f = await issue(observe), pending = await flow(), approval = await pending.decide('browser-a', true);
     const code = new URL(approval.headers.get('location')!).searchParams.get('code')!, rotated = { ...env, COOKIE_SECRET: env.COOKIE_SECRET + plan.secretSuffix };
-    observe('cutover exchange', (await withEnv(pending.issuer + '/oauth2/token', rotated, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: pending.client.client_id, redirect_uri: pending.redirect, resource: pending.base + '/blyg/api', code_verifier: pending.verifier }) })).status);
+    const exchange = await withEnv(pending.issuer + '/oauth2/token', rotated, { method: 'POST', body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: pending.client.client_id, redirect_uri: pending.redirect, resource: pending.base + '/blyg/api', code_verifier: pending.verifier }) });
+    // RFC6749 §5.2: a grant issued under the old root secret is invalid_grant.
+    observe('cutover exchange', { status: exchange.status, error: (await exchange.json() as { error?: string }).error ?? null });
     observe('cutover access', (await withEnv(f.base + '/blyg/api/settings', rotated, { headers: { Authorization: 'Bearer ' + f.tokens.access_token } })).status);
   }), check: compare,
   calibrations: [{ name: 'old access survives secret cutover', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: corruptStatus('cutover access') }],
@@ -170,7 +174,7 @@ oracleProperty({
   }), check: compare,
   calibrations: [{ name: 'access deadline is inclusive', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'access deadline' && entry.value === 401 ? { ...entry, value: 200 } : entry) }],
 });
-const refreshDeadlines = [{ name: 'rejects refresh at the exact native 30-day deadline', offsetMs: 0 }];
+const refreshDeadlines = [{ name: 'rejects refresh at the exact native refresh-token deadline', offsetMs: 0 }];
 oracleProperty({
   id: 'auth-lifecycle-refresh-expiry', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth-routes.ts'],
   law: { statement: 'For every retained native refresh-deadline history, a stored refresh expiry is present, finite and future, and refresh is denied exactly at expiry.', authority, limits },
@@ -227,63 +231,90 @@ oracleProperty({
   },
   calibrations: [{ name: 'missing configuration creates owner cookie', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'missing root configuration' ? { ...entry, value: { status: 500, cookiePresent: true } } : entry) }],
 });
-const offline = [{ name: 'keeps an offline refresh usable one second before its fixed thirty-day grant deadline', beforeSeconds: 2591999, deadlineSeconds: 2592000 }];
+// A chain is a list of waits, each ending in one refresh with the newest
+// refresh token. The window is idle time since that token was issued, not the
+// grant's age, so a chain renewed every 89 days lives past a year and past the
+// owner's 30-day native session. A refused token stays refused: no later
+// refresh in the chain has a newer one to present.
+const day = 86400, idleWindow = 90 * day, nativeSession = 30 * day;
+const offline = [
+  { name: 'refreshes one second before ninety idle days', gaps: [idleWindow - 1] },
+  { name: 'refuses a refresh token idle for ninety days', gaps: [idleWindow] },
+  { name: 'renews past the native session and the old thirty-day mark', gaps: [29 * day, 2 * day] },
+  { name: 'keeps a chain renewed every 89 days alive past a year', gaps: [89 * day, 89 * day, 89 * day, 89 * day, 89 * day] },
+  { name: 'keeps a lapsed chain refused', gaps: [60 * day, idleWindow, 3600] },
+];
 oracleProperty({
   id: 'auth-lifecycle-offline', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth-routes.ts'],
-  law: { statement: 'For every retained offline-grant history, refresh one second before the fixed thirty-day deadline succeeds and its access is usable, while the same renewed grant loses access and refresh at the deadline.', authority, limits },
+  law: {
+    statement: 'For every offline-grant refresh chain, a refresh presented less than ninety days after its refresh token was issued succeeds and its access works, whatever the grant\'s age and after the owner\'s native session has ended; a refresh token presented ninety days or more after it was issued is refused with invalid_grant, and the chain stays refused.',
+    authority: 'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-21: OAuth grants have no absolute deadline and end after 90 days without a refresh (studio#245); RFC9700 §4.14.2; ' + authority,
+    limits: 'Five enumerated chains over the public Worker routes with a controlled Date; the native session ends on its own 30-day clock. Waits are whole seconds, so the boundary is checked one second either side.',
+  },
   histories: offline, label: plan => plan.name,
-  model: plan => [fact('OAuth issuance', 200), fact('OAuth issuance', 200), fact('offline refresh before deadline', plan.beforeSeconds < plan.deadlineSeconds ? 200 : 400), fact('renewed access before deadline', plan.beforeSeconds < plan.deadlineSeconds ? 200 : 401), fact('renewed access at deadline', 401), fact('renewed refresh at deadline', 400)],
+  model: plan => {
+    const expected = [fact('OAuth issuance', 200)];
+    let elapsed = 0, live = true;
+    for (const gap of plan.gaps) {
+      elapsed += gap; live &&= gap < idleWindow;
+      expected.push(fact('native session live', elapsed < nativeSession), fact('offline refresh', live ? { status: 200, error: null } : { status: 400, error: 'invalid_grant' }));
+      if (live) expected.push(fact('renewed access', 200));
+    }
+    return expected;
+  },
   driver: async (plan, observe) => withLifecycleStorage(observe, async () => {
     const now = Math.floor(Date.now() / 1000) * 1000; vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
     try {
-      const f = await issue(observe), nativeFlow = await issue(observe); vi.setSystemTime(now + plan.beforeSeconds * 1000);
-      const response = await refresh(f);
-      if (response.status === 500) {
-        const server = await authorizationServer(nativeFlow.issuer, env);
-        const native = await server.handler(new Request(nativeFlow.issuer + '/oauth2/token', { method: 'POST', headers: { 'cf-connecting-ip': '198.51.100.233' }, body: new URLSearchParams({ grant_type: 'refresh_token', client_id: nativeFlow.client.client_id, refresh_token: nativeFlow.tokens.refresh_token, resource: nativeFlow.base + '/blyg/api' }) }));
-        const value = await native.json() as { access_token?: string };
-        let rejected: { name?: string; status?: string; body?: { error?: string; error_description?: string } } | undefined;
-        try { if (value.access_token) await server.api.delegatedAccess({ body: { token: value.access_token } }); } catch (error) { rejected = error as typeof rejected; }
-        console.warn('offline-refresh diagnostic', JSON.stringify({ publicStatus: response.status, nativeStatus: native.status, name: rejected?.name, status: rejected?.status, error: rejected?.body?.error, description: rejected?.body?.error_description }));
+      const f = await issue(observe);
+      let token = f.tokens.refresh_token, at = now;
+      for (const gap of plan.gaps) {
+        at += gap * 1000; vi.setSystemTime(at);
+        const sessions = await env.DB.prepare('SELECT COUNT(*) AS live FROM "session" WHERE expiresAt > ?').bind(new Date(at).toISOString()).first<{ live: number }>();
+        observe('native session live', (sessions?.live ?? 0) > 0);
+        const response = await refresh({ ...f, tokens: { ...f.tokens, refresh_token: token } });
+        const value = await response.json() as { access_token?: string; refresh_token?: string; error?: string };
+        observe('offline refresh', { status: response.status, error: value.error ?? null });
+        if (!value.access_token || !value.refresh_token) continue;
+        observe('renewed access', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + value.access_token } })).status);
+        token = value.refresh_token;
       }
-      observe('offline refresh before deadline', response.status);
-      const renewed = await response.json() as { access_token: string; refresh_token: string };
-      observe('renewed access before deadline', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + renewed.access_token } })).status);
-      vi.setSystemTime(now + plan.deadlineSeconds * 1000);
-      observe('renewed access at deadline', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + renewed.access_token } })).status);
-      observe('renewed refresh at deadline', (await f.request(f.issuer + '/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: renewed.refresh_token, resource: f.base + '/blyg/api' }) })).status);
     } finally { vi.useRealTimers(); }
   }), check: compare,
-  calibrations: [{ name: 'renewal extends the absolute grant', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: corruptStatus('renewed access at deadline') }],
+  calibrations: [
+    { name: 'an idle refresh token is accepted', law: 'native lifecycle authority', history: { enumerated: 1 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'offline refresh' ? { ...entry, value: { status: 200, error: null } } : entry) },
+    { name: 'the chain ends at the old thirty-day mark', law: 'native lifecycle authority', history: { enumerated: 2 }, corrupt: trace => { let seen = 0; return trace.map(entry => entry.checkpoint === 'offline refresh' && seen++ === 1 ? { ...entry, value: { status: 400, error: 'invalid_grant' } } : entry); } },
+  ],
 });
 // An old provider cookie can still be live after the password session that
-// created it expires. The neighboring histories distinguish a grant that is
-// issued with too little time from one that is refused outright. Dropping that
-// cookie is the control. All approvals are fresh and exchanged immediately.
+// created it expires. The histories sign in again one second before, at and
+// after the earlier native session ends, and a day later; dropping that cookie
+// is the control. A grant's listed end is ninety days after it was last issued,
+// and no sign-in moves it: the earlier grant keeps its own end until a refresh.
 const firstLoginSecond = Date.UTC(2026, 10, 1) / 1000;
-const grantLifetimeSeconds = 30 * 86400;
+const previousExchangeSecond = firstLoginSecond + 29 * day;
+const firstSessionEnd = firstLoginSecond + nativeSession;
 const renewalHistories = [-1, 0, 1, 86400].flatMap(offset =>
   ['retained', 'discarded'].flatMap(providerCookie =>
     [0, 3600].map(waitSeconds => ({ offset, providerCookie, waitSeconds })),
   ),
 );
 type Renewal = typeof renewalHistories[number];
-const previousDeadline = firstLoginSecond + grantLifetimeSeconds;
-const renewalSecond = (plan: Renewal) => previousDeadline + plan.offset;
-const previousGrantIsLive = (plan: Renewal) => renewalSecond(plan) + plan.waitSeconds < previousDeadline;
+const renewalSecond = (plan: Renewal) => firstSessionEnd + plan.offset;
+const consentSecond = (plan: Renewal) => renewalSecond(plan) + plan.waitSeconds;
+const previousRefreshSecond = (plan: Renewal) => consentSecond(plan) + day;
 
 oracleProperty({
   id: 'auth-lifecycle-renewed-owner',
   owns: ['src/oauth.ts#ownerHeaders', 'src/oauth-routes.ts#oauthRoutes'],
   law: {
-    statement: 'For every declared owner sign-in and consent history, a fresh bound code exchanges into a grant whose fixed deadline follows the current password sign-in, and previous grants retain their deadlines.',
-    authority: 'docs/client-access.md OAuth and MCP status; RFC6749 §§4.1.2–4.1.3; OAuth code exchange and fixed grant deadline laws',
-    limits: 'Enumerates the adjacent seconds and one day around the old deadline, with and without a prior provider cookie and with immediate or delayed consent, using public API OAuth and the local Worker clock.',
+    statement: 'For every declared owner sign-in and consent history, a fresh bound code exchanges into a working grant listed until ninety days after its exchange; the earlier grant keeps working after the session it was approved in has ended, and its refresh moves its listed end to ninety days after that refresh.',
+    authority: 'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-21: OAuth grants have no absolute deadline and end after 90 days without a refresh (studio#245); docs/client-access.md OAuth and MCP status; RFC6749 §§4.1.2–4.1.3',
+    limits: 'Enumerates sign-ins one second before, at and after the earlier native session ends and one day later, with and without that session\'s provider cookie and with immediate or delayed consent, using public API OAuth and the local Worker clock.',
   },
   histories: renewalHistories,
-  label: plan => `signs in at old deadline offset ${plan.offset}s, cookie ${plan.providerCookie}, waits ${plan.waitSeconds}s`,
-  // Deadlines follow password events in the history. The provider cookie and
-  // the delay before the first consent do not enter the expected result.
+  label: plan => `signs in at earlier session end offset ${plan.offset}s, cookie ${plan.providerCookie}, waits ${plan.waitSeconds}s`,
+  // Listed ends follow issuance times in the history. The provider cookie and
+  // the sign-in itself do not enter the expected result.
   model: plan => [
     fact('initial grant exchange', 200),
     fact('renewed owner sign-in', 302),
@@ -291,15 +322,16 @@ oracleProperty({
     fact('new consent callback', { status: 302, code: true }),
     fact('new grant exchange', { status: 200, access: true, refresh: true, error: null }),
     fact('new grant access', 200),
-    fact('listed grant deadlines', [
-      ...(previousGrantIsLive(plan) ? [{ grant: 'previous', expiresAt: previousDeadline }] : []),
-      { grant: 'renewed', expiresAt: renewalSecond(plan) + grantLifetimeSeconds },
+    fact('listed grant ends', [
+      { grant: 'previous', expiresAt: previousExchangeSecond + idleWindow },
+      { grant: 'renewed', expiresAt: consentSecond(plan) + idleWindow },
     ]),
-    fact('previous grant refresh', previousGrantIsLive(plan) ? 200 : 400),
-    ...(previousGrantIsLive(plan) ? [
-      fact('previous grant refresh at deadline', 400),
-      fact('renewed grant access at previous deadline', 200),
-    ] : []),
+    fact('previous grant refresh', 200),
+    fact('previous grant access after refresh', 200),
+    fact('listed grant ends after previous refresh', [
+      { grant: 'previous', expiresAt: previousRefreshSecond(plan) + idleWindow },
+      { grant: 'renewed', expiresAt: consentSecond(plan) + idleWindow },
+    ]),
   ],
   // Use the real mounted sign-in, authorize, consent and token handlers. A new
   // client registration requires a new approval even if the old consent is live.
@@ -307,7 +339,7 @@ oracleProperty({
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(firstLoginSecond * 1000);
-      const f = await flow({ afterOwnerLogin: () => vi.setSystemTime((firstLoginSecond + 29 * 86400) * 1000) });
+      const f = await flow({ afterOwnerLogin: () => vi.setSystemTime(previousExchangeSecond * 1000) });
       const oldApproval = await f.decide('browser-a', true);
       const previous = await f.token(new URL(oldApproval.headers.get('location')!).searchParams.get('code')!);
       observe('initial grant exchange', previous.status);
@@ -331,7 +363,7 @@ oracleProperty({
       };
       const browserCookies = () => [...storedCookies.values()].join('; ');
       acceptCookies(login);
-      vi.setSystemTime((renewalSecond(plan) + plan.waitSeconds) * 1000);
+      vi.setSystemTime(consentSecond(plan) * 1000);
       const registration = await f.request(f.issuer + '/oauth2/register', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ redirect_uris: [f.redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }),
@@ -357,41 +389,55 @@ oracleProperty({
       observe('new grant exchange', { status: exchange.status, access: Boolean(tokens.access_token), refresh: Boolean(tokens.refresh_token), error: tokens.error ?? null });
       if (!tokens.access_token) return;
       observe('new grant access', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + tokens.access_token } })).status);
-      const grants = await f.request('/blyg/api/authorizations', { headers: { cookie: browserCookies() } });
-      const listing = await grants.json() as { items: { clientId: string; expiresAt?: number }[] };
       const grantNames = new Map([[f.client.client_id, 'previous'], [client.client_id, 'renewed']]);
-      observe('listed grant deadlines', listing.items.map(grant => ({
-        grant: grantNames.get(grant.clientId) ?? 'unexpected', expiresAt: grant.expiresAt ?? null,
-      })).sort((left, right) => left.grant.localeCompare(right.grant)));
+      const listed = async (checkpoint: string) => {
+        const grants = await f.request('/blyg/api/authorizations', { headers: { cookie: browserCookies() } });
+        const listing = await grants.json() as { items: { clientId: string; expiresAt?: number }[] };
+        observe(checkpoint, listing.items.map(grant => ({
+          grant: grantNames.get(grant.clientId) ?? 'unexpected', expiresAt: grant.expiresAt ?? null,
+        })).sort((left, right) => left.grant.localeCompare(right.grant)));
+      };
+      await listed('listed grant ends');
 
-      const refreshPrevious = (token: string) => f.request(f.issuer + '/oauth2/token', {
+      vi.setSystemTime(previousRefreshSecond(plan) * 1000);
+      const refreshed = await f.request(f.issuer + '/oauth2/token', {
         method: 'POST',
-        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: token, resource: f.base + '/blyg/api' }),
+        body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: original.refresh_token, resource: f.base + '/blyg/api' }),
       });
-      const refreshed = await refreshPrevious(original.refresh_token);
       observe('previous grant refresh', refreshed.status);
-      if (refreshed.ok) {
-        const successor = await refreshed.json() as { refresh_token: string };
-        vi.setSystemTime(previousDeadline * 1000);
-        observe('previous grant refresh at deadline', (await refreshPrevious(successor.refresh_token)).status);
-        observe('renewed grant access at previous deadline', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + tokens.access_token } })).status);
-      }
+      if (!refreshed.ok) return;
+      const successor = await refreshed.json() as { access_token: string };
+      observe('previous grant access after refresh', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + successor.access_token } })).status);
+      await listed('listed grant ends after previous refresh');
     } finally {
       vi.useRealTimers();
     }
   }),
   check: compare,
-  calibrations: [{
-    name: 'the two grants exchange deadlines',
-    law: 'native lifecycle authority',
-    history: { enumerated: 0 },
-    corrupt: trace => trace.map(entry => entry.checkpoint === 'listed grant deadlines'
-      ? { ...entry, value: [
-        { grant: 'previous', expiresAt: previousDeadline - 1 + grantLifetimeSeconds },
-        { grant: 'renewed', expiresAt: previousDeadline },
-      ] }
-      : entry),
-  }],
+  calibrations: [
+    {
+      name: 'a sign-in dates the earlier grant',
+      law: 'native lifecycle authority',
+      history: { enumerated: 0 },
+      corrupt: trace => trace.map(entry => entry.checkpoint === 'listed grant ends'
+        ? { ...entry, value: [
+          { grant: 'previous', expiresAt: renewalSecond(renewalHistories[0]) + idleWindow },
+          { grant: 'renewed', expiresAt: consentSecond(renewalHistories[0]) + idleWindow },
+        ] }
+        : entry),
+    },
+    {
+      name: 'a refresh leaves the listed end in place',
+      law: 'native lifecycle authority',
+      history: { enumerated: 0 },
+      corrupt: trace => trace.map(entry => entry.checkpoint === 'listed grant ends after previous refresh'
+        ? { ...entry, value: [
+          { grant: 'previous', expiresAt: previousExchangeSecond + idleWindow },
+          { grant: 'renewed', expiresAt: consentSecond(renewalHistories[0]) + idleWindow },
+        ] }
+        : entry),
+    },
+  ],
 });
 
 const verifiers = [undefined, '', 'b'.repeat(43)].map(verifier => ({ verifier }));
