@@ -18,6 +18,48 @@ not have its own repo until session 26.
 
 ---
 
+## 0.82.0 — Clips: a chosen still, iPhone and iPad .mov, and no silent refusals
+
+**A clip shows a frame from inside it before it plays.** Phone clips often open
+on black or a blur, and a player that has not played shows its first frame. At
+upload the studio now looks a little way in (10%, 25% and half way), keeps the
+frame with the most going on, and sends it beside the clip as a small JPEG. The
+clip is stored as `media/{id}/{sha256}.p.mp4` and its poster at
+`….p.jpg`, so the address itself says a poster exists: every rendering (the
+page, the feed, previews, quotes, imports) names it with `poster=`, and the
+poster is served to exactly the readers its clip is, with its cache lifetime.
+Clips uploaded before this release play from their first frame, as before.
+`POST /media` takes an optional `poster` file (a JPEG of at most 256 KB, video
+only; REST multipart, not MCP).
+
+**iPhone and iPad clips in Most Compatible go up.** They are H.264 in a
+QuickTime `.mov`, which every browser plays served as MP4; the studio reads the
+video track's codec from the file and sends such a clip renamed `.mp4`. HEVC
+("High Efficiency") is still refused, now with the camera setting that avoids
+it.
+
+**Nothing you hand the studio vanishes.** A file it does not take (a PDF, an
+HEIC photo, an HEVC clip, a clip over the size limit, any clip while clips are
+off) used to be dropped from the picker, a paste or a drop with no word. Each
+now gets a message naming the file and why. A clip over the limit is refused
+before any of it is sent, instead of after the whole upload; an upload over the
+Worker's body limit no longer says "request body exceeds byte limit". A paste
+of text that happens to carry an unsupported file is still a text paste.
+
+**Clips in one-line places are stills.** In the item list, search, the picker,
+Reading excerpts and signals, a clip drew as a full player inside the row (in
+the item list, inside its button). It is now a still the size an image is
+there, and the row takes the click.
+
+**Smaller fixes.** A 416 (a range past the end of a file) is `no-store`, not
+cached for a year. A clip's fallback link text no longer becomes words of the
+post: a post reading "test" with a clip was titled "test video" in the archive,
+the feed and its social card; now "test" or "test [video]", as images show
+"[image]". "the file is not an MP4 video" (was "a MP4"). The attach button says
+image or video.
+
+Private contract 7.9.0 (`poster` on `uploadMedia`), SDK 0.35.0. Migrations: none.
+
 ## 0.81.0 — Short video clips; more / less like this; pick several in the picker
 
 **The blockquote button is a speech bubble.** Its icon was a bar beside lines,

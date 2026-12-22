@@ -31,6 +31,13 @@ export const SINCE: Record<string, string> = {
 /** Per release, newest first: what changed for the owner, in a line each. */
 export const HIGHLIGHTS: { version: string; items: string[] }[] = [
   {
+    version: '0.82.0',
+    items: [
+      'A clip now shows a frame from inside it before it plays, picked at upload, instead of a blank first frame.',
+      'iPhone and iPad clips recorded in Most Compatible upload as they are. A file the studio cannot take now says why (HEVC, too big, not a kind it takes) instead of vanishing.',
+    ],
+  },
+  {
     version: '0.81.0',
     items: [
       'Short video clips: upload an MP4 or WebM clip like an image, and it plays inline. Settings → General → video clips sets the largest clip (7 MB) and how many you keep (100).',
