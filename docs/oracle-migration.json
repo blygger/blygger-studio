@@ -86,6 +86,7 @@
         "auth-lifecycle-legacy-consent",
         "auth-lifecycle-narrowed-refresh",
         "auth-lifecycle-legacy-grant",
+        "auth-lifecycle-session-end-access",
         "auth-lifecycle-stale-grant",
         "auth-lifecycle-verifier"
       ],

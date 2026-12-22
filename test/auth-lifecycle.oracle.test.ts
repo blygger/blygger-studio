@@ -464,6 +464,53 @@ oracleProperty({
     { name: 'a lapsed legacy refresh token renews', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'legacy refresh' ? { ...entry, value: renewed } : entry) },
   ],
 });
+// An access token lasts one hour, and the owner's Studio sign-in that was live
+// when it was issued does not shorten it. A token issued half an hour, or one
+// second, before that sign-in ends works until its own hour is up, and one
+// from a code exchange made a minute before the sign-in ends does too. The
+// sign-in ends on its own 30-day clock; for the exchange the driver moves the
+// stored sign-in's end to a minute after the exchange, the state a consent in
+// the sign-in's last minutes leaves. Each access is one GET of the owner API.
+const accessAfterSignIn = [
+  { name: 'keeps a refreshed token past the end of the sign-in', via: 'refresh', issuedAt: nativeSession - 1800, checks: [nativeSession + 60, nativeSession - 1800 + 3599, nativeSession - 1800 + 3600] },
+  { name: 'keeps a token refreshed a second before the sign-in ends', via: 'refresh', issuedAt: nativeSession - 1, checks: [nativeSession + 1] },
+  { name: 'keeps the first token when consent came just before the sign-in ends', via: 'exchange', issuedAt: 0, checks: [120, 3600] },
+  { name: 'keeps a token refreshed while the sign-in has weeks to run', via: 'refresh', issuedAt: day, checks: [day + 60] },
+] as const;
+oracleProperty({
+  id: 'auth-lifecycle-session-end-access', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth.ts#verifyBearer', 'src/oauth-routes.ts'],
+  law: {
+    statement: 'For every live OAuth grant, an access token it issued is accepted until its own one-hour expiry, whether or not the Studio sign-in it was issued during has ended.',
+    authority: 'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-22: if a grant is valid, its access token works as long as it is supposed to, whatever happens to the Studio sign-in (studio#245); decision #31 (delegated access survives the owner\'s sessions); ' + authority,
+    limits: 'Four enumerated histories over the public Worker routes with a controlled Date; tokens from a refresh or a code exchange, read through the owner REST API. Sign-out and password reset end the sign-in by other routes and are not exercised here. Token introspection and UserInfo still ask the provider, which treats a token as inactive once its sign-in has ended.',
+  },
+  histories: accessAfterSignIn, label: plan => plan.name,
+  // The token is accepted while its hour lasts and refused at its end.
+  model: plan => [fact('OAuth issuance', 200), ...plan.via === 'refresh' ? [fact('access refresh', renewed)] : [], ...plan.checks.map(at => fact('access at ' + (at - plan.issuedAt) + 's', at < plan.issuedAt + 3600 ? 200 : 401))],
+  driver: async (plan, observe) => withLifecycleStorage(observe, async () => {
+    const now = Math.floor(Date.now() / 1000) * 1000; vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
+    try {
+      const f = await issue(observe);
+      let token = f.tokens.access_token;
+      if (plan.via === 'exchange') await env.DB.prepare('UPDATE "session" SET expiresAt = ?').bind(new Date(now + 60_000).toISOString()).run();
+      else {
+        vi.setSystemTime(now + plan.issuedAt * 1000);
+        const step = await presented(await refresh(f));
+        observe('access refresh', step.fact);
+        if (!step.value.access_token) return;
+        token = step.value.access_token;
+      }
+      for (const at of plan.checks) {
+        vi.setSystemTime(now + at * 1000);
+        observe('access at ' + (at - plan.issuedAt) + 's', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + token } })).status);
+      }
+    } finally { vi.useRealTimers(); }
+  }), check: compare,
+  calibrations: [
+    { name: 'the end of the sign-in cuts the token short', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'access at 1860s' ? { ...entry, value: 401 } : entry) },
+    { name: 'a token outlives its hour', law: 'native lifecycle authority', history: { enumerated: 2 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'access at 3600s' ? { ...entry, value: 200 } : entry) },
+  ],
+});
 // A credential issued before revoke-all or a secret rotation is refused before
 // the provider rotates it, so presenting it again cannot reach the provider's
 // reuse handling, which ends every grant of that client. The histories present

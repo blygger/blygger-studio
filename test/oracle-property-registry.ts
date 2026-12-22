@@ -42,6 +42,7 @@ export const workerOracleProperties = [
   "auth-lifecycle-legacy-consent",
   "auth-lifecycle-narrowed-refresh",
   "auth-lifecycle-legacy-grant",
+  "auth-lifecycle-session-end-access",
   "auth-lifecycle-offline",
   "auth-lifecycle-offline-reuse",
   "auth-lifecycle-renewed-owner",

@@ -1,6 +1,6 @@
 import { deploymentUrls } from './deployment-urls.ts';
 import { betterAuth, type Session } from 'better-auth';
-import { jwt } from 'better-auth/plugins';
+import { jwt, verifyJWT } from 'better-auth/plugins';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { getOAuthProviderApi, oauthProvider, type OAuthOptions } from '@better-auth/oauth-provider';
@@ -54,6 +54,7 @@ async function grantClaims(env: Env, scopes: readonly string[], reference = '') 
   const grantExpires = grantId ? Number(second) : Math.floor(Date.now() / 1000) + (scopes.includes('offline_access') ? REFRESH_IDLE_SECONDS : ACCESS_SECONDS);
   return { credentialVersion: version, grantExpires, ...(grantId ? { grantId } : {}) };
 }
+const jwtOptions = { jwks: { keyPairConfig: { alg: 'RS256' as const } } };
 const manualBody = z.object({ clientId: z.string(), scope: z.array(z.enum(OWNER_SCOPES)).min(1), resource: z.enum(['api', 'mcp']) }).strict();
 const ownerSessionBody = z.union([
   z.object({ oauth_query: z.string(), authenticatedAt: z.number().int() }).strict(),
@@ -114,7 +115,7 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
     // isolates; the proxy must overwrite this authoritative address header.
     rateLimit: { enabled: true, storage: 'database' as const, customRules: { '/internal/owner-login-budget': { window: 60, max: 5 } } },
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] }, defaultCookieAttributes: { path, sameSite: 'lax' as const } },
-    plugins: [jwt({ jwks: { keyPairConfig: { alg: 'RS256' as const } } }), oauthProvider(oauth), {
+    plugins: [jwt(jwtOptions), oauthProvider(oauth), {
       id: 'blygger-owner', endpoints: {
         ownerLoginBudget: createAuthEndpoint('/internal/owner-login-budget', { method: 'POST' }, async ctx => ctx.json({ ok: true })),
         ownerSession: createAuthEndpoint('/internal/owner-session', { method: 'POST', metadata: { SERVER_ONLY: true }, body: ownerSessionBody }, async ctx => {
@@ -182,7 +183,18 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
           const row = await ctx.context.adapter.findOne<{ clientId: string; authorizationCodeId?: string | null; revoked?: Date | null; expiresAt: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: await getOAuthProviderApi(ctx, oauth).hashToken(ctx.body.token, 'refresh_token') }] });
           return ctx.json(row ? { client: row.clientId, family: row.authorizationCodeId ?? null, rotated: Boolean(row.revoked), usable: !row.revoked && new Date(row.expiresAt).getTime() > Date.now() } : null);
         }),
-        delegatedAccess: createAuthEndpoint('/internal/access', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => await getOAuthProviderApi(ctx, oauth).requireActiveAccessToken(ctx.body.token)),
+        // The provider's own check also refuses a token once the Studio sign-in
+        // it was issued during has ended. A live grant's access token works for
+        // its whole hour instead (studio#245), so this checks what the provider
+        // checks apart from that sign-in: signature, issuer, audience, expiry,
+        // and a client that still exists and is not disabled. Callers check
+        // the grant itself: its version, end and revocation.
+        delegatedAccess: createAuthEndpoint('/internal/access', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => {
+          const payload = await verifyJWT(ctx.body.token, { ...jwtOptions, jwt: { issuer: ctx.context.baseURL, audience: [locations.api, locations.mcp] } });
+          const client = typeof payload?.azp === 'string' ? await ctx.context.adapter.findOne<{ disabled?: boolean | null }>({ model: 'oauthClient', where: [{ field: 'clientId', value: payload.azp }] }) : null;
+          if (!payload || !client || client.disabled) throw new APIError('UNAUTHORIZED');
+          return ctx.json({ ...payload, client_id: payload.azp as string, active: true } as Record<string, unknown> & { sub: string; aud: string | string[]; client_id: string; active: true });
+        }),
         issueManual: createAuthEndpoint('/internal/manual', { method: 'POST', metadata: { SERVER_ONLY: true }, body: manualBody }, async ctx => {
           await owner(ctx.headers);
           const provider = getOAuthProviderApi(ctx, oauth, 'urn:blygger:manual');
