@@ -67,6 +67,7 @@ import { OcrScan } from './ocr.tsx';
 import { addStubQuote, passageCount, quoteCount, stubQuoteForm, withStubQuote } from './stub-quote.ts';
 import { CodeBlock, Quote, EnterFocus, Formula, ExitFocus, Image as ImageIcon, IndentIn, IndentOut, LineBreak, LinkIcon, More, Scan, Sparkle, Swap } from './icons.tsx';
 import { SearchBox, SearchResults, store, stored } from './search.tsx';
+import { clipBytes, clipUrls, pinClipNote } from './pin-warning.ts';
 import { mayUpload, planUpload, UPLOAD_ACCEPT } from './clip-check.ts';
 import { pickPoster } from './poster-frame.ts';
 import './authoring.css';
@@ -2417,10 +2418,14 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
     if (draft.current!.revision === revision) edit(result.contentMd);
   };
   const pin = async (version: number) => {
+    // A pin keeps the version's clips forever too (session 106): say how much, before it is promised.
+    const clips = await unwrap(BlyggerApi.getVersion({ client, path: { id: item.id, v: version } }))
+      .then(async (found) => pinClipNote(await Promise.all(clipUrls(found.contentHtml, location.origin).map((url) => clipBytes(url)))))
+      .catch(() => 'The studio could not check this version for video clips; a pin keeps any it has forever.');
     if (
       !(await confirm({
         title: `Pin v${version}? This is irrevocable — it stays fetchable forever, even past withdrawal.`,
-        ok: 'pin',
+        ...(clips ? { body: clips, ok: 'pin with clips', cancel: "don't pin" } : { ok: 'pin' }),
       }))
     )
       return;

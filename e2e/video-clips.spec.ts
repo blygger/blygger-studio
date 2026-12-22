@@ -151,3 +151,36 @@ test("a clip in the item list is a still the size of a line, and the row takes t
   expect(height).toBeLessThanOrEqual(line * 1.25);
   expect(await clip.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
 });
+
+// Session 106: a pin keeps its version's clips forever (spec §8 rule 4), so pinning a version
+// with a clip says how many and how much, and "don't pin" backs out with nothing sent.
+test("pinning a version with a clip warns what it keeps forever, and can be backed out of", async ({ page }) => {
+  await login(page);
+  await page.locator("#composer-full").click();
+  const box = page.locator("#md-input");
+  await box.fill(`Pinned clip ${crypto.randomUUID().slice(0, 8)}\n\n`);
+  await box.evaluate((el) => { const t = el as HTMLTextAreaElement; t.focus(); t.setSelectionRange(t.value.length, t.value.length); });
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.type("/image");
+  await (await chooser).setFiles("e2e/fixtures/black-start.webm");
+  await expect(box).toHaveValue(/\.p\.webm\)/);
+  await page.locator("#publish-btn").click();
+  await expect(page.locator("#published-banner")).toContainText("published v1");
+  const pins: string[] = [];
+  page.on("request", (r) => { if (r.url().endsWith("/versions/1/pin")) pins.push(r.url()); });
+  const openPin = async () => {
+    await page.getByRole("button", { name: "more actions" }).click();
+    await page.getByRole("dialog", { name: "actions" }).getByRole("button", { name: /^pin v1…/ }).click();
+    const sheet = page.getByRole("dialog", { name: /^Pin v1\? This is irrevocable/ });
+    await expect(sheet).toContainText(/This version carries a clip \(\d+(\.\d)? MB\)\. A pin promises to serve it forever/);
+    return sheet;
+  };
+  const sheet = await openPin();
+  await sheet.getByRole("button", { name: "don't pin" }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(pins).toEqual([]);
+  const again = await openPin();
+  const pinned = page.waitForResponse((r) => r.url().endsWith("/versions/1/pin"));
+  await again.getByRole("button", { name: "pin with clips" }).click();
+  expect((await pinned).ok()).toBe(true);
+});

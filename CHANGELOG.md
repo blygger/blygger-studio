@@ -59,6 +59,12 @@ The notes under both fields explain the defaults (100 clips of 7 MB is about
 that going higher can run past it. **A 50 MB upload is near a Worker's 128 MB of
 memory; it has been tested locally, not yet on a node.**
 
+**Pinning a version with clips says what it keeps forever.** A pin promises to
+serve its version for good, clips included (spec §8 rule 4), so they can never be
+deleted. The pin confirmation now says how many of this blyg's clips the version
+carries and how much they weigh, read with a one-byte range request each, and
+offers "don't pin" beside "pin with clips".
+
 **Clips in one-line places are stills.** In the item list, search, the picker,
 Reading excerpts and signals, a clip drew as a full player inside the row (in
 the item list, inside its button). It is now a still the size an image is
