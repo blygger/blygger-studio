@@ -184,3 +184,75 @@ test("pinning a version with a clip warns what it keeps forever, and can be back
   await again.getByRole("button", { name: "pin with clips" }).click();
   expect((await pinned).ok()).toBe(true);
 });
+
+// Session 106 (Venkat, on an iPad): the clip size field clamped on every keystroke, so
+// backspacing its only digit put 1 back and the number could not be retyped.
+test("the clip fields can be emptied and retyped, and clamp only when left", async ({ page }) => {
+  await login(page);
+  try {
+    await page.goto("/studio/settings");
+    const size = page.locator("#video_clip_mb");
+    await expect(size).toHaveValue("7");
+    await size.click();
+    await size.press("End");
+    await size.press("Backspace");
+    await expect(size).toHaveValue("");
+    await size.pressSequentially("12");
+    await size.press("Tab");
+    await expect(size).toHaveValue("12");
+    // Left empty, it keeps the last value; past the ceiling, it stops at the ceiling.
+    await size.fill("");
+    await size.press("Tab");
+    await expect(size).toHaveValue("12");
+    await size.fill("999");
+    await size.press("Tab");
+    await expect(size).toHaveValue("49");
+    const count = page.locator("#video_clips_max");
+    await count.fill("");
+    await expect(count).toHaveValue("");
+    await count.pressSequentially("40");
+    await count.press("Tab");
+    await expect(count).toHaveValue("40");
+    await size.fill("12");
+    await size.press("Tab");
+    await page.getByRole("button", { name: "save settings", exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText("saved");
+    await page.reload();
+    await expect(size).toHaveValue("12");
+    await expect(count).toHaveValue("40");
+  } finally {
+    await page.evaluate(async () => { await fetch("/api/settings", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ videoClipMb: 7, videoClipsMax: 100 }) }); });
+  }
+});
+
+// Session 106 (Venkat, an iPad clip over the 7 MB cap): a slow upload from an empty composer
+// first saved a draft, autosave stored the "uploading…" placeholder while it ran, and when the
+// server refused the clip that draft stayed behind reading "uploading…". Now a draft made only
+// for a failed upload is deleted, and a draft with the author's own text keeps the text alone.
+test("a refused upload leaves no placeholder draft behind", async ({ page }) => {
+  await login(page);
+  await page.route("**/api/media", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000)); // long enough for autosave to store the placeholder
+    await route.fulfill({ status: 413, json: { code: "too_large", message: "a clip may be at most 7 MB" } });
+  });
+  const marker = crypto.randomUUID().slice(0, 8);
+  const drafts = () => page.evaluate(async () => ((await (await fetch("/api/items?limit=50")).json()) as { items: { status: string; contentMd: string }[] }).items.filter((i) => i.status === "draft").map((i) => i.contentMd));
+  const attach = async (name: string) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.locator(".composer-tools").getByRole("button", { name: "attach image or video", exact: true }).click();
+    const mp4 = Buffer.alloc(4096);
+    mp4.write("\0\0\0\x18ftypisom", 0, "latin1");
+    await (await chooser).setFiles({ name, mimeType: "video/mp4", buffer: mp4 });
+    await expect(page.getByText(/at most 7 MB/).last()).toBeVisible({ timeout: 15000 });
+  };
+  const before = (await drafts()).length;
+  await attach(`empty-${marker}.mp4`);
+  await expect(page.locator("#composer-text")).toHaveValue("");
+  await expect.poll(async () => (await drafts()).length).toBe(before);
+  expect((await drafts()).some((md) => md.includes(marker))).toBe(false);
+
+  // With the author's words in it, the draft stays and keeps only those words.
+  await page.locator("#composer-text").fill(`Words first ${marker}\n\n`);
+  await attach(`worded-${marker}.mp4`);
+  await expect.poll(async () => (await drafts()).filter((md) => md.includes(`Words first ${marker}`))).toEqual([`Words first ${marker}\n\n`]);
+});
