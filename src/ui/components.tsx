@@ -460,7 +460,7 @@ export function Layout({ children }: { children: ReactNode }) {
               </span>
               <span className="tl">{tab.label}</span>
               {tab.label === 'more' && (behind || unacked) ? (
-                <span className="flag" aria-hidden="true" />
+                <span className="tab-flag" aria-hidden="true" />
               ) : null}
             </Link>,
           ])}

@@ -375,6 +375,10 @@ test('update notice acknowledgement survives reload and the upgrade banner obeys
   await login(page);
   await page.evaluate(async () => { await fetch('/api/settings', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updateCheck: true, updateNoticeAck: false }) }); });
   await page.reload();
+  // The flag on the more tab is a dot, not the editorial queue's flag card (0.78.0 shared the
+  // class name, and its padding and borders swelled the dot into a blot; session 106).
+  const dot = await page.locator('.tab .tab-flag').boundingBox();
+  expect(dot && dot.width <= 10 && dot.height <= 10).toBe(true);
   // Behind: a compact badge in the top bar leads to the notices on more.
   await page.locator('#update-badge').click();
   await expect(page).toHaveURL(/\/studio\/more$/);

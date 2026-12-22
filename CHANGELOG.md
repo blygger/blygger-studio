@@ -18,6 +18,17 @@ not have its own repo until session 26.
 
 ---
 
+## 0.82.1 — The update dot on more is a dot again
+
+**The flag on the *more* tab drew as a brown blot** (Venkat, session 106). The
+dot that says an update notice is waiting shared its class name, `flag`, with
+the editorial queue's flag cards added in 0.78.0, so it took their padding and
+borders and swelled to about 30 pixels over the tab's icon. It shows only while
+an update notice is unacknowledged, which is why most blygs never saw it. The
+dot now has its own class, and an end-to-end test measures it.
+
+**Migrations:** none. Contract and SDK unchanged.
+
 ## 0.82.0 — Clips: a chosen still, iPhone and iPad .mov, and no silent refusals
 
 **A clip shows a frame from inside it before it plays.** Phone clips often open
