@@ -30,6 +30,8 @@ export interface Env {
   AI_GRANT_DAILY_CALL_LIMIT?: string;
   /** REST/authorization request bytes (default 8 MiB). */
   API_BODY_LIMIT?: string;
+  /** Body bytes for a media upload (POST {api}/media), 50 MB unless set: clips need more than other writes. */
+  MEDIA_BODY_LIMIT?: string;
   /** Actual AI provider calls per UTC day (default: 20). */
   AI_DAILY_CALL_LIMIT?: string;
   /** Stored OAuth clients plus pending anonymous registrations (default: 100). */

@@ -150,7 +150,7 @@ export function cdata(s: string): string {
  */
 export function absolutizeHtml(html: string, base: string): string {
   const origin = new URL(base).origin;
-  return html.replace(/(src|href)="([^"]*)"/g, (m, attr, url) => {
+  return html.replace(/(src|href|poster)="([^"]*)"/g, (m, attr, url) => {
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) || url.startsWith("//") || url.startsWith("#")) return m;
     if (url.startsWith("/")) return `${attr}="${origin}${url}"`;
     return `${attr}="${base}${url}"`;

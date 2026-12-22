@@ -7,13 +7,14 @@ import { conditionalOperation } from './conditional-operation.ts';
 import { failure, type MediaInput, type OperationInput } from './operation-types.ts';
 
 export async function multipartInput(form: FormData): Promise<MediaInput> {
-  const file = form.get('file');
+  const file = form.get('file'), poster = form.get('poster');
   return {
     ...(file instanceof File ? { file: { bytes: new Uint8Array(await file.arrayBuffer()), mime: file.type, name: file.name } } : {}),
     ...(typeof form.get('itemId') === 'string' ? { itemId: form.get('itemId') as string } : {}),
     ...(typeof form.get('alt') === 'string' ? { alt: form.get('alt') as string } : {}),
     ...(typeof form.get('expectedRevision') === 'string' ? { expectedRevision: Number(form.get('expectedRevision')) } : {}),
     inline: form.get('inline') === 'true',
+    ...(poster instanceof File ? { poster: { bytes: new Uint8Array(await poster.arrayBuffer()), mime: poster.type } } : {}),
   };
 }
 export async function executeRest(definition: OperationDefinition, c: Context<{ Bindings: Env }>) {

@@ -584,7 +584,7 @@ export function createDraftAction(id?: string, observedRevision?: number) {
       if (revision === undefined) throw new Error('Load the item revision before changing it');
       const path = { id: itemId }, condition = { expectedRevision: revision };
       switch (command.type) {
-        case 'upload': result = await unwrap(BlyggerApi.uploadMedia({ client, body: { file: command.file, inline: command.inline ? 'true' : 'false', itemId: itemId, ...condition } })); break;
+        case 'upload': result = await unwrap(BlyggerApi.uploadMedia({ client, body: { file: command.file, inline: command.inline ? 'true' : 'false', itemId: itemId, ...(command.poster ? { poster: command.poster } : {}), ...condition } })); break;
         case 'delete-media': result = await unwrap(BlyggerApi.deleteMedia({ client, path: { id: command.mediaId }, body: condition })); break;
         case 'refresh': result = await unwrap(BlyggerApi.refreshItem({ client, path, body: { ...condition, note: command.note } })); break;
         case 'save': result = await unwrap(BlyggerApi.updateItem({ client, path, body: { ...condition, contentMd: command.text, kind: command.kind } })); break;

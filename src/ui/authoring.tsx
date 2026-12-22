@@ -67,6 +67,9 @@ import { OcrScan } from './ocr.tsx';
 import { addStubQuote, passageCount, quoteCount, stubQuoteForm, withStubQuote } from './stub-quote.ts';
 import { CodeBlock, Quote, EnterFocus, Formula, ExitFocus, Image as ImageIcon, IndentIn, IndentOut, LineBreak, LinkIcon, More, Scan, Sparkle, Swap } from './icons.tsx';
 import { SearchBox, SearchResults, store, stored } from './search.tsx';
+import { clipBytes, clipUrls, pinClipNote } from './pin-warning.ts';
+import { mayUpload, planUpload, UPLOAD_ACCEPT } from './clip-check.ts';
+import { pickPoster } from './poster-frame.ts';
 import './authoring.css';
 
 type Kind = 'fragment' | 'thread';
@@ -436,7 +439,7 @@ function useTextTools(
 }
 type TextTools = ReturnType<typeof useTextTools>;
 /**
- * The tool row: attach image, link, scan, the bracket forms and TK, plus a
+ * The tool row: attach image or video, link, scan, the bracket forms and TK, plus a
  * screen's own. One row of small line icons (.act, a 40px target each); each
  * keeps its words as its accessible name and its hover text as its title.
  * The bracket forms are syntax and show their own glyphs.
@@ -476,7 +479,7 @@ function ToolRow({
 }) {
   return (
     <div className={className}>
-      <Tooltip label="Upload an image and insert it at the cursor">
+      <Tooltip label="Upload an image or a short video clip and insert it at the cursor">
         <Button
           id={attachId}
           className="act icon-only tool"
@@ -484,7 +487,7 @@ function ToolRow({
           onClick={attach}
         >
           <ImageIcon />
-          <span className="sr-only">attach image</span>
+          <span className="sr-only">attach image or video</span>
         </Button>
       </Tooltip>
       <Tooltip label="Read a URL from the clipboard, strip its trackers, and insert it at the cursor — or over the selected text">
@@ -693,17 +696,21 @@ function useUpload(
     const el = textarea.current;
     return el ? { start: el.selectionStart, end: el.selectionEnd } : { start: current().length, end: current().length };
   };
-  const upload = async (picked: File, at: { start: number; end: number }) => {
+  const settings = useSettings();
+  const upload = async (picked: File, at: { start: number; end: number }, clip: boolean) => {
     const itemId = typeof id === 'function' ? await id() : id;
     const token = uploadToken(picked.name || 'image');
     const placed = insertBlock(current(), at.start, at.end, token);
     setText(placed.text);
     try {
-      // Large photos go up smaller (ROADMAP row 10), while the placeholder holds the spot.
-      const file = await shrinkImage(picked);
+      // Large photos go up smaller (ROADMAP row 10), while the placeholder holds the spot;
+      // a clip goes up as it is, with an interior frame as its poster when the browser can draw one.
+      const file = clip ? picked : await shrinkImage(picked);
+      const still = clip ? await pickPoster(picked) : null;
+      const poster = still ? new File([still], 'poster.jpg', { type: 'image/jpeg' }) : undefined;
       const media = itemId
-        ? await write({ type: 'upload', file, inline: true })
-        : await uploadMedia({ file, inline: 'true' });
+        ? await write({ type: 'upload', file, inline: true, ...(poster ? { poster } : {}) })
+        : await uploadMedia({ file, inline: 'true', ...(poster ? { poster } : {}) });
       setText(current().replace(token, `![](${media.url})`));
       setAttached(media.url);
     } catch (error) {
@@ -713,12 +720,26 @@ function useUpload(
       throw error;
     }
   };
-  const uploadFiles = (files: Iterable<File>, at: { start: number; end: number }) => {
-    // Images, and short clips (row 190): mp4 or webm, which the resize below passes through untouched.
-    const images = [...files].filter((f) => f.type.startsWith('image/') || f.type === 'video/mp4' || f.type === 'video/webm');
-    if (!images.length) return false;
+  /**
+   * Every file handed here is sent or named with the reason it was not (session 106: an
+   * iPad clip refused with no word). A paste is the exception: it counts only images and
+   * videos, and a clipboard holding text and none the studio takes is a text paste, left to
+   * the textarea.
+   */
+  const uploadFiles = (files: Iterable<File>, at: { start: number; end: number }, paste?: { text: boolean }) => {
+    // A paste answers only for the images and videos on the clipboard: any other file (a
+    // text file copied in Finder) is not an upload, so the textarea keeps that paste.
+    const handed = paste ? [...files].filter((file) => mayUpload(file) || /^(image|video)\//.test(file.type)) : [...files];
+    if (!handed.length) return false;
+    if (paste?.text && !handed.some(mayUpload)) return false;
     void action.run(async () => {
-      for (const file of images) await upload(file, at);
+      const refused: string[] = [];
+      for (const file of handed) {
+        const plan = await planUpload(file, { clipMb: settings?.videoClipMb ?? 7, clipsMax: settings?.videoClipsMax ?? 100 });
+        if (plan.send) await upload(plan.file, at, plan.file.type.startsWith('video/'));
+        else refused.push(plan.message);
+      }
+      if (refused.length) throw new Error(refused.join(' '));
     });
     return true;
   };
@@ -758,7 +779,7 @@ function useUpload(
     },
     textareaProps: {
       onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-        if (uploadFiles(event.clipboardData.files, caret())) event.preventDefault();
+        if (uploadFiles(event.clipboardData.files, caret(), { text: Boolean(event.clipboardData.getData('text/plain')) })) event.preventDefault();
       },
       onDragOver: (event: React.DragEvent<HTMLTextAreaElement>) => {
         if ([...event.dataTransfer.items].some((i) => i.kind === 'file')) event.preventDefault();
@@ -771,7 +792,7 @@ function useUpload(
       <input
         ref={input}
         type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,video/mp4,video/webm"
+        accept={UPLOAD_ACCEPT}
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0];
@@ -2400,10 +2421,14 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
     if (draft.current!.revision === revision) edit(result.contentMd);
   };
   const pin = async (version: number) => {
+    // A pin keeps the version's clips forever too (session 106): say how much, before it is promised.
+    const clips = await unwrap(BlyggerApi.getVersion({ client, path: { id: item.id, v: version } }))
+      .then(async (found) => pinClipNote(await Promise.all(clipUrls(found.contentHtml, location.origin).map((url) => clipBytes(url)))))
+      .catch(() => 'The studio could not check this version for video clips; a pin keeps any it has forever.');
     if (
       !(await confirm({
         title: `Pin v${version}? This is irrevocable — it stays fetchable forever, even past withdrawal.`,
-        ok: 'pin',
+        ...(clips ? { body: clips, ok: 'pin with clips', cancel: "don't pin" } : { ok: 'pin' }),
       }))
     )
       return;

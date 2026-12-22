@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Blygger Studio API",
-    "version": "7.8.0",
+    "version": "7.9.0",
     "description": "Private authoring and reading API. Protocol files remain a separate public interface."
   },
   "servers": [
@@ -776,7 +776,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 500,
-            "description": "The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips."
+            "description": "The largest video clip an upload takes, in MB (default 7; ROADMAP row 190), at most videoClipMbCeiling."
+          },
+          "videoClipMbCeiling": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Read-only: the largest videoClipMb this node accepts. A clip goes up in one request, which the Worker's MEDIA_BODY_LIMIT (50 MB by default) bounds, with room for its poster: 49 MB at the default. Larger videos belong on a video service."
           },
           "videoClipsMax": {
             "type": "integer",
@@ -9008,6 +9013,11 @@
                       "true",
                       "false"
                     ]
+                  },
+                  "poster": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "A clip's poster frame, a JPEG of at most 256 KB, stored beside the clip and shown before it plays. Video only."
                   }
                 },
                 "required": [
@@ -9635,7 +9645,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 500,
-                    "description": "The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips."
+                    "description": "The largest video clip an upload takes, in MB (default 7; ROADMAP row 190), at most videoClipMbCeiling."
                   },
                   "videoClipsMax": {
                     "type": "integer",

@@ -220,9 +220,13 @@ export type Settings = {
      */
     quoteRefreshLimit: 10 | 25 | 50 | 100 | 250;
     /**
-     * The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips.
+     * The largest video clip an upload takes, in MB (default 7; ROADMAP row 190), at most videoClipMbCeiling.
      */
     videoClipMb: number;
+    /**
+     * Read-only: the largest videoClipMb this node accepts. A clip goes up in one request, which the Worker's MEDIA_BODY_LIMIT (50 MB by default) bounds, with room for its poster: 49 MB at the default. Larger videos belong on a video service.
+     */
+    videoClipMbCeiling?: number;
     /**
      * How many video clips this blyg holds (default 100); 0 turns clip uploads off.
      */
@@ -3145,6 +3149,10 @@ export type UploadMediaData = {
         expectedRevision?: number;
         alt?: string;
         inline?: 'true' | 'false';
+        /**
+         * A clip's poster frame, a JPEG of at most 256 KB, stored beside the clip and shown before it plays. Video only.
+         */
+        poster?: Blob | File;
     };
     path?: never;
     query?: never;
@@ -3457,7 +3465,7 @@ export type UpdateSettingsData = {
          */
         quoteRefreshLimit?: 10 | 25 | 50 | 100 | 250;
         /**
-         * The largest video clip an upload takes, in MB (default 7, for R2's free tier; ROADMAP row 190). The Worker's API_BODY_LIMIT (8 MB by default) also bounds an upload: raise both for larger clips.
+         * The largest video clip an upload takes, in MB (default 7; ROADMAP row 190), at most videoClipMbCeiling.
          */
         videoClipMb?: number;
         /**

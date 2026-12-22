@@ -44,7 +44,8 @@ positive integer strings. Invalid values, including zero, retain the default.
 | `AI_OWNER_RESERVED_CALLS` | `5` | Daily total AI calls reserved for owner/background work |
 | `AI_GRANT_DAILY_CALL_LIMIT` | `5` | AI calls per grant per UTC day |
 | `OAUTH_UNAPPROVED_CLIENT_TTL_SECONDS` | `86400` | Grace before reclaiming abandoned anonymous clients |
-| `API_BODY_LIMIT` | `8388608` | REST and authorization-management body bytes |
+| `API_BODY_LIMIT` | `8388608` | REST and authorization-management body bytes, except media uploads |
+| `MEDIA_BODY_LIMIT` | `52428800` | Body bytes of a media upload (`POST {api}/media`): a clip, its poster and the form. The clip setting stops at what this carries (49 MB at the default) |
 | `AI_DAILY_CALL_LIMIT` | `20` | Actual AI provider calls per UTC day, across purposes |
 | `OAUTH_CLIENT_LIMIT` | `100` | Anonymous clients plus live registration claims |
 

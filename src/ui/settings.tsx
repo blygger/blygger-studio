@@ -132,6 +132,8 @@ export function SettingsPage() {
   );
 }
 function SettingsForm({ initial }: { initial: Settings }) {
+  // The most one upload can carry, from the server (50 MB upload limit → 49 MB of clip by default).
+  const clipCeiling = initial.videoClipMbCeiling ?? 7;
   const [form, setForm] = useState(() => {
     const copy = editable(initial);
     if (!copy.timezone)
@@ -461,20 +463,30 @@ function SettingsForm({ initial }: { initial: Settings }) {
       <section className="card" id="video-clips">
         <h3 className="card-h">video clips</h3>
         <p className="hint">
-          Short MP4 or WebM clips upload like images and play inline. The defaults keep a
-          blyg inside Cloudflare R2&apos;s free 10 GB; if you pay for more storage, raise them.
+          Short MP4 or WebM clips upload like images and play inline, stored in Cloudflare R2
+          beside your images.
         </p>
         <div className="field">
           <label htmlFor="video_clip_mb">Largest clip (MB)</label>
-          <input id="video_clip_mb" type="number" min={1} max={500} step={1} value={form.videoClipMb}
-            onChange={(event) => change('videoClipMb', Math.round(Number(event.target.value)) || 1)} />
-          <p className="hint">Above 7 MB, also raise the Worker&apos;s <code>API_BODY_LIMIT</code> (8 MB by default): no upload can be larger than it.</p>
+          <input id="video_clip_mb" type="number" min={1} max={clipCeiling} step={1} value={form.videoClipMb}
+            onChange={(event) => change('videoClipMb', Math.min(clipCeiling, Math.round(Number(event.target.value)) || 1))} />
+          <p className="hint">
+            Default 7 MB: a few seconds straight off a phone, about 20 seconds at 720p. Max {clipCeiling} MB,
+            the most one upload can carry. Larger clips fill the free storage sooner (see below). Use a video
+            service like YouTube for bigger videos, and link or embed them.
+          </p>
         </div>
         <div className="field">
           <label htmlFor="video_clips_max">Most clips</label>
           <input id="video_clips_max" type="number" min={0} max={100000} step={1} value={form.videoClipsMax}
             onChange={(event) => change('videoClipsMax', Math.max(0, Math.round(Number(event.target.value)) || 0))} />
-          <p className="hint">0 turns clip uploads off. Clips already published keep playing.</p>
+          <p className="hint">
+            Default 100: at the default 7 MB each, at most about 700 MB, well inside R2&apos;s free
+            10 GB, which every blyg and bucket on your Cloudflare account shares. Now up to about{' '}
+            {(form.videoClipMb * form.videoClipsMax / 1000).toFixed(1)} GB. Going higher can use up the
+            free storage, and Cloudflare bills what is over it. 0 turns clip uploads off; clips
+            already published keep playing.
+          </p>
         </div>
       </section>
       </section>

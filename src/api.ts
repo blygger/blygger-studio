@@ -1,4 +1,6 @@
 import { PRIVATE_SCOPE, getItemAs, hiddenOwnIds, privateItemHidden, seesPrivate, workingCopyHidden } from './private-access.ts';
+import { isJpeg, POSTER_MAX_BYTES, posterKey } from "./media-poster.ts";
+import { clipMbCeiling, mediaBodyLimit, MULTIPART_MARGIN } from "./clip-ceiling.ts";
 import { retainedMediaSql } from './media-retention.ts';
 import { httpsUrl, listSyndication, refuseSyndication, replaceSyndication, type SyndicationEntry } from './syndication.ts';
 import { assertCurrentRevision, assertItemRevision, ItemRevisionConflict } from './item-revision.ts';
@@ -56,7 +58,6 @@ import {
   QuotePlanChanged,
   type PlannedQuote,
 } from "./model.ts";
-import { securityLimit } from "./security-budgets.ts";
 import { mentionFetchFor } from "./mentions/http.ts";
 import { drainOutbound, enqueueForVersion } from "./mentions/send.ts";
 import { checkForkTarget, resolveForkSource } from "./fork.ts";
@@ -111,7 +112,6 @@ const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
  * a blyg to about 700 MB of R2's 10 GB. An operator who pays raises both, and
  * the body limit with them. This client's policy, not the protocol's.
  */
-const MULTIPART_MARGIN = 64 * 1024;
 /** A clip's type, read from its bytes: an ISO BMFF `ftyp` box (MP4), or EBML's magic (WebM). Null when they say neither. */
 export function sniffVideo(bytes: Uint8Array): "video/mp4" | "video/webm" | null {
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") return "video/mp4";
@@ -878,14 +878,19 @@ const uploadMediaOperation = async (context: OperationContext, input: OperationI
   const ext = MEDIA_TYPES[file.mime];
   if (!ext) return failure('unsupported-media', { error: `unsupported type ${file.mime || "(none)"}; allowed: png/jpg/gif/webp/svg/mp4/webm` });
   const video = file.mime.startsWith("video/");
+  // A clip's poster frame (session 106): a small JPEG stored beside it, never alone.
+  const poster = media?.poster;
+  if (poster && !video) return failure('invalid-input', { error: "a poster goes with a video clip only" });
+  if (poster && (poster.mime !== "image/jpeg" || !isJpeg(poster.bytes))) return failure('unsupported-media', { error: "the poster must be a JPEG" });
+  if (poster && poster.bytes.byteLength > POSTER_MAX_BYTES) return failure('too-large', { error: `the poster is over ${POSTER_MAX_BYTES / 1024} KB` });
   let videoMax = 0;
   if (video) {
     // Served as its declared type with nosniff, so the declared type must be what the bytes are.
-    if (sniffVideo(new Uint8Array(file.bytes.slice(0, 16))) !== file.mime) return failure('unsupported-media', { error: `the file is not a ${ext.toUpperCase()} video` });
+    if (sniffVideo(new Uint8Array(file.bytes.slice(0, 16))) !== file.mime) return failure('unsupported-media', { error: `the file is not ${ext === "mp4" ? "an MP4" : "a WebM"} video` });
     // The setting, unless the body limit is lower: then the body limit is what an upload can carry.
     const settings = await getSettings(context.env.DB);
-    const cap = Math.min(settings.video_clip_mb * 1024 * 1024, securityLimit(context.env.API_BODY_LIMIT, 8 * 1024 * 1024) - MULTIPART_MARGIN);
-    if (file.bytes.byteLength > cap) return failure('too-large', { error: `a clip may be at most ${(cap / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB` });
+    const cap = Math.min(settings.video_clip_mb * 1024 * 1024, mediaBodyLimit(context.env.MEDIA_BODY_LIMIT) - MULTIPART_MARGIN);
+    if (file.bytes.byteLength + (poster?.bytes.byteLength ?? 0) > cap) return failure('too-large', { error: `a clip may be at most ${(cap / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB` });
     videoMax = settings.video_clips_max;
   } else if (file.bytes.byteLength > MEDIA_MAX_BYTES) return failure('too-large', { error: "file exceeds 5 MB" });
   const itemId = media?.itemId;
@@ -911,7 +916,11 @@ const uploadMediaOperation = async (context: OperationContext, input: OperationI
     if ((clips?.n ?? 0) >= videoMax) return failure('too-large', { error: videoMax === 0 ? "video clips are turned off in Settings" : `this blyg holds at most ${videoMax} clips; remove one, or raise the limit in Settings` });
   }
   const id = newMediaId();
-  const r2Key = `media/${id}/${sha256}.${ext}`;
+  const r2Key = `media/${id}/${sha256}${poster ? ".p" : ""}.${ext}`;
+  // The poster first: a clip whose key says it has one is never stored without it.
+  const stillKey = poster ? posterKey(r2Key) : null;
+  if (stillKey && poster) await context.env.MEDIA.put(stillKey, poster.bytes, { httpMetadata: { contentType: "image/jpeg" } });
+  const removeStored = () => Promise.all([context.env.MEDIA.delete(r2Key), stillKey ? context.env.MEDIA.delete(stillKey) : null]);
   await context.env.MEDIA.put(r2Key, bytes, { httpMetadata: { contentType: file.mime } });
   const alt = media?.alt;
   let row;
@@ -921,11 +930,11 @@ const uploadMediaOperation = async (context: OperationContext, input: OperationI
       alt: typeof alt === "string" ? alt : null, inline,
     }, context.access !== null && !context.access.scope.includes('owner:publish'), sha256, item?.revision);
   } catch (error) {
-    await context.env.MEDIA.delete(r2Key);
+    await removeStored();
     throw error;
   }
   if (!row) {
-    await context.env.MEDIA.delete(r2Key);
+    await removeStored();
     return failure('forbidden', { error: 'owner:publish required to attach media to a published item' }, ['owner:draft', 'owner:publish']);
   }
   return created({ id: row.id, url: mediaUrl(row.r2_key, deploymentUrls(context.url, context.env).publicBase), mime: row.mime, ...(item ? { revision: item.revision + 1 } : {}) }, `${deploymentPaths(context.env.MOUNT).publicBase}/${row.r2_key}`);
@@ -964,7 +973,10 @@ const deleteMediaOperation = async (context: OperationContext, input: OperationI
     return failure('conflict', { error: 'media changed; reload and try again' });
   }
   const outcome = committed[0].meta.changes ? 'deleted' : 'detached';
-  if (outcome === 'deleted') await context.env.MEDIA.delete(row.r2_key);
+  if (outcome === 'deleted') {
+    const still = posterKey(row.r2_key);
+    await Promise.all([context.env.MEDIA.delete(row.r2_key), still ? context.env.MEDIA.delete(still) : null]);
+  }
   return success({ ok: true, outcome, ...(item ? { revision: item.revision + 1 } : {}) });
 };
 
@@ -1026,7 +1038,9 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
   for (const [key, bounds] of [["video_clip_mb", VIDEO_CLIP_MB], ["video_clips_max", VIDEO_CLIPS_MAX]] as const) {
     const value = body[key];
     if (value === undefined) continue;
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < bounds.min || value > bounds.max) return failure('invalid-input', { error: `${key === "video_clip_mb" ? "videoClipMb" : "videoClipsMax"} must be a whole number from ${bounds.min} to ${bounds.max}` });
+    // A clip must fit in one upload request, so its setting stops at what the body limit carries.
+    const max = key === "video_clip_mb" ? clipMbCeiling(context.env.MEDIA_BODY_LIMIT) : bounds.max;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < bounds.min || value > max) return failure('invalid-input', { error: `${key === "video_clip_mb" ? "videoClipMb" : "videoClipsMax"} must be a whole number from ${bounds.min} to ${max}` });
     patch[key] = String(value);
   }
   for (const key of ["accept_mentions", "update_check", "show_responses_default", "highlight_generated_default", "auto_change_notes", "change_category_in_note", "update_notice_ack", "links_collections", "links_opml", "links_blogroll", "social_avatar", "links_blygger_org", "links_blygger_com", "hopper_feeds", "bg_model_imported", "bg_flag_disagreement", "agentic_hidden"] as const) {
@@ -1162,7 +1176,7 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
   const saved = await getSettings(context.env.DB);
   // Turning the built-in digest on writes an edition now, not at the next quarter hour.
   if (patch.agentic_driver === "resident") context.defer(writeResidentDigest(context.env.DB, Date.now(), siteOrigin(saved, context.url, normalizeMount(context.env.MOUNT))));
-  return success(settingsResource(saved));
+  return success(settingsResource(saved, context.env.MEDIA_BODY_LIMIT));
 };
 
 const contactInput = (body: { handle?: string; url?: string }) => {

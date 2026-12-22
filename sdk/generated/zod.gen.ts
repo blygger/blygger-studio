@@ -230,6 +230,7 @@ export const zSettings = z.object({
         z.literal(250)
     ]),
     videoClipMb: z.int().gte(1).lte(500),
+    videoClipMbCeiling: z.int().gte(1).optional(),
     videoClipsMax: z.int().gte(0).lte(100000),
     agenticTitle: z.string(),
     readerMarkRead: z.enum([
@@ -1552,7 +1553,8 @@ export const zUploadMediaBody = z.object({
     itemId: z.string().optional(),
     expectedRevision: z.number().optional(),
     alt: z.string().optional(),
-    inline: z.enum(['true', 'false']).optional()
+    inline: z.enum(['true', 'false']).optional(),
+    poster: z.string().optional()
 }).strict();
 
 export const zUploadMediaResponse = z.union([

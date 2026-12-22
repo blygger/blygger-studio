@@ -610,3 +610,19 @@ main.login .btn { width: 100%; }
 .signal-target math { display: inline; }
 /* More / less like this: line arrows have nothing to fill, so pressed also thickens the stroke. */
 .act.thumb[aria-pressed=true] .ico { stroke-width: 2.5; }
+
+/* A clip in a one-line or excerpt surface (session 106) is a still the size its image
+   would be, not a player: it sat at full size inside the row's button, and pressing play
+   opened the item. It shows its poster (or first frame); the row, not the clip, takes the
+   click. Images in the same places: authoring.css, picker.css, search.css, reading.css. */
+:is(.item-title, .item-excerpt, .tk-sources q, .signal-target, .edition-headline-text) video {
+  height: 1.2em; width: auto; vertical-align: middle; pointer-events: none; border-radius: 2px;
+}
+.edition-headline-text video { height: 1.6em; }
+:is(.picker-excerpt, .search-excerpt, .edition-excerpt, .in-response-to .irt-excerpt) video {
+  max-height: 4em; width: auto; max-width: 100%; pointer-events: none; border-radius: 4px;
+}
+:is(.item-title, .item-excerpt, .tk-sources q, .signal-target, .edition-headline-text,
+    .picker-excerpt, .search-excerpt, .edition-excerpt, .in-response-to .irt-excerpt) video::-webkit-media-controls {
+  display: none !important;
+}

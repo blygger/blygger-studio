@@ -1,6 +1,7 @@
 import { statusError } from './api-error.ts';
 import { operationDefinitions } from './operations.ts';
 import { executeRest } from './operation-rest.ts';
+import { mediaBodyLimit } from './clip-ceiling.ts';
 import { bodyLimit } from 'hono/body-limit';
 import { securityLimit, admitApi, withWorkPrincipal } from './security-budgets.ts';
 import { matchedRoutes } from 'hono/route';
@@ -35,7 +36,9 @@ ownerApi.use('*', async (c, next) => {
   await next();
   c.header('Cache-Control', ['GET', 'HEAD'].includes(c.req.method) && [200, 304].includes(c.res.status) && c.res.headers.has('etag') ? 'private, no-cache' : 'no-store');
 });
-ownerApi.use('*', (c, next) => bodyLimit({ maxSize: securityLimit(c.env.API_BODY_LIMIT, 8 * 1024 * 1024), onError: c => c.json(statusError(413, 'request body exceeds byte limit'), 413) })(c, next));
+// A media upload carries a clip, so it gets its own, larger budget (session 106); every other write keeps API_BODY_LIMIT.
+const mediaUpload = (c: { req: { method: string; path: string } }) => c.req.method === 'POST' && /\/api\/media\/?$/.test(c.req.path);
+ownerApi.use('*', (c, next) => bodyLimit({ maxSize: mediaUpload(c) ? mediaBodyLimit(c.env.MEDIA_BODY_LIMIT) : securityLimit(c.env.API_BODY_LIMIT, 8 * 1024 * 1024), onError: c => c.json(statusError(413, 'request body exceeds byte limit'), 413) })(c, next));
 ownerApi.use("*", async (c, next) => {
   const origin = c.req.header('origin');
   const authorization = c.req.header('authorization');

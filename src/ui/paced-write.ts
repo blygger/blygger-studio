@@ -10,7 +10,7 @@ import type {
 const kind = z.enum(['fragment', 'thread']);
 export const draftWriteSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('save'), text: z.string(), kind: kind.optional() }),
-  z.object({ type: z.literal('upload'), file: z.instanceof(File), inline: z.boolean().optional() }),
+  z.object({ type: z.literal('upload'), file: z.instanceof(File), inline: z.boolean().optional(), poster: z.instanceof(File).optional() }),
   z.object({ type: z.literal('delete-media'), mediaId: z.string() }),
   z.object({ type: z.literal('refresh'), note: z.string() }),
   z.object({ type: z.literal('generate'), scope: z.number().int().nonnegative(), proceed: z.boolean().optional() }),
