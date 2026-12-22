@@ -67,8 +67,9 @@ videos at a video service. The default stays 7 MB, inside R2's free storage; the
 new read-only `videoClipMbCeiling` on the settings resource reports the ceiling.
 The notes under both fields explain the defaults (100 clips of 7 MB is about
 700 MB of R2's free 10 GB, which a Cloudflare account's blygs share) and warn
-that going higher can run past it. **A 50 MB upload is near a Worker's 128 MB of
-memory; it has been tested locally, not yet on a node.**
+that going higher can run past it. A 50 MB upload is near a Worker's 128 MB of
+memory: a 48 MB clip went up in about 8 seconds on blyg.blygger.org and played
+back by byte range.
 
 **Pinning a version with clips says what it keeps forever.** A pin promises to
 serve its version for good, clips included (spec §8 rule 4), so they can never be
