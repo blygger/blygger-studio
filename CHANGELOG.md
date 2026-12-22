@@ -46,6 +46,14 @@ before any of it is sent, instead of after the whole upload; an upload over the
 Worker's body limit no longer says "request body exceeds byte limit". A paste
 of text that happens to carry an unsupported file is still a text paste.
 
+**The clip size setting stops at what one upload can carry**: 7 MB at the
+Worker's default `API_BODY_LIMIT` of 8 MB, leaving room for the poster. Settings
+no longer accepts more (a larger stored value is served as 7), says so under the
+field, and points bigger videos at a video service. The new read-only
+`videoClipMbCeiling` on the settings resource reports it, and rises with
+`API_BODY_LIMIT`. The note under "Most clips" explains the default of 100
+(about 700 MB of R2's free 10 GB, which a Cloudflare account's blygs share).
+
 **Clips in one-line places are stills.** In the item list, search, the picker,
 Reading excerpts and signals, a clip drew as a full player inside the row (in
 the item list, inside its button). It is now a still the size an image is
@@ -58,7 +66,7 @@ the feed and its social card; now "test" or "test [video]", as images show
 "[image]". "the file is not an MP4 video" (was "a MP4"). The attach button says
 image or video.
 
-Private contract 7.9.0 (`poster` on `uploadMedia`), SDK 0.35.0. Migrations: none.
+Private contract 7.9.0 (`poster` on `uploadMedia`, `videoClipMbCeiling` on settings), SDK 0.35.0. Migrations: none.
 
 ## 0.81.0 — Short video clips; more / less like this; pick several in the picker
 
