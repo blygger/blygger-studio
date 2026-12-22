@@ -8,6 +8,7 @@ import markdownItSup from "markdown-it-sup";
 import { mathErrors as findMathErrors, mathPlugin } from "./math.ts";
 import { imageSizePlugin } from "./image-size.ts";
 import { taskListPlugin } from "./task-lists.ts";
+import { posterUrl } from "./media-poster.ts";
 
 // Safe mode: raw HTML in markdown is escaped, never passed through (§3).
 // Beyond CommonMark, tables and ~~strike~~: `^sup^`, `~sub~` (no spaces inside,
@@ -50,18 +51,27 @@ function isVideoUrl(src: string) {
     return false;
   }
 }
+/**
+ * A clip draws as a player that loads nothing until asked, with a link to the
+ * file inside: the one thing a reader that can't play it (or unwraps <video>)
+ * shows. A studio clip uploaded with a poster names it (session 106): the frame
+ * chosen at upload, not a blank first one. `src` is already normalized and
+ * validated by the parser, as an <img> src is.
+ */
+export function clipPlayer(src: string, alt: string, width: string | null, height: string | null): string {
+  const esc = md.utils.escapeHtml;
+  const size = [width, height].map((value, i) => (value && /^\d+$/.test(value) ? ` ${i ? "height" : "width"}="${value}"` : "")).join("");
+  const href = esc(src);
+  const still = posterUrl(src);
+  const poster = still === null ? "" : ` poster="${esc(still)}"`;
+  return `<video src="${href}"${poster} controls preload="metadata" playsinline${size}><a href="${href}">${esc(alt || "video")}</a></video>`;
+}
 md.renderer.rules.image = (tokens, idx, options, _env, self) => {
   const token = tokens[idx];
   const alt = altText((token.children ?? []) as unknown as InlineToken[]);
   const src = String(token.attrGet("src") ?? "");
-  // A clip draws as a player that loads nothing until asked, with a link to the
-  // file inside: the one thing a reader that can't play it (or unwraps <video>) shows.
-  if (isVideoUrl(src)) {
-    const esc = md.utils.escapeHtml;
-    const size = ["width", "height"].map((name) => token.attrGet(name)).map((value, i) => (value && /^\d+$/.test(String(value)) ? ` ${i ? "height" : "width"}="${value}"` : "")).join("");
-    const href = esc(src); // already normalized and validated by the parser, as an <img> src is
-    return `<video src="${href}" controls preload="metadata" playsinline${size}><a href="${href}">${esc(alt || "video")}</a></video>`;
-  }
+  const attr = (name: string) => (token.attrGet(name) === null ? null : String(token.attrGet(name)));
+  if (isVideoUrl(src)) return clipPlayer(src, alt, attr("width"), attr("height"));
   token.attrSet("alt", alt);
   return self.renderToken(tokens, idx, options);
 };
@@ -143,10 +153,22 @@ function replaceElements(html: string, names: string[], bounded: boolean, replac
   return out + html.slice(from);
 }
 const withoutScripts = (html: string) => replaceElements(html, ["script", "style"], false, () => " ");
+/**
+ * A clip as excerpt text (session 106): its fallback link is for readers that
+ * cannot play it, not words of the post, so a post reading "test" with a clip
+ * is titled "test", not "test video". `mark` names it as markPlain names an image.
+ */
+const clipsAsText = (html: string, mark: boolean) =>
+  replaceElements(html, ["video"], true, (_, _open, inner) => {
+    if (!mark) return " ";
+    // Entities stay encoded: every caller decodes once, after (plainTextFromHtml).
+    const label = inner.replace(/<[^>]+>/g, "").trim();
+    return label && label !== "video" ? ` [video: ${label}] ` : " [video] ";
+  });
 
 /** Plain text of rendered markdown, for feed titles and excerpts. */
 export function plainText(contentMd: string): string {
-  const html = mathAsTex(md.render(contentMd));
+  const html = clipsAsText(mathAsTex(md.render(contentMd)), false);
   return html
     .replace(/<[^>]+>/g, " ")
     .replace(/&amp;/g, "&")
@@ -378,7 +400,7 @@ export function quoteLines(selection: string): string {
  */
 export function markPlain(html: string): string {
   const wrap = (mark: string) => (_: string, _tag: string, inner: string) => (inner.replace(/<[^>]+>/g, "").trim() ? `${mark}${inner}${mark}` : inner);
-  return html
+  return clipsAsText(html, true)
     .replace(/<(s|del|strike)\b[^>]*>([\s\S]*?)<\/\1>/gi, wrap("~~"))
     .replace(/<(sup)\b[^>]*>([\s\S]*?)<\/\1>/gi, wrap("^"))
     .replace(/<(sub)\b[^>]*>([\s\S]*?)<\/\1>/gi, wrap("~"))

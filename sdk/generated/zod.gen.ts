@@ -1552,7 +1552,8 @@ export const zUploadMediaBody = z.object({
     itemId: z.string().optional(),
     expectedRevision: z.number().optional(),
     alt: z.string().optional(),
-    inline: z.enum(['true', 'false']).optional()
+    inline: z.enum(['true', 'false']).optional(),
+    poster: z.string().optional()
 }).strict();
 
 export const zUploadMediaResponse = z.union([

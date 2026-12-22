@@ -80,6 +80,7 @@ export const workerOracleProperties = [
   "media-visibility-security",
   "media-byte-range",
   "media-inert",
+  "clip-poster",
   "private-items-public-surface",
   "private-items-raise-to-public",
   "private-items-publish-block",
@@ -168,6 +169,7 @@ export const workerOracleProperties = [
 ] as const;
 
 export const studioOracleProperties = [
+  "upload-plan",
   "mutant-project-type-validity",
   "allowed-observation-classification",
   "allowed-observation-input-shapes",

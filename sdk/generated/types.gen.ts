@@ -3145,6 +3145,10 @@ export type UploadMediaData = {
         expectedRevision?: number;
         alt?: string;
         inline?: 'true' | 'false';
+        /**
+         * A clip's poster frame, a JPEG of at most 256 KB, stored beside the clip and shown before it plays. Video only.
+         */
+        poster?: Blob | File;
     };
     path?: never;
     query?: never;

@@ -11,6 +11,8 @@ export interface MediaInput {
   expectedRevision?: number;
   alt?: string;
   inline?: boolean;
+  /** A clip's poster frame (REST multipart only). */
+  poster?: { bytes: Uint8Array<ArrayBuffer>; mime: string };
 }
 export interface OperationInput {
   path: Record<string, string>;

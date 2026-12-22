@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Blygger Studio API",
-    "version": "7.8.0",
+    "version": "7.9.0",
     "description": "Private authoring and reading API. Protocol files remain a separate public interface."
   },
   "servers": [
@@ -9008,6 +9008,11 @@
                       "true",
                       "false"
                     ]
+                  },
+                  "poster": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "A clip's poster frame, a JPEG of at most 256 KB, stored beside the clip and shown before it plays. Video only."
                   }
                 },
                 "required": [
