@@ -131,6 +131,37 @@ export function SettingsPage() {
     </>
   );
 }
+/**
+ * A whole number between min and max that can be edited freely (session 106: clamping on every
+ * keystroke turned an emptied field back into its minimum, so the first digit could not be
+ * replaced). What is typed stays as typed; a value in range is passed on at once, and leaving
+ * the field clamps it and shows the value kept.
+ */
+function WholeNumberInput({ id, min, max, value, onValue }: { id: string; min: number; max: number; value: number; onValue: (value: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setText(String(value));
+  }, [value]);
+  const parsed = (raw: string) => (/^\d+$/.test(raw.trim()) ? Number(raw.trim()) : null);
+  return (
+    <input id={id} type="number" inputMode="numeric" min={min} max={max} step={1} value={text}
+      onFocus={() => { editing.current = true; }}
+      onChange={(event) => {
+        setText(event.target.value);
+        const next = parsed(event.target.value);
+        if (next !== null && next >= min && next <= max) onValue(next);
+      }}
+      onBlur={() => {
+        editing.current = false;
+        const next = parsed(text);
+        const kept = next === null ? value : Math.min(max, Math.max(min, next));
+        onValue(kept);
+        setText(String(kept));
+      }} />
+  );
+}
+
 function SettingsForm({ initial }: { initial: Settings }) {
   // The most one upload can carry, from the server (50 MB upload limit → 49 MB of clip by default).
   const clipCeiling = initial.videoClipMbCeiling ?? 7;
@@ -468,8 +499,8 @@ function SettingsForm({ initial }: { initial: Settings }) {
         </p>
         <div className="field">
           <label htmlFor="video_clip_mb">Largest clip (MB)</label>
-          <input id="video_clip_mb" type="number" min={1} max={clipCeiling} step={1} value={form.videoClipMb}
-            onChange={(event) => change('videoClipMb', Math.min(clipCeiling, Math.round(Number(event.target.value)) || 1))} />
+          <WholeNumberInput id="video_clip_mb" min={1} max={clipCeiling} value={form.videoClipMb}
+            onValue={(value) => change('videoClipMb', value)} />
           <p className="hint">
             Default 7 MB: a few seconds straight off a phone, about 20 seconds at 720p. Max {clipCeiling} MB,
             the most one upload can carry. Larger clips fill the free storage sooner (see below). Use a video
@@ -478,8 +509,8 @@ function SettingsForm({ initial }: { initial: Settings }) {
         </div>
         <div className="field">
           <label htmlFor="video_clips_max">Most clips</label>
-          <input id="video_clips_max" type="number" min={0} max={100000} step={1} value={form.videoClipsMax}
-            onChange={(event) => change('videoClipsMax', Math.max(0, Math.round(Number(event.target.value)) || 0))} />
+          <WholeNumberInput id="video_clips_max" min={0} max={100000} value={form.videoClipsMax}
+            onValue={(value) => change('videoClipsMax', value)} />
           <p className="hint">
             Default 100: at the default 7 MB each, at most about 700 MB, well inside R2&apos;s free
             10 GB, which every blyg and bucket on your Cloudflare account shares. Now up to about{' '}

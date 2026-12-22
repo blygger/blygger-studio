@@ -16,7 +16,7 @@ import { POSTER_MAX_BYTES } from '../media-poster.ts';
 const SHARES = [0.1, 0.25, 0.5];
 /** The poster's longest side, in pixels: player size, not the clip's. */
 const MAX_SIDE = 960;
-const STEP_MS = 4000;
+const STEP_MS = 8000;
 
 /** Spread of brightness over a coarse grid: 0 for a flat frame, higher for one with detail. */
 export function frameDetail(pixels: Uint8ClampedArray): number {
@@ -62,7 +62,13 @@ export async function pickPoster(clip: File): Promise<Blob | null> {
   try {
     const loaded = once(video, 'loadeddata');
     video.src = url;
+    // iPad and iPhone Safari load no frame of a video that has not played, whatever preload says
+    // (session 106: a clip from an iPad went up with no poster). A muted inline video may play
+    // without a tap, so start one to make the first frame load, and pause before taking stills.
+    const playing = video.play().catch(() => undefined);
     await loaded;
+    await playing;
+    video.pause();
     const { videoWidth: w, videoHeight: h } = video;
     if (!w || !h) return null;
     const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;

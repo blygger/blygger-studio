@@ -684,6 +684,7 @@ function useUpload(
   textarea: React.RefObject<HTMLTextAreaElement | null>,
   setText: (text: string) => void,
   write: ReturnType<typeof createDraftAction>,
+  failed?: (remaining: string) => Promise<void>,
 ) {
   const input = useRef<HTMLInputElement>(null);
   const action = useAction();
@@ -716,7 +717,10 @@ function useUpload(
     } catch (error) {
       const now = current();
       const i = now.indexOf(token);
-      if (i >= 0) setText(now.slice(0, i) + now.slice(i + token.length));
+      const remaining = i >= 0 ? now.slice(0, i) + now.slice(i + token.length) : now;
+      if (i >= 0) setText(remaining);
+      // The caller settles what the failure leaves behind (the composer: a draft made only for it).
+      await failed?.(remaining).catch(() => undefined);
       throw error;
     }
   };
@@ -1160,7 +1164,27 @@ export function Compose({ q }: { q?: string } = {}) {
     setText(next);
     setSaved(false);
   };
-  const upload = useUpload(save, input, change, write);
+  // An upload from an empty composer first saves a draft to attach to. If the upload then fails,
+  // that draft holds nothing but the placeholder autosave stored while it ran, and autosave never
+  // stores empty text, so it stayed as a draft reading "uploading…" (session 106, an iPad clip
+  // refused as too big). A draft made for a failed upload into an empty composer is deleted.
+  const madeForUpload = useRef(false);
+  const uploadTarget = async () => {
+    const had = current.current.id;
+    const savedId = await save();
+    madeForUpload.current = !had && !!savedId;
+    return savedId;
+  };
+  const uploadFailed = async (remaining: string) => {
+    if (!madeForUpload.current || remaining.trim() || !current.current.id) return;
+    madeForUpload.current = false;
+    await write({ type: 'delete' });
+    setId(undefined);
+    current.current.id = undefined;
+    setDraftKey((key) => key + 1);
+    setSaved(false);
+  };
+  const upload = useUpload(uploadTarget, input, change, write, uploadFailed);
   const tools = useTextTools(input, change);
   const setKindTo = (value: Kind) => {
     setKind(value);

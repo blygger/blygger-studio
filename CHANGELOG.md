@@ -18,6 +18,28 @@ not have its own repo until session 26.
 
 ---
 
+## 0.82.2 — Clip settings edit freely; a refused upload leaves no draft; posters on iPad
+
+**The clip size and count fields can be retyped** (Venkat, session 106). They
+clamped on every keystroke, so deleting the only digit put 1 back (or 0 for the
+count) and a new number could not be typed. A field now takes what is typed,
+passes on any whole number in range at once, and clamps only when you leave it.
+
+**A refused upload from an empty composer leaves nothing behind.** Attaching to
+an empty composer saves a draft to attach to, and autosave stored the
+"uploading…" placeholder while the file went up. When the server refused the
+file (too big, on a slow iPad upload), the placeholder left the editor but
+autosave never stores empty text, so the draft stayed, reading "uploading…". A
+draft made only for a failed upload is now deleted; a draft with your own words
+keeps them, without the placeholder.
+
+**Clips from an iPad or iPhone get a poster.** Safari on iOS loads no frame of a
+video until it plays, so choosing a still timed out and the clip went up without
+one. The studio now starts a muted play to load the clip before choosing, and
+gives each step 8 seconds instead of 4. Untested on a device when released.
+
+**Migrations:** none. Contract and SDK unchanged.
+
 ## 0.82.1 — The update dot on more is a dot again
 
 **The flag on the *more* tab drew as a brown blot** (Venkat, session 106). The
