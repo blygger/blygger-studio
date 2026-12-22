@@ -46,13 +46,18 @@ before any of it is sent, instead of after the whole upload; an upload over the
 Worker's body limit no longer says "request body exceeds byte limit". A paste
 of text that happens to carry an unsupported file is still a text paste.
 
-**The clip size setting stops at what one upload can carry**: 7 MB at the
-Worker's default `API_BODY_LIMIT` of 8 MB, leaving room for the poster. Settings
-no longer accepts more (a larger stored value is served as 7), says so under the
-field, and points bigger videos at a video service. The new read-only
-`videoClipMbCeiling` on the settings resource reports it, and rises with
-`API_BODY_LIMIT`. The note under "Most clips" explains the default of 100
-(about 700 MB of R2's free 10 GB, which a Cloudflare account's blygs share).
+**Uploads take up to 50 MB, and the clip setting stops at that.** A media upload
+(`POST {api}/media`) now has its own body limit, `MEDIA_BODY_LIMIT`, 50 MB by
+default; every other write keeps `API_BODY_LIMIT` (8 MB), so the security budget
+for JSON writes is unchanged. The clip size setting can go up to what one upload
+carries, 49 MB at the default (room for the poster), and no further: Settings
+refuses more, serves a larger stored value as the ceiling, and points bigger
+videos at a video service. The default stays 7 MB, inside R2's free storage; the
+new read-only `videoClipMbCeiling` on the settings resource reports the ceiling.
+The notes under both fields explain the defaults (100 clips of 7 MB is about
+700 MB of R2's free 10 GB, which a Cloudflare account's blygs share) and warn
+that going higher can run past it. **A 50 MB upload is near a Worker's 128 MB of
+memory; it has been tested locally, not yet on a node.**
 
 **Clips in one-line places are stills.** In the item list, search, the picker,
 Reading excerpts and signals, a clip drew as a full player inside the row (in

@@ -132,7 +132,7 @@ export function SettingsPage() {
   );
 }
 function SettingsForm({ initial }: { initial: Settings }) {
-  // The most one upload can carry, from the server (8 MB body limit → 7 MB of clip by default).
+  // The most one upload can carry, from the server (50 MB upload limit → 49 MB of clip by default).
   const clipCeiling = initial.videoClipMbCeiling ?? 7;
   const [form, setForm] = useState(() => {
     const copy = editable(initial);
@@ -470,15 +470,20 @@ function SettingsForm({ initial }: { initial: Settings }) {
           <label htmlFor="video_clip_mb">Largest clip (MB)</label>
           <input id="video_clip_mb" type="number" min={1} max={clipCeiling} step={1} value={form.videoClipMb}
             onChange={(event) => change('videoClipMb', Math.min(clipCeiling, Math.round(Number(event.target.value)) || 1))} />
-          <p className="hint">Max {clipCeiling} MB, the most one upload can carry. Use a video service like YouTube for bigger videos, and link or embed them.</p>
+          <p className="hint">
+            Default 7 MB: a few seconds straight off a phone, about 20 seconds at 720p. Max {clipCeiling} MB,
+            the most one upload can carry. Larger clips fill the free storage sooner (see below). Use a video
+            service like YouTube for bigger videos, and link or embed them.
+          </p>
         </div>
         <div className="field">
           <label htmlFor="video_clips_max">Most clips</label>
           <input id="video_clips_max" type="number" min={0} max={100000} step={1} value={form.videoClipsMax}
             onChange={(event) => change('videoClipsMax', Math.max(0, Math.round(Number(event.target.value)) || 0))} />
           <p className="hint">
-            Default 100: at {clipCeiling} MB each, at most about {clipCeiling * 100 >= 1000 ? `${(clipCeiling * 100 / 1000).toFixed(1)} GB` : `${clipCeiling * 100} MB`}, well inside R2&apos;s free 10 GB, which
-            every blyg and bucket on your Cloudflare account shares. Going higher can use up the
+            Default 100: at the default 7 MB each, at most about 700 MB, well inside R2&apos;s free
+            10 GB, which every blyg and bucket on your Cloudflare account shares. Now up to about{' '}
+            {(form.videoClipMb * form.videoClipsMax / 1000).toFixed(1)} GB. Going higher can use up the
             free storage, and Cloudflare bills what is over it. 0 turns clip uploads off; clips
             already published keep playing.
           </p>

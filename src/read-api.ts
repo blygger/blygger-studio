@@ -130,7 +130,7 @@ const listPrivateVersionsOperation = async (context: OperationContext, input: Op
     project: rows => rows.map(row => ({ itemId: row.item_id, version: row.version, contentMd: row.content_md, contentHtml: row.content_html, publishedAt: row.published_at, note: row.note })),
   }));
 };
-const getSettingsOperation = async (context: OperationContext, input: OperationInput) => success(settingsResource(await getSettings(context.env.DB), context.env.API_BODY_LIMIT));
+const getSettingsOperation = async (context: OperationContext, input: OperationInput) => success(settingsResource(await getSettings(context.env.DB), context.env.MEDIA_BODY_LIMIT));
 const listSubscriptionsOperation = async (context: OperationContext, input: OperationInput) => success(await cursorPage<SubscriptionRow, ReturnType<typeof subscriptionResource>>(context.env.DB, input.query, {
   name: 'subscriptions', domains: ['subscriptions'], sql: 'SELECT * FROM subscriptions',
   order: [{ column: 'created', direction: 'asc' }, { column: 'id', direction: 'asc' }], project: rows => rows.map(subscriptionResource),

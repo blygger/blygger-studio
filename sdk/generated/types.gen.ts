@@ -224,7 +224,7 @@ export type Settings = {
      */
     videoClipMb: number;
     /**
-     * Read-only: the largest videoClipMb this node accepts. A clip goes up in one request, which the Worker's API_BODY_LIMIT (8 MB by default) bounds, with room for its poster: 7 MB at the default. Larger videos belong on a video service.
+     * Read-only: the largest videoClipMb this node accepts. A clip goes up in one request, which the Worker's MEDIA_BODY_LIMIT (50 MB by default) bounds, with room for its poster: 49 MB at the default. Larger videos belong on a video service.
      */
     videoClipMbCeiling?: number;
     /**

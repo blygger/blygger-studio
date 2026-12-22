@@ -6,8 +6,8 @@ import { clipMbCeiling } from "./clip-ceiling.ts";
 import { settingDefaults } from "./model.ts";
 import type { Settings } from "./types.ts";
 
-export function settingsResource(settings: Settings, apiBodyLimit: string | undefined) {
-  const ceiling = clipMbCeiling(apiBodyLimit);
+export function settingsResource(settings: Settings, mediaBodyLimit: string | undefined) {
+  const ceiling = clipMbCeiling(mediaBodyLimit);
   const { setup: _setup, update_notice_ack: _ack, discover_seen_at: _seen, setup_seen_version: _version, extensions: _extensions, ...defaults } = settingDefaults(settings.site_url);
   return SettingsSchema.parse({
     ...settingsFields(settings as unknown as Record<string, unknown>),
