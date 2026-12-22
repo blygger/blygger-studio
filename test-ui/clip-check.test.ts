@@ -64,7 +64,7 @@ test('planUpload sends images and clips, renames an H.264 .mov, and names every 
   expect(await refused(new File([movie(track('vide', 'hvc1'))], 'IMG_0043.MOV', { type: 'video/quicktime' }))).toMatch(/^IMG_0043\.MOV is HEVC .*Most Compatible/);
   expect(await refused(new File([movie(track('soun', 'mp4a'))], 'voice.mov', { type: 'video/quicktime' }))).toMatch(/^voice\.mov is a QuickTime file whose video the studio can't read/);
   expect(await refused(new File([bytes(1)], 'notes.pdf', { type: 'application/pdf' }))).toMatch(/^notes\.pdf can't be attached \(application\/pdf\)/);
-  expect(await refused(new File([new Uint8Array(3 * 1024 * 1024)], 'long.mp4', { type: 'video/mp4' }), 2)).toBe('long.mp4 is 3 MB; clips may be at most 2 MB. Trim it, or raise the limit in Settings → General → video clips.');
+  expect(await refused(new File([new Uint8Array(3 * 1024 * 1024)], 'long.mp4', { type: 'video/mp4' }), 2)).toBe('long.mp4 is 3 MB; clips may be at most 2 MB. Trim it, or put it on a video service like YouTube and link to it.');
   expect(await refused(new File([bytes(0)], 'c.webm', { type: 'video/webm' }), 7, 0)).toMatch(/turned off in Settings/);
 });
 

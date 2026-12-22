@@ -1,5 +1,6 @@
 import { PRIVATE_SCOPE, getItemAs, hiddenOwnIds, privateItemHidden, seesPrivate, workingCopyHidden } from './private-access.ts';
 import { isJpeg, POSTER_MAX_BYTES, posterKey } from "./media-poster.ts";
+import { bodyLimit, clipMbCeiling, MULTIPART_MARGIN } from "./clip-ceiling.ts";
 import { retainedMediaSql } from './media-retention.ts';
 import { httpsUrl, listSyndication, refuseSyndication, replaceSyndication, type SyndicationEntry } from './syndication.ts';
 import { assertCurrentRevision, assertItemRevision, ItemRevisionConflict } from './item-revision.ts';
@@ -57,7 +58,6 @@ import {
   QuotePlanChanged,
   type PlannedQuote,
 } from "./model.ts";
-import { securityLimit } from "./security-budgets.ts";
 import { mentionFetchFor } from "./mentions/http.ts";
 import { drainOutbound, enqueueForVersion } from "./mentions/send.ts";
 import { checkForkTarget, resolveForkSource } from "./fork.ts";
@@ -112,7 +112,6 @@ const MEDIA_MAX_BYTES = 5 * 1024 * 1024;
  * a blyg to about 700 MB of R2's 10 GB. An operator who pays raises both, and
  * the body limit with them. This client's policy, not the protocol's.
  */
-const MULTIPART_MARGIN = 64 * 1024;
 /** A clip's type, read from its bytes: an ISO BMFF `ftyp` box (MP4), or EBML's magic (WebM). Null when they say neither. */
 export function sniffVideo(bytes: Uint8Array): "video/mp4" | "video/webm" | null {
   if (bytes.length >= 12 && String.fromCharCode(...bytes.subarray(4, 8)) === "ftyp") return "video/mp4";
@@ -890,7 +889,7 @@ const uploadMediaOperation = async (context: OperationContext, input: OperationI
     if (sniffVideo(new Uint8Array(file.bytes.slice(0, 16))) !== file.mime) return failure('unsupported-media', { error: `the file is not ${ext === "mp4" ? "an MP4" : "a WebM"} video` });
     // The setting, unless the body limit is lower: then the body limit is what an upload can carry.
     const settings = await getSettings(context.env.DB);
-    const cap = Math.min(settings.video_clip_mb * 1024 * 1024, securityLimit(context.env.API_BODY_LIMIT, 8 * 1024 * 1024) - MULTIPART_MARGIN);
+    const cap = Math.min(settings.video_clip_mb * 1024 * 1024, bodyLimit(context.env.API_BODY_LIMIT) - MULTIPART_MARGIN);
     if (file.bytes.byteLength + (poster?.bytes.byteLength ?? 0) > cap) return failure('too-large', { error: `a clip may be at most ${(cap / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB` });
     videoMax = settings.video_clips_max;
   } else if (file.bytes.byteLength > MEDIA_MAX_BYTES) return failure('too-large', { error: "file exceeds 5 MB" });
@@ -1039,7 +1038,9 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
   for (const [key, bounds] of [["video_clip_mb", VIDEO_CLIP_MB], ["video_clips_max", VIDEO_CLIPS_MAX]] as const) {
     const value = body[key];
     if (value === undefined) continue;
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < bounds.min || value > bounds.max) return failure('invalid-input', { error: `${key === "video_clip_mb" ? "videoClipMb" : "videoClipsMax"} must be a whole number from ${bounds.min} to ${bounds.max}` });
+    // A clip must fit in one upload request, so its setting stops at what the body limit carries.
+    const max = key === "video_clip_mb" ? clipMbCeiling(context.env.API_BODY_LIMIT) : bounds.max;
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < bounds.min || value > max) return failure('invalid-input', { error: `${key === "video_clip_mb" ? "videoClipMb" : "videoClipsMax"} must be a whole number from ${bounds.min} to ${max}` });
     patch[key] = String(value);
   }
   for (const key of ["accept_mentions", "update_check", "show_responses_default", "highlight_generated_default", "auto_change_notes", "change_category_in_note", "update_notice_ack", "links_collections", "links_opml", "links_blogroll", "social_avatar", "links_blygger_org", "links_blygger_com", "hopper_feeds", "bg_model_imported", "bg_flag_disagreement", "agentic_hidden"] as const) {
@@ -1175,7 +1176,7 @@ const updateSettingsOperation = async (context: OperationContext, input: Operati
   const saved = await getSettings(context.env.DB);
   // Turning the built-in digest on writes an edition now, not at the next quarter hour.
   if (patch.agentic_driver === "resident") context.defer(writeResidentDigest(context.env.DB, Date.now(), siteOrigin(saved, context.url, normalizeMount(context.env.MOUNT))));
-  return success(settingsResource(saved));
+  return success(settingsResource(saved, context.env.API_BODY_LIMIT));
 };
 
 const contactInput = (body: { handle?: string; url?: string }) => {

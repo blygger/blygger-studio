@@ -32,7 +32,7 @@ export const ItemCreateSchema = z.union([
   z.object({ mode: z.literal("fork"), source: ref }).strict(),
   z.object({ mode: z.literal("response"), source: z.object({ subscriptionId: z.string().min(1), remoteId: z.string().min(1) }).strict(), selection: z.string().optional() }).strict(),
 ]);
-const settingsBody = SettingsSchema.omit({ defaults: true, feedOrders: true }).partial().extend({ backgroundRules: BackgroundRulesPatchSchema.optional() }).strict();
+const settingsBody = SettingsSchema.omit({ defaults: true, feedOrders: true, videoClipMbCeiling: true }).partial().extend({ backgroundRules: BackgroundRulesPatchSchema.optional() }).strict();
 const condition = z.object({ expectedRevision: ItemRevisionSchema });
 const SyndicationSchema = z.object({
   entries: z.array(SyndicationEntrySchema).describe("Copies of the item on other networks, in the owner's order. Spec 0.4 §16.14: the publisher's claim, carried on the live item document only."),

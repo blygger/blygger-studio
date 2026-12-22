@@ -230,6 +230,7 @@ export const zSettings = z.object({
         z.literal(250)
     ]),
     videoClipMb: z.int().gte(1).lte(500),
+    videoClipMbCeiling: z.int().gte(1).optional(),
     videoClipsMax: z.int().gte(0).lte(100000),
     agenticTitle: z.string(),
     readerMarkRead: z.enum([

@@ -89,7 +89,7 @@ export async function planUpload(file: File, { clipMb, clipsMax }: { clipMb: num
   }
   if (clipsMax <= 0) return { send: false, message: `${label(file)} can't be attached: video clips are turned off in Settings.` };
   if (file.size > clipMb * 1024 * 1024) {
-    return { send: false, message: `${label(file)} is ${megabytes(file.size)} MB; clips may be at most ${clipMb} MB. Trim it, or raise the limit in Settings → General → video clips.` };
+    return { send: false, message: `${label(file)} is ${megabytes(file.size)} MB; clips may be at most ${clipMb} MB. Trim it, or put it on a video service like YouTube and link to it.` };
   }
   if (!quickTime) return { send: true, file };
   const codec = videoCodec(new Uint8Array(await file.arrayBuffer()));

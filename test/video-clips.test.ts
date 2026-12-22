@@ -1,7 +1,7 @@
 // Small video clips (ROADMAP row 190; Fable's ruling, session 102): upload by
 // bytes, serve byte ranges behind the same visibility check, draw as a player
 // with a fallback link, and redraw any <video> on the way in.
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { byteRange } from "../src/media-range.ts";
 import { sanitizeHtml } from "../src/importer/sanitize.ts";
@@ -154,8 +154,9 @@ describe("rendering and serving a clip", () => {
 
   it("the clip limits are settings: free-tier defaults, raised or lowered by the owner, bounded by the body limit", async () => {
     const cookie = await login();
-    const settings = async () => (await apiJson(cookie, "GET", "/blyg/api/settings")).json as { videoClipMb: number; videoClipsMax: number };
-    expect(await settings()).toMatchObject({ videoClipMb: 7, videoClipsMax: 100 });
+    const settings = async () => (await apiJson(cookie, "GET", "/blyg/api/settings")).json as { videoClipMb: number; videoClipsMax: number; videoClipMbCeiling: number };
+    // The ceiling is what one upload carries: 8 MB of body, less a poster and the form, in whole MB.
+    expect(await settings()).toMatchObject({ videoClipMb: 7, videoClipsMax: 100, videoClipMbCeiling: 7 });
     for (const bad of [{ videoClipMb: 0 }, { videoClipMb: 1.5 }, { videoClipsMax: -1 }, { videoClipMb: "9" }]) expect((await apiJson(cookie, "PATCH", "/blyg/api/settings", bad)).status).toBe(400);
     try {
       // Lowered: a 1 MB cap refuses a 2 MB clip.
@@ -165,8 +166,15 @@ describe("rendering and serving a clip", () => {
       const refused = await upload(cookie, new File([two], "two.mp4", { type: "video/mp4" }));
       expect(refused.status).toBe(413);
       expect(refused.json.message).toBe("a clip may be at most 1 MB");
-      // Raised past the body limit: the body limit is what applies, and the error says so.
-      expect((await apiJson(cookie, "PATCH", "/blyg/api/settings", { videoClipMb: 50 })).status).toBe(200);
+      // Never above the ceiling: a save past it is refused, and says how far it may go.
+      const past = await apiJson(cookie, "PATCH", "/blyg/api/settings", { videoClipMb: 8 });
+      expect(past.status).toBe(400);
+      expect(JSON.stringify(past.json)).toContain("videoClipMb must be a whole number from 1 to 7");
+      expect((await apiJson(cookie, "PATCH", "/blyg/api/settings", { videoClipMb: 7 })).status).toBe(200);
+      // A value stored before the ceiling (or under a larger body limit) is served as it applies.
+      await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('video_clip_mb', '50')").run();
+      expect(await settings()).toMatchObject({ videoClipMb: 7, videoClipMbCeiling: 7 });
+      // The upload itself still holds to the body limit, whatever is stored.
       const over = new Uint8Array(8 * 1024 * 1024 - 32 * 1024);
       over.set(MP4.subarray(0, 12));
       expect((await upload(cookie, new File([over], "over.mp4", { type: "video/mp4" }))).json.message).toBe("a clip may be at most 7.9 MB");
