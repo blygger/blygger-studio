@@ -43,7 +43,7 @@ test('the composer: icon tools keep their names and tooltips, compact actions, f
   await login(page);
   const tools = page.locator('.composer-tools');
   for (const [name, tip] of [
-    ['attach image', /^Upload an image and insert it at the cursor$/],
+    ['attach image or video', /^Upload an image or a short video clip and insert it at the cursor$/],
     ['link from clipboard', /^Read a URL from the clipboard/],
     ['scan text', /^Scan printed text/],
     ['[[ link an item', /^Link to an item/],
@@ -56,7 +56,7 @@ test('the composer: icon tools keep their names and tooltips, compact actions, f
     // Touch has no hover, and a button that says what it does needs no tooltip.
     if (!isMobile && tip) expect(await tooltipOf(page, button)).toMatch(tip);
   }
-  await expect(tools.getByRole('button', { name: 'attach image', exact: true }).locator('svg')).toHaveCount(1);
+  await expect(tools.getByRole('button', { name: 'attach image or video', exact: true }).locator('svg')).toHaveCount(1);
   await expect(tools.getByRole('button', { name: '[[ link an item', exact: true })).toHaveText('[[');
   await fits(page, '.composer-tools');
   // Compact ToggleGroup kind switch, compact buttons.

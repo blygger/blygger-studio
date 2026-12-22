@@ -722,13 +722,16 @@ function useUpload(
   };
   /**
    * Every file handed here is sent or named with the reason it was not (session 106: an
-   * iPad clip refused with no word). A paste is the one exception: a clipboard holding text
-   * and only files the studio does not take is a text paste, left to the textarea.
+   * iPad clip refused with no word). A paste is the exception: it counts only images and
+   * videos, and a clipboard holding text and none the studio takes is a text paste, left to
+   * the textarea.
    */
-  const uploadFiles = (files: Iterable<File>, at: { start: number; end: number }, paste = false) => {
-    const handed = [...files];
+  const uploadFiles = (files: Iterable<File>, at: { start: number; end: number }, paste?: { text: boolean }) => {
+    // A paste answers only for the images and videos on the clipboard: any other file (a
+    // text file copied in Finder) is not an upload, so the textarea keeps that paste.
+    const handed = paste ? [...files].filter((file) => mayUpload(file) || /^(image|video)\//.test(file.type)) : [...files];
     if (!handed.length) return false;
-    if (paste && !handed.some(mayUpload)) return false;
+    if (paste?.text && !handed.some(mayUpload)) return false;
     void action.run(async () => {
       const refused: string[] = [];
       for (const file of handed) {
@@ -776,7 +779,7 @@ function useUpload(
     },
     textareaProps: {
       onPaste: (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-        if (uploadFiles(event.clipboardData.files, caret(), Boolean(event.clipboardData.getData('text/plain')))) event.preventDefault();
+        if (uploadFiles(event.clipboardData.files, caret(), { text: Boolean(event.clipboardData.getData('text/plain')) })) event.preventDefault();
       },
       onDragOver: (event: React.DragEvent<HTMLTextAreaElement>) => {
         if ([...event.dataTransfer.items].some((i) => i.kind === 'file')) event.preventDefault();
