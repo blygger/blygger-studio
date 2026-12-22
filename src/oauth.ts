@@ -27,9 +27,11 @@ export async function credentialVersion(env: Env) {
 // An OAuth grant has no absolute deadline (studio#245). It lives while its
 // client keeps renewing it: each refresh token is good for REFRESH_IDLE_SECONDS
 // after it is issued, and a grant without offline_access ends with its one
-// access token. Its referenceId, `version.signedInSecond`, is the provider's
+// access token. Its referenceId, `version.s<signedInSecond>`, is the provider's
 // remembered-consent key, so consent is remembered within one sign-in; the
-// second is not a deadline. A manual token cannot be renewed, so its reference
+// second is not a deadline. The `s` keeps it apart from a pre-#245 reference,
+// `version.<deadlineSecond>`, still stored with old consents: a sign-in at an
+// old deadline's second must not find that consent. A manual token cannot be renewed, so its reference
 // carries its fixed end and a grant id: `version.end.grantId`. The native
 // provider session (30 days) is not a bound either: an offline_access refresh
 // token outlives it and drops the session id (provider 1.7.28).
@@ -37,18 +39,20 @@ const REFRESH_IDLE_SECONDS = 90 * 86400;
 const ACCESS_SECONDS = 3600, MANUAL_SECONDS = 30 * 86400;
 async function grantReference(env: Env, signedInAt: Date, manual = false) {
   const second = Math.floor(new Date(signedInAt).getTime() / 1000);
-  return await credentialVersion(env) + '.' + (manual ? second + MANUAL_SECONDS + '.' + crypto.randomUUID() : second);
+  return await credentialVersion(env) + '.' + (manual ? second + MANUAL_SECONDS + '.' + crypto.randomUUID() : 's' + second);
 }
 // Claims are made only when a token is minted, from a reference this file
 // wrote. A manual token is minted in the request that made its reference and
 // grant id, so it is neither past its end nor revoked yet; an OAuth end is
-// counted from now. Nothing is refused here: the token route re-verifies every
-// issued credential (verifyBearer: version, revocation, end) before a client
-// sees it, and every receipt does the same.
-function grantClaims(scopes: readonly string[], reference = '') {
-  const [credentialVersion, second, grantId] = reference.split('.');
+// counted from now. A reference from before revoke-all or a secret rotation is
+// refused here, before the provider rotates its refresh token: once rotated, a
+// second presentation would reach the provider's reuse handling, which ends
+// every grant of that client, the one approved after revoke-all included.
+async function grantClaims(env: Env, scopes: readonly string[], reference = '') {
+  const [version, second, grantId] = reference.split('.');
+  if (version !== await credentialVersion(env)) throw new APIError('BAD_REQUEST', { error: 'invalid_grant' });
   const grantExpires = grantId ? Number(second) : Math.floor(Date.now() / 1000) + (scopes.includes('offline_access') ? REFRESH_IDLE_SECONDS : ACCESS_SECONDS);
-  return { credentialVersion, grantExpires, ...(grantId ? { grantId } : {}) };
+  return { credentialVersion: version, grantExpires, ...(grantId ? { grantId } : {}) };
 }
 const manualBody = z.object({ clientId: z.string(), scope: z.array(z.enum(OWNER_SCOPES)).min(1), resource: z.enum(['api', 'mcp']) }).strict();
 const ownerSessionBody = z.union([
@@ -69,7 +73,7 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
     resources: [locations.api, locations.mcp], clientRegistrationDefaultResources: [locations.api, locations.mcp],
     clientPrivileges: ({ user }) => user?.id === 'owner',
     postLogin: { page: locations.issuer + '/consent', shouldRedirect: () => false, consentReferenceId: ({ session }) => grantReference(env, session.createdAt) },
-    customAccessTokenClaims: ({ referenceId, scopes }) => grantClaims(scopes, referenceId),
+    customAccessTokenClaims: ({ referenceId, scopes }) => grantClaims(env, scopes, referenceId),
     extensions: [{ claims: { accessToken: async info => {
       const provider = getOAuthProviderApi(info.ctx, oauth);
       let codeId: string | undefined;
@@ -167,6 +171,16 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
           if (!session || session.userId !== user.id || session.expiresAt.getTime() <= Date.now()) throw new APIError('UNAUTHORIZED');
           await setSessionCookie(ctx, { user, session });
           return ctx.json({ ok: true });
+        }),
+        // A refresh token the provider rotated keeps its row, marked revoked.
+        // Presenting it again is reuse at any age, even after the row's own
+        // expiry, which the provider checks before it looks for reuse.
+        // What the token route needs to know about a presented refresh token
+        // before the provider sees it: whether it was already rotated (reuse),
+        // and whether it can still be renewed, so a refresh may not narrow it.
+        presentedRefresh: createAuthEndpoint('/internal/presented-refresh', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => {
+          const row = await ctx.context.adapter.findOne<{ clientId: string; authorizationCodeId?: string | null; revoked?: Date | null; expiresAt: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: await getOAuthProviderApi(ctx, oauth).hashToken(ctx.body.token, 'refresh_token') }] });
+          return ctx.json(row ? { client: row.clientId, family: row.authorizationCodeId ?? null, rotated: Boolean(row.revoked), usable: !row.revoked && new Date(row.expiresAt).getTime() > Date.now() } : null);
         }),
         delegatedAccess: createAuthEndpoint('/internal/access', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => await getOAuthProviderApi(ctx, oauth).requireActiveAccessToken(ctx.body.token)),
         issueManual: createAuthEndpoint('/internal/manual', { method: 'POST', metadata: { SERVER_ONLY: true }, body: manualBody }, async ctx => {

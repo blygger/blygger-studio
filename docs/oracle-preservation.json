@@ -3252,7 +3252,7 @@
             "auth-lifecycle-offline",
             "auth-lifecycle-verifier"
           ],
-          "predicate": "auth-lifecycle-offline/renewed access/status; the fixed-deadline denial was retired by studio#245",
+          "predicate": "Superseded by the decision of Kyle Mathews (GitHub KyleAMathews) and Venkatesh Rao (GitHub vgururao), 2026-12-21 (studio#245): an OAuth grant has no fixed deadline, so no access is denied at one. Nothing receives the at-deadline denial; the live observation is auth-lifecycle-offline/renewed access/status, shared with checkpoint-24.",
           "checkpointHints": [
             "checkpoint-25"
           ]
@@ -3273,7 +3273,7 @@
             "auth-lifecycle-offline",
             "auth-lifecycle-verifier"
           ],
-          "predicate": "auth-lifecycle-offline/offline refresh/invalid_grant once a refresh token is 90 days idle (replaces the fixed-deadline refusal, studio#245)",
+          "predicate": "Superseded by the same decision (studio#245): the fixed-deadline refresh refusal becomes auth-lifecycle-offline/offline refresh/invalid_grant once a refresh token has been idle 90 days, an observation shared with checkpoint-23.",
           "checkpointHints": [
             "checkpoint-26"
           ]
@@ -32274,8 +32274,8 @@
       "etagReplacement": {
         "authority": "Kyle Mathews,2026-11-18: replace /changes preflights with conditional resource GETs; delete /changes with no backwards compatibility. Keep cancellation boundaries; Query owns acceptance.",
         "serverPreservation": "All123 original server comparison records, triggerFields/family/event rows, source/read/mention/time/restore histories,17D1/R2 publication schedules and feed generated grammar remain. Direct readChanges(DB) replaces removed HTTP transport only. Nativeblob rejection remains. Auth401/no-store is explicitly superseded by authenticated404 deletion check.",
-        "clientGrammar": "Preserve write/poll/fail/restore/evict arrays1–20 plus finalpoll,50runs,fixedseed20261001 and random campaigns, constructedunchanged/failedretry/restore/evict. StudioQueryReference retains source vs fetched state; opaqueETag+body replaces client epoch/revision label. Evict discards the reusable SDK representation; ordinary Query eviction separately preserves it.",
-        "joinedGrammar": "Preserve items/reading arrays0–4 and counters0–10, empty/joined/repeated constructions. Obsolete client counter-sum policy becomes selecteddependency changes vs unrelateddependency reuse under opaque conditional representation identities.",
+        "clientGrammar": "Preserve write/poll/fail/restore/evict arrays1\u201320 plus finalpoll,50runs,fixedseed20261001 and random campaigns, constructedunchanged/failedretry/restore/evict. StudioQueryReference retains source vs fetched state; opaqueETag+body replaces client epoch/revision label. Evict discards the reusable SDK representation; ordinary Query eviction separately preserves it.",
+        "joinedGrammar": "Preserve items/reading arrays0\u20134 and counters0\u201310, empty/joined/repeated constructions. Obsolete client counter-sum policy becomes selecteddependency changes vs unrelateddependency reuse under opaque conditional representation identities.",
         "integrationCases": [
           "unchanged/changed rows and countedHTTP/body work",
           "held oldresponse keeps its pairedvalidator while source changes",

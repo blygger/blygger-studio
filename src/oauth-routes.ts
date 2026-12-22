@@ -166,6 +166,21 @@ export function oauthRoutes() {
     const refresh = form.get('grant_type') === 'refresh_token' && form.get('refresh_token');
     const credentialKey = codeHash ? 'code:' + codeHash : refresh ? 'refresh:' + await hashCredential(refresh) : undefined;
     const storage = new OAuthStorage(c.env.DB), seen = credentialKey ? await storage.get(credentialKey, 'json') as { client: string; family: string } | null : null;
+    // HTTP Basic carries its client id in the header, not the form.
+    let clientId = form.get('client_id');
+    const basic = c.req.header('authorization')?.match(/^Basic\s+(\S+)$/i);
+    if (basic) {
+      try { clientId = decodeURIComponent(atob(basic[1]).split(':')[0]); }
+      catch { clientId = null; }
+    }
+    // A refresh may narrow its scope (RFC 6749 §6) but keeps offline_access.
+    // Without it the provider would issue a refresh token bound to the native
+    // session, never rotated, whose grant Client access lists for one hour.
+    // Refused here, before the provider spends the presented token, which
+    // keeps working. A rotated token goes on to the provider's reuse handling,
+    // and a lapsed one to its refusal.
+    const held = refresh ? await server.api.presentedRefresh({ body: { token: refresh } }) : null, scope = form.get('scope');
+    if (held?.usable && held.client === clientId && scope !== null && !scope.split(' ').includes('offline_access')) return c.json({ error: 'invalid_scope' }, 400);
     const response = await server.handler(c.req.raw);
     if (response.ok) {
       const value = await response.clone().json() as { access_token: string; refresh_token?: string };
@@ -186,16 +201,12 @@ export function oauthRoutes() {
       // Better Auth 1.7.7 reports this specific failed binding as invalid_request.
       // RFC 7636 §4.6 requires invalid_grant; leave parser/authentication errors intact.
       if (error.error === 'invalid_request' && error.error_description === 'code verification failed') return c.json({ ...error, error: 'invalid_grant' }, 400);
-      // Native invalid_grant follows client authentication. HTTP Basic carries
-      // its client id in the header, not the form. A bad secret produces
+      // Native invalid_grant follows client authentication. A bad secret produces
       // invalid_client and must never serve as evidence to revoke a grant.
-      let clientId = form.get('client_id');
-      const basic = c.req.header('authorization')?.match(/^Basic\s+(\S+)$/i);
-      if (basic) {
-        try { clientId = decodeURIComponent(atob(basic[1]).split(':')[0]); }
-        catch { clientId = null; }
-      }
-      if (seen && seen.client === clientId && error.error === 'invalid_grant') await c.env.DB.prepare('INSERT OR IGNORE INTO oauth_revocations(grant_id) VALUES (?)').bind(seen.family).run();
+      // Studio's record of a refresh token lasts as long as the token. A rotated
+      // token presented after that is still reuse, and the provider keeps its row.
+      const reused = error.error === 'invalid_grant' && (seen ?? (held?.rotated && held.family ? held : null));
+      if (reused && reused.client === clientId) await c.env.DB.prepare('INSERT OR IGNORE INTO oauth_revocations(grant_id) VALUES (?)').bind(reused.family).run();
       // RFC 6749: grant failures are 400; invalid client authentication may be 401.
       if (response.status >= 400 && response.status < 500 && error.error) return new Response(response.body, { status: error.error === 'invalid_client' ? 401 : 400, headers: response.headers });
     }

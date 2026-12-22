@@ -4,6 +4,7 @@ import { useLiveQuery } from '@tanstack/react-db';
 import { authorizations, apiBase } from './data.ts';
 import { Button, Failure, Modal, basepath } from './components.tsx';
 import { OWNER_SCOPES, SCOPE_DESCRIPTIONS, type OwnerScope } from '../auth-scopes.ts';
+import { grantTimes } from './grant-times.ts';
 
 export function AuthorizationsPage() {
   const rows = useLiveQuery(q => q.from({ authorization: authorizations })).data ?? [];
@@ -28,7 +29,7 @@ export function AuthorizationsPage() {
     <h2>Authorizations</h2>
     {rows.length ? rows.map(row => <section key={row.id}><strong>{row.name}</strong> {row.manual ? '(manual token)' : '(OAuth)'}
       <p><code>{row.resource}</code><br />{row.scope.join(', ')}</p>
-      <p>Created {new Date(row.createdAt * 1000).toLocaleString()}{row.expiresAt ? ` · ${row.manual ? 'expires' : 'ends if unused'} ${new Date(row.expiresAt * 1000).toLocaleString()}` : ''}</p>
+      <p>Created {new Date(row.createdAt * 1000).toLocaleString()}{grantTimes(row).map(time => ` · ${time.label} ${new Date(time.at * 1000).toLocaleString()}`).join('')}</p>
       <Button disabled={busy} onClick={() => setRemove(row.id)}>revoke access</Button></section>) : <p>No authorizations.</p>}
     <p><Button disabled={busy} onClick={() => setRemove('all')}>revoke all client access</Button></p>
     <p>Changing the owner password logs out Studio sessions but keeps client authorizations, so use revoke-all when resetting it. Rotating the cookie secret invalidates them all.</p>

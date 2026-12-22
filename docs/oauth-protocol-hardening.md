@@ -2,7 +2,7 @@
 
 This record retains all source clauses from OL01–OL22. It distinguishes frozen missing-test findings, verified production behavior, and conditional/advisory/operational responsibilities. These are bounded observations, not full RFC/OIDC conformance or committed-head closeout. The source lists below preserve exact authority and triggers; notes do not replace those clauses.
 
-Selected profile: public code + S256, explicit owner consent, resource-bound header Bearer, one-hour OAuth access and maximum thirty-day application grant. Owner password login is not OAuth password grant. DPoP/mTLS and implicit/hybrid/optional signed-request profiles are not promised. Test-only Better Auth fixture results do not establish production routing.
+Selected profile: public code + S256, explicit owner consent, resource-bound header Bearer, one-hour OAuth access and an application grant with no fixed end that lapses after 90 days without a refresh. Owner password login is not OAuth password grant. DPoP/mTLS and implicit/hybrid/optional signed-request profiles are not promised. Test-only Better Auth fixture results do not establish production routing.
 
 The task-local oauth-oracle-evaluation.md records exact source hashes, RED/GREEN and item dispositions. Named OPEN cells remain required review inputs before broader claims; passing generic tests does not resolve them. Operational tests did not access host credentials or deploy.
 
@@ -60,9 +60,9 @@ The task-local oauth-oracle-evaluation.md records exact source hashes, RED/GREEN
 
 ### OL04 — Refresh replay family invalidation and lifetime
 
-**Bounded evidence:** Root proves active descendant refusal after ancestor reuse; implementation oracle tests concurrent rotation and later family checks. Validation adds omitted-scope preservation, other-client/resource refusal and thirty-day grant endpoints.
+**Bounded evidence:** Root proves active descendant refusal after ancestor reuse; implementation oracle tests concurrent rotation and later family checks. Validation adds omitted-scope preservation, other-client/resource refusal, refusal of a narrowed refresh that drops `offline_access`, and the 90-day idle window.
 
-**Residual / owner:** Immediate-predecessor grace comment is not a measured retry window. Absolute grant expiry differs from inactivity. The valid-side long-delay refresh originally returned 500 and now passes after native-session lifetime repair. Owner: OAuth implementation, not a token-inequality assertion.
+**Residual / owner:** Immediate-predecessor grace comment is not a measured retry window. The valid-side long-delay refresh originally returned 500 and now passes after native-session lifetime repair. Owner: OAuth implementation, not a token-inequality assertion.
 
 **Preserved source clauses (7):**
 

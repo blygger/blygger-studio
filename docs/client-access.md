@@ -54,7 +54,7 @@ Changing `OWNER_PASSWORD` invalidates existing Studio sessions and preserves del
 
 ## OAuth and MCP status
 
-OAuth uses S256 PKCE, explicit owner consent, one-hour access tokens and rotating refresh credentials. An OAuth grant has no fixed end. It lasts while its client keeps refreshing it, and ends after 90 days without a refresh, on revoke or revoke-all, or when `COOKIE_SECRET` changes. Each refresh moves the grant's listed end to 90 days later. A grant without `offline_access` has no refresh token, so it ends with its one-hour access token. A refresh that narrows the scope must keep `offline_access`, or the grant cannot be refreshed again. Resource metadata, login, consent, registration, tokens and MCP are under the Studio mount.
+OAuth uses S256 PKCE, explicit owner consent, one-hour access tokens and rotating refresh credentials. An OAuth grant has no fixed end. It lasts while its client keeps refreshing it, and ends after 90 days without a refresh, on revoke or revoke-all, or when `COOKIE_SECRET` changes. Each refresh moves the grant's listed end to 90 days later. A grant without `offline_access` has no refresh token, so it ends with its one-hour access token. A refresh may ask for a narrower scope, but it must keep `offline_access`: a refresh that drops it is refused with `invalid_scope`, and its refresh token keeps working. Resource metadata, login, consent, registration, tokens and MCP are under the Studio mount.
 
 Authorization requests that omit `resource` default to `{mount}/studio/mcp`. The login continuation and consent page include that resource, and the resulting access and refresh credentials cannot gain REST API access. REST OAuth clients must request `resource=https://example.com/blyg/api` explicitly. Token requests may omit `resource` to retain the audience approved at authorization.
 
@@ -85,6 +85,8 @@ Resetting the owner password or cookie secret also invalidates owner login cooki
 ## Upgrade compatibility
 
 Upgrading to 0.28.0 invalidates owner cookies from earlier releases. Log in again in Studio and refresh the cookies used by owner tools. SDK 0.2.0 changes owner credential configuration: replace a plain `auth` session string with `headers.Cookie` in Node.js or the cookie scheme callback shown in the SDK README. Browser Studio sessions use their HttpOnly cookie without an `auth` option.
+
+Upgrading past studio#245 needs D1 migration `0075_oauth_grant_idle.sql`. An OAuth grant approved before it keeps working: its current refresh token keeps the 30-day lifetime it was issued with, and its next refresh joins the 90-day idle window, even past the grant's old 30-day deadline. The migration lists each such grant until its newest refresh token lapses, so Client access shows every grant that can still be renewed. A client that refreshes on the old code between the migration and the deploy writes its old deadline back; its next refresh after the deploy corrects it.
 
 Protected Studio and API routes refuse plain HTTP outside loopback. For LAN testing from a phone, use an HTTPS tunnel or an HTTPS development proxy. Configure HTTPS at the ingress before deploying; the Worker refuses cleartext auth requests rather than redirecting credentials that have already arrived over HTTP.
 

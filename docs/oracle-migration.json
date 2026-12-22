@@ -82,6 +82,11 @@
         "auth-lifecycle-schema",
         "auth-lifecycle-configuration",
         "auth-lifecycle-offline",
+        "auth-lifecycle-offline-reuse",
+        "auth-lifecycle-legacy-consent",
+        "auth-lifecycle-narrowed-refresh",
+        "auth-lifecycle-legacy-grant",
+        "auth-lifecycle-stale-grant",
         "auth-lifecycle-verifier"
       ],
       "validation": [

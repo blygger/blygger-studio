@@ -25,6 +25,10 @@ import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracl
 import { withOracleStorage } from './oracle-storage.ts';
 import { flow } from './oauth-flow-driver.ts';
 type Binding = 'code_verifier' | 'redirect_uri' | 'resource' | 'client_id';
+// A refresh names the scope it renews. It keeps offline_access: one that drops
+// it is refused (auth-lifecycle-narrowed-refresh), so the renewed scope is the
+// grant's own, sorted.
+const grantedScope = ['offline_access', 'owner:draft', 'owner:read'];
 type Action = { op: 'decide'; browser: 'owner' | 'foreign'; allow: boolean; foreignOrigin?: boolean } | { op: 'advance'; seconds: number } | { op: 'exchange'; mismatch?: Binding | 'unknown-client'; save?: string } | { op: 'refresh'; from: string; save?: string; scope?: string } | { op: 'scope'; token: string } | { op: 'receive'; token: string; resource: 'api' | 'mcp'; afterCodeReplay?: boolean };
 type FlowPlan = { name: string; actions: Action[] };
 type Plan = FlowPlan | RenewalPlan;
@@ -35,7 +39,7 @@ const histories: FlowPlan[] = [
   { name: 'denies without minting a code, and rejects cross-site consent', actions: [{ ...approve, foreignOrigin: true }, { op: 'decide', browser: 'owner', allow: false }] },
   ...(['code_verifier', 'redirect_uri', 'resource', 'client_id'] as const).map(mismatch => ({ name: `rejects mismatched ${mismatch} at code exchange`, actions: [approve, { op: 'exchange', mismatch }] as Action[] })),
   { name: 'rejects an unknown client before exchanging a code', actions: [approve, { op: 'exchange', mismatch: 'unknown-client' }] },
-  { name: 'exchanges a code once, rotates refresh credentials, and keeps the selected audience', actions: [approve, { op: 'exchange', save: 'original' }, { op: 'refresh', from: 'original', save: 'next' }, { op: 'refresh', from: 'next', save: 'latest' }, { op: 'receive', token: 'next', resource: 'api' }, { op: 'refresh', from: 'original' }, { op: 'scope', token: 'next' }, { op: 'refresh', from: 'latest', scope: 'owner:publish' }, { op: 'receive', token: 'next', resource: 'api' }, { op: 'receive', token: 'next', resource: 'mcp' }, { op: 'exchange' }, { op: 'receive', token: 'next', resource: 'api', afterCodeReplay: true }] },
+  { name: 'exchanges a code once, rotates refresh credentials, and keeps the selected audience', actions: [approve, { op: 'exchange', save: 'original' }, { op: 'refresh', from: 'original', save: 'next' }, { op: 'refresh', from: 'next', save: 'latest' }, { op: 'receive', token: 'next', resource: 'api' }, { op: 'refresh', from: 'original' }, { op: 'scope', token: 'next' }, { op: 'refresh', from: 'latest', scope: 'owner:publish offline_access' }, { op: 'receive', token: 'next', resource: 'api' }, { op: 'receive', token: 'next', resource: 'mcp' }, { op: 'exchange' }, { op: 'receive', token: 'next', resource: 'api', afterCodeReplay: true }] },
   { name: 'rejects a consent handle at its exact expiry boundary', actions: [{ op: 'advance', seconds: 600 }, approve] },
 ];
 // Independent one-use state, not native provider rows or token verification.
@@ -58,12 +62,12 @@ function model(plan: Plan): Observation[] {
       break;
     }
     case 'refresh': {
-      const replay = usedRefresh.has(action.from), denied = replay || revoked || action.scope === 'owner:publish';
+      const replay = usedRefresh.has(action.from), denied = replay || revoked || action.scope === 'owner:publish offline_access';
       if (replay) revoked = true;
       if (!denied) usedRefresh.add(action.from);
-      trace.push({ checkpoint: denied ? 'OAuth refresh denial' : 'OAuth refresh rotation', value: denied ? { status: 400 } : { status: 200, rotated: true, scope: ['owner:draft', 'owner:read'] } }); break;
+      trace.push({ checkpoint: denied ? 'OAuth refresh denial' : 'OAuth refresh rotation', value: denied ? { status: 400 } : { status: 200, rotated: true, scope: grantedScope } }); break;
     }
-    case 'scope': trace.push({ checkpoint: 'OAuth refresh cannot escalate scope', value: ['owner:draft', 'owner:read'] }); break;
+    case 'scope': trace.push({ checkpoint: 'OAuth refresh cannot escalate scope', value: grantedScope }); break;
     case 'receive': trace.push({ checkpoint: action.afterCodeReplay ? 'OAuth code replay revokes the grant' : 'OAuth grant receiving decision', value: { status: revoked || action.resource !== 'api' ? 401 : 200 } }); break;
   }
   return trace;
@@ -103,7 +107,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       case 'refresh': {
         const previous = tokens.get(action.from)!;
         await receive(action.save ? 'OAuth refresh rotation' : 'OAuth refresh denial', async () => {
-          const response = await f.request(f.issuer + '/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: previous.refresh_token, resource: f.base + '/blyg/api', scope: action.scope ?? 'owner:read owner:draft' }) });
+          const response = await f.request(f.issuer + '/oauth2/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: previous.refresh_token, resource: f.base + '/blyg/api', scope: action.scope ?? 'owner:read owner:draft offline_access' }) });
           if (!action.save) return { status: response.status };
           const body = await response.json() as { access_token: string; refresh_token: string; scope: string }; tokens.set(action.save, body);
           return { status: response.status, rotated: body.refresh_token !== previous.refresh_token, scope: body.scope.split(' ').sort() };
