@@ -465,7 +465,7 @@ button.link { background: none; border: none; padding: 0; font: inherit; color: 
 }
 .tab.is-active { color: var(--pencil); font-weight: 600; }
 .tab .count { position: absolute; top: 5px; left: 50%; margin-left: 6px; min-width: 16px; height: 16px; background: var(--alert); color: #fff; border-radius: 999px; font-size: .6rem; display: grid; place-items: center; padding: 0 4px; font-weight: 700; }
-.tab .flag { position: absolute; top: 7px; left: 50%; margin-left: 8px; width: 8px; height: 8px; border-radius: 999px; background: var(--warn); }
+.tab .tab-flag { position: absolute; top: 7px; left: 50%; margin-left: 8px; width: 8px; height: 8px; border-radius: 999px; background: var(--warn); }
 /* The editor hides the tab bar (useChrome({ tabs: false })) and shows its own. */
 .actionbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; align-items: center; gap: 8px;
