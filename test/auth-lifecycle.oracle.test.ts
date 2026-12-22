@@ -261,7 +261,7 @@ oracleProperty({
   law: {
     statement: 'For every offline-grant refresh chain, a refresh presented less than ninety days after its refresh token was issued succeeds and its access works, whatever the grant\'s age and after the owner\'s native session has ended; a refresh token presented ninety days or more after it was issued is refused with invalid_grant and no credential, and the chain stays refused; Client access lists the grant until ninety days after it was last issued.',
     authority: 'Decision by Kyle Mathews (GitHub KyleAMathews) and Venkatesh Rao (GitHub vgururao), 2026-12-21: OAuth grants have no absolute deadline and end after 90 days without a refresh (studio#245); RFC9700 §4.14.2; ' + authority,
-    limits: 'Five enumerated chains over the public Worker routes with a controlled Date; the native session ends on its own 30-day clock. Waits are whole seconds, so the boundary is checked one second either side.',
+    limits: 'Five enumerated chains over the public Worker routes with a controlled Date; the native session ends on its own 30-day clock. Waits are whole seconds, so the boundary is checked one second either side. With a real clock the listed end can be one second after the refresh token\'s end, when an issuance crosses a second boundary: the provider and Studio read the clock separately.',
   },
   histories: offline, label: plan => plan.name,
   model: plan => {
