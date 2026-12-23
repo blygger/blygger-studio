@@ -81,6 +81,7 @@ export type Item = {
     provenance: Array<GenerationProvenance | null>;
     responses: 'default' | 'show' | 'hide';
     highlight: 'default' | 'show' | 'hide';
+    unresolvedSources?: Array<string>;
 };
 
 export type VersionReference = {
@@ -2175,6 +2176,7 @@ export type GetItemResponses = {
         provenance: Array<GenerationProvenance | null>;
         responses: 'default' | 'show' | 'hide';
         highlight: 'default' | 'show' | 'hide';
+        unresolvedSources?: Array<string>;
         pins: Array<{
             version: number;
             kind: 'fragment' | 'thread';

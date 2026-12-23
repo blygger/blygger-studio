@@ -37,6 +37,11 @@ export const ItemSchema = z.object({
   provenance: z.array(z.union([ProvenanceSchema, z.null()])),
   responses: z.enum(["default", "show", "hide"]),
   highlight: z.enum(["default", "show", "hide"]),
+  /**
+   * On a save only: sources an impyrt scope names that resolved to nothing this caller
+   * may read, each once, by id or address (studio#211). The save went ahead without them.
+   */
+  unresolvedSources: z.array(z.string()).optional(),
 }).openapi("Item");
 
 export const VersionSchema = z.object({

@@ -28,6 +28,7 @@ import { CHANGE_CATEGORIES, composeNote, noteIsGenerated, recategorize, type Cha
 import type { GenerationSource, ListItemsResponses, Version } from '../../sdk/dist/browser.js';
 import { BlyggerApi, BlyggerApiError, unwrap } from '../../sdk/dist/browser.js';
 import type { DraftCounterContext, EditorBarContext } from './extension-api.ts';
+import { useUnresolvedSources } from './unresolved-sources.ts';
 import type { Detail } from './data.ts';
 import { client, items, itemVersions, itemPrivateVersions, itemSummary, itemDetail, createDraftAction, settings as settingsCollection, listViews, preloadView } from './data.ts';
 import {
@@ -1331,6 +1332,7 @@ export function Compose({ q }: { q?: string } = {}) {
             {action.warning}
           </p>
         ) : null}
+        <UnresolvedSources id={id} />
       </div>
       {tools.sheet}
       {totals?.all ? (
@@ -1393,6 +1395,18 @@ export function Compose({ q }: { q?: string } = {}) {
     </>
   );
 }
+/** Named impyrt sources the last save could not resolve: one wording, whatever the reason (studio#211). */
+function UnresolvedSources({ id }: { id: string | undefined }) {
+  const names = useUnresolvedSources(id);
+  if (!names.length) return null;
+  return (
+    <p role="status" className="publish-warning" data-warning="unresolved-sources">
+      {names.length === 1 ? 'A named source was' : `${names.length} named sources were`} not found, so{' '}
+      {names.length === 1 ? 'it is' : 'they are'} not recorded: {names.join(', ')}. The text is saved.
+    </p>
+  );
+}
+
 function rowDot(item: Row) {
   if (item.status === 'withdrawn') return 'withdrawn';
   if (item.status === 'private') return 'private';
@@ -1671,6 +1685,7 @@ function ItemRow({
               {action.warning}
             </p>
           ) : null}
+          <UnresolvedSources id={item.id} />
           <div className="actions">
             {item.kind === 'fragment' && item.status !== 'withdrawn' ? (
               <Button
@@ -2725,6 +2740,7 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
             {action.warning}
           </p>
         ) : null}
+        <UnresolvedSources id={item.id} />
         {!writingInFocus && preview?.unresolvedHandles?.length ? (
           <p role="status" className="publish-warning">
             {preview.unresolvedHandles.map((h) => `@${h}`).join(', ')} {preview.unresolvedHandles.length === 1 ? 'is' : 'are'} not in your

@@ -4,7 +4,7 @@
 // output (see stripToOutput); the wire never sees "[TK]".
 
 import { renderMarkdown } from "./markdown.ts";
-import { directiveInline, directiveOwnLine } from "./grammar.ts";
+import { ID, directiveInline, directiveOwnLine } from "./grammar.ts";
 import { codeRanges, inRanges } from "./code-ranges.ts";
 
 /** `![[id]]` or `![[id | label]]` anywhere in a scope: a source ref in an instruction (id in group 1). */
@@ -33,20 +33,57 @@ export interface TkScope {
    * elsewhere and pasted in, disclosed like any generated span. Its provenance
    * is in the grammar — `sources: []`, and `model` only when the author wrote
    * one — so it never needs the positional provenance cache and survives any
-   * edit that reorders scopes. Never regenerated.
+   * edit that reorders scopes. Never regenerated. `named` is what the author
+   * or client named in the instruction slot (decision #125): items and pages,
+   * each once, in order. The server resolves them; the grammar records names only.
    */
-  imported?: { model?: string };
+  imported?: { model?: string; named: ImpyrtName[] };
 }
+
+/** A source an impyrt scope names: one of the blyg's items, or a web page. */
+export type ImpyrtName = { id: string } | { url: string };
 
 /**
  * `[TK]impyrt=<pasted text>[/TK]`, or `[TK]impyrt <model>=<pasted text>[/TK]`
- * when the author knows what produced it. The first `=` ends the keyword, so the
- * pasted text may contain `=` freely. `[TK]impyrt[=]…[/TK]` and
- * `[TK]impyrt <model>[=]…[/TK]` mean the same, since "impyrt" is not an
- * instruction anyone would hand a model.
+ * when the author knows what produced it, and either may name what the text
+ * drew on before the `=` (decision #125): `[TK]impyrt <model> ![[id]] [a
+ * page](https://…)=<pasted text>[/TK]`. A source is read whole, so an `=` in
+ * its label or address is part of it, and the first `=` after the last one ends
+ * the slot; the pasted text may contain `=` freely. The model is the one word
+ * before the first source, and a source in its place is a source. A word that
+ * is neither leaves an ordinary scope, never generated. `[TK]impyrt…[=]…[/TK]`
+ * means the same, since "impyrt" is not an instruction anyone would hand a model.
  */
-const IMPYRT_INLINE = /^\s*impyrt(?:[ \t]+([^\s=]+))?[ \t]*=/i;
-const IMPYRT_INSTRUCTION = /^impyrt(?:[ \t]+(\S+))?$/i;
+const NAMED_ITEM = `!\\[\\[${ID}(?:[ \\t]*\\|(?:(?!\\]\\])[^\\n])*)?\\]\\]`;
+const NAMED_PAGE = `\\[[^\\]\\n]*\\]\\(https?:\\/\\/[^\\s)]+\\)`;
+const NAMED = `(?:${NAMED_ITEM}|${NAMED_PAGE})`;
+const IMPYRT_HEAD = (model: string) => `impyrt(?:[ \\t]+(?!${NAMED})(${model}))?((?:[ \\t]+${NAMED})*)`;
+const IMPYRT_INLINE = new RegExp(`^\\s*${IMPYRT_HEAD("[^\\s=]+")}[ \\t]*=`, "i");
+const IMPYRT_INSTRUCTION = new RegExp(`^${IMPYRT_HEAD("\\S+")}$`, "i");
+const NAME = new RegExp(`!\\[\\[(${ID})(?:[ \\t]*\\|(?:(?!\\]\\])[^\\n])*)?\\]\\]|\\[[^\\]\\n]*\\]\\((https?:\\/\\/[^\\s)]+)\\)`, "g");
+
+/**
+ * The impyrt scope `inside` is, if it is one: `inside` is everything between `[TK]` and
+ * `[/TK]`, and `instruction` the trimmed text before `[=]` when the scope has one.
+ * `outputAt` is where the inline spelling's pasted text starts in `inside`; null for `[=]`.
+ */
+function readImpyrt(inside: string, instruction: string | null): { imported: NonNullable<TkScope["imported"]>; outputAt: number | null } | null {
+  const head = instruction === null ? IMPYRT_INLINE.exec(inside) : IMPYRT_INSTRUCTION.exec(instruction);
+  if (!head) return null;
+  return {
+    imported: { ...(head[1] ? { model: head[1] } : {}), named: namedSources(head[2]) },
+    outputAt: instruction === null ? head[0].length : null,
+  };
+}
+
+/** The sources a slot names, each once, in the order of its first naming. */
+function namedSources(slot: string): ImpyrtName[] {
+  const named: ImpyrtName[] = [];
+  for (const [, id, url] of slot.matchAll(NAME)) {
+    if (!named.some((n) => ("id" in n ? n.id === id : n.url === url))) named.push(id ? { id } : { url });
+  }
+  return named;
+}
 
 export interface TkParseError {
   at: number;
@@ -146,17 +183,14 @@ export function parseScopes(contentMd: string): { scopes: TkScope[]; errors: TkP
     let instruction = contentMd.slice(tkIdx + 4, instrEnd).trim();
     let output = hasEq ? contentMd.slice(eqIdx + 3, closeIdx) : null;
     let outputStart = hasEq ? eqIdx + 3 : null;
-    let imported: TkScope["imported"];
-    const inline = hasEq ? null : IMPYRT_INLINE.exec(contentMd.slice(tkIdx + 4, closeIdx));
-    const keyword = hasEq ? IMPYRT_INSTRUCTION.exec(instruction) : null;
-    if (inline) {
-      outputStart = tkIdx + 4 + inline[0].length;
-      output = contentMd.slice(outputStart, closeIdx);
+    const impyrt = readImpyrt(contentMd.slice(tkIdx + 4, closeIdx), hasEq ? instruction : null);
+    const imported = impyrt?.imported;
+    if (impyrt) {
       instruction = "impyrt";
-      imported = inline[1] ? { model: inline[1] } : {};
-    } else if (keyword) {
-      instruction = "impyrt";
-      imported = keyword[1] ? { model: keyword[1] } : {};
+      if (impyrt.outputAt !== null) {
+        outputStart = tkIdx + 4 + impyrt.outputAt;
+        output = contentMd.slice(outputStart, closeIdx);
+      }
     }
     const end = closeIdx + 5;
     scopes.push({

@@ -66,8 +66,9 @@ import { blygItemUrl } from "./importer/util.ts";
 import { siteOrigin } from "./protocol.ts";
 import { learnRemotePage } from "./stub-page.ts";
 import { parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
-import { unrequestedOutputDirectives } from './tk.ts';
+import { unrequestedOutputDirectives, type ImpyrtName } from './tk.ts';
 import { realign } from './tk-records.ts';
+import { recordImpyrtSources } from './impyrt-sources.ts';
 import { parseTangles, partBody, rewriteTangles, tangleLabel, type TangleSpan } from './tangle.ts';
 import { directiveOwnLine, linkInline } from './grammar.ts';
 import { CommentPublishError, withoutComments } from './comments.ts';
@@ -147,8 +148,19 @@ const createItemOperation = async (context: OperationContext, input: OperationIn
     stub = parsed.stub;
     await learnStubPage(context, stub);
   }
-  const item = await createDraft(context.env.DB, body.contentMd ?? "", kind, stub);
-  return created(itemResource(item, await authoredKind(context.env.DB, item)), `${deploymentPaths(context.env.MOUNT).api}/items/${item.id}`);
+  const draft = await createDraft(context.env.DB, body.contentMd ?? "", kind, stub);
+  // A draft created naming impyrt sources records them as a save does (studio#211).
+  const impyrt = await recordImpyrtSources(context.env.DB, draft, draft.content_md, null, {
+    seesPrivate: seesPrivate(context.access),
+    ourOrigin: siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT)),
+  });
+  // A private mark comes only with a recorded private source, so a draft that records nothing is left as created.
+  const recorded = impyrt.stored?.records ? impyrt.stored : null;
+  const item = recorded
+    ? (await context.env.DB.prepare("UPDATE items SET tk_provenance_json = ?, tk_records_json = ?, private_taint = ?, revision = revision + 1 WHERE id = ? RETURNING *")
+      .bind(recorded.provenance, recorded.records, impyrt.tainted ? 1 : 0, draft.id).first<ItemRow>())!
+    : draft;
+  return created(withUnresolved(itemResource(item, await authoredKind(context.env.DB, item)), impyrt.unresolved), `${deploymentPaths(context.env.MOUNT).api}/items/${item.id}`);
 };
 
 /**
@@ -225,16 +237,26 @@ const updateItemOperation = async (context: OperationContext, input: OperationIn
   const changesDraft = body.contentMd !== undefined || body.kind !== undefined || "stubOf" in body;
   const assignments: string[] = [], values: (string | number | null)[] = [];
   if (body.contentMd !== undefined) { assignments.push("content_md = ?"); values.push(body.contentMd); }
-  const stored = body.contentMd === undefined ? null : realign(item, body.contentMd);
+  const sees = seesPrivate(context.access);
+  // An impyrt scope's named sources are recorded here, by the server alone (studio#211).
+  // A caller who cannot see a private-derived copy keeps nothing it recorded.
+  const impyrt = body.contentMd === undefined ? null : await recordImpyrtSources(context.env.DB, item, body.contentMd, realign(item, body.contentMd), {
+    seesPrivate: sees,
+    ourOrigin: siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT)),
+    held: sees || item.private_taint !== 1,
+  });
+  const stored = impyrt?.stored ?? null;
   // A caller who could not see a hidden working copy wrote this text from the public version, so
   // the copy it replaces takes its mark and provenance with it (Venkat, session 86).
-  if (body.contentMd !== undefined && !seesPrivate(context.access)) {
+  if (body.contentMd !== undefined && !sees) {
     assignments.push(...(["tk_provenance_json", "tk_records_json"] as const).map((column) => `${column} = CASE WHEN private_taint = 1 THEN NULL ELSE ${stored ? "?" : column} END`), "private_taint = 0");
     if (stored) values.push(stored.provenance, stored.records);
   } else if (stored) {
     assignments.push("tk_provenance_json = ?", "tk_records_json = ?");
     values.push(stored.provenance, stored.records);
   }
+  // A private source marks the copy, as generation from one does (migration 0065).
+  if (impyrt?.tainted) assignments.push("private_taint = 1");
   if (body.kind !== undefined) { assignments.push("kind = ?"); values.push(body.kind); }
   if ("stubOf" in body) { assignments.push("stub_of = ?"); values.push(stubJson); }
   if (body.responses !== undefined) { assignments.push("responses_override = ?"); values.push(body.responses === "default" ? null : Number(body.responses === "show")); }
@@ -248,9 +270,14 @@ const updateItemOperation = async (context: OperationContext, input: OperationIn
   const fresh = await context.env.DB.prepare(`UPDATE items SET ${assignments.join(", ")} WHERE id = ? AND revision = ? RETURNING *`)
     .bind(...values, item.id, item.revision).first<ItemRow>();
   if (!fresh) throw new ItemRevisionConflict(item.id, item.revision);
-  const shown = seesPrivate(context.access) ? fresh : (await getItemAs(context.env.DB, item.id, context.access))!;
-  return success(itemResource(shown, await authoredKind(context.env.DB, shown)));
+  const shown = sees ? fresh : (await getItemAs(context.env.DB, item.id, context.access))!;
+  return success(withUnresolved(itemResource(shown, await authoredKind(context.env.DB, shown)), impyrt?.unresolved));
 };
+
+/** A saved item, naming the impyrt sources that did not resolve, when there are any (studio#211 law 5). */
+function withUnresolved<T extends object>(resource: T, unresolved: ImpyrtName[] | undefined): T & { unresolvedSources?: string[] } {
+  return unresolved?.length ? { ...resource, unresolvedSources: unresolved.map((n) => ("id" in n ? n.id : n.url)) } : resource;
+}
 
 /**
  * Queue (and immediately attempt) the mentions a version owes, then get out

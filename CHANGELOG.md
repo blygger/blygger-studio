@@ -18,6 +18,34 @@ not have its own repo until session 26.
 
 ---
 
+## 0.83.0 — Text generated elsewhere can name its sources
+
+**An `impyrt` scope names what its text drew on** (studio#211, decision #125).
+Text generated outside the studio was marked with `[TK]impyrt=…[/TK]`, but it
+could not say which items or pages it used, so it published with `sources: []`
+and the blygs it drew on were never told. Now the instruction slot takes source
+names after the keyword and optional model:
+`[TK]impyrt model ![[id]] [a page](https://…)=text[/TK]`, or the same before
+`[=]`. The server resolves them on every save, by the order a directive uses,
+and is the only writer of the record. A name keeps the version it was first
+recorded at, so later saves don't move it. A new name resolves at its current
+version, and a removed one is dropped. Web pages are recorded as named, not
+fetched. At publish the recorded sources go into that scope's `generated[]`
+entry, and each remote source's blyg gets a `source` mention, as for text the
+studio generates. A scope that names nothing works as before.
+
+**Private and missing names.** A caller who can see private items may name
+one of their own: the record and the item take the private mark, so the item
+publishes only privately. To any other caller, that name resolves to nothing,
+the same as a missing id. A name that resolves to nothing never blocks a save:
+the response lists it in `unresolvedSources`, with no reason given, and the
+editor shows it under the draft.
+
+Contract 7.10.0 (`unresolvedSources` on item create and edit responses), SDK
+0.36.0. New oracles: `impyrt-grammar` (the slot's grammar) and
+`impyrt-sources` (recording, versions, private and missing names, publish and
+mentions). **Migrations:** none.
+
 ## 0.82.3 — A post is dated from its first publish; one kind control in the editor
 
 **A post's date is the day it was first published** (studio#247, djinna). An

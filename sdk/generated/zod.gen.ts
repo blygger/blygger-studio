@@ -140,7 +140,8 @@ export const zItem = z.object({
         'default',
         'show',
         'hide'
-    ])
+    ]),
+    unresolvedSources: z.array(z.string()).optional()
 });
 
 export const zSyndicationEntry = z.object({
@@ -1286,6 +1287,7 @@ export const zGetItemResponse = z.object({
         'show',
         'hide'
     ]),
+    unresolvedSources: z.array(z.string()).optional(),
     pins: z.array(z.object({
         version: z.int().gt(0),
         kind: z.enum(['fragment', 'thread'])

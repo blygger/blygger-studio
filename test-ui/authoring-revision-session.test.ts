@@ -83,7 +83,7 @@ function harness(component: 'ItemRow' | 'Editor') {
     excerptHtml: (html: string) => html, headingHtml: () => '', inlineHtml: (html: string) => html,
     linkInline: () => /\[\[never\]\]/g,
     rowDot: () => 'public', formatDateIn: () => '',
-    Button: 'Button', Tooltip: 'Tooltip', Link: 'Link', Html: 'Html', Help: 'Help', Failure: 'Failure', mount: '', onFormatKey: () => {}, CharCount: 'CharCount', DraftCounter: 'DraftCounter', boxClass: () => undefined,
+    Button: 'Button', Tooltip: 'Tooltip', Link: 'Link', Html: 'Html', Help: 'Help', Failure: 'Failure', UnresolvedSources: 'UnresolvedSources', mount: '', onFormatKey: () => {}, CharCount: 'CharCount', DraftCounter: 'DraftCounter', boxClass: () => undefined,
     jsx: (type: unknown, props: Record<string, any>, ...children: unknown[]) => ({ type, props: props ?? {}, children }),
     Fragment: 'Fragment',
     useNavigate: () => async () => {}, useLiveQuery: () => ({}), hoppers: {},
