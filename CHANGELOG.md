@@ -18,6 +18,25 @@ not have its own repo until session 26.
 
 ---
 
+## 0.82.3 — A post is dated from its first publish; one kind control in the editor
+
+**A post's date is the day it was first published** (studio#247, djinna). An
+item's `created` was set when its draft was started and never moved, so a post
+drafted on Monday and published on Wednesday showed Monday on its page, in
+`dt-published` and in its item document, while it sorted by its publish time.
+Now the first public version sets it to the publish time, and later versions
+keep it. A first private version dates the item too, and going public later
+dates it again from its first public appearance. Items published before this
+release keep the date they have.
+
+**The full editor switches fragment and thread with the composer's control**
+(studio#212, patwater; Venkat, session 106). A never-published draft shows the
+same worded fragment / thread toggle as the composer, above the toolbar. The
+two-arrows button in the toolbar and the "make this a thread" entry in the ⋯
+menu are gone.
+
+**Migrations:** none. Contract and SDK unchanged.
+
 ## 0.82.2 — Clip settings edit freely; a refused upload leaves no draft; posters on iPad
 
 **The clip size and count fields can be retyped** (Venkat, session 106). They

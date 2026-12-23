@@ -169,7 +169,8 @@
 .editor-pane textarea.md { display: block; width: 100%; min-height: 46vh; font-family: var(--mono); font-size: 1rem; line-height: 1.6; background: var(--card); border: 1px solid transparent; border-radius: var(--radius); padding: var(--s4); box-shadow: var(--shadow); }
 .editor-pane textarea.md:focus { border-color: var(--rule-strong); box-shadow: var(--shadow); }
 @media (hover: none) { .editor-pane textarea.md { resize: none; } }
-.editor .pane-toggle { margin: 0 0 var(--s3); }
+.editor .pane-toggle, .editor .kind-toggle { margin: 0 0 var(--s3); }
+.editor .kind-toggle + .pane-toggle { margin-left: var(--s2); }
 .ed-foot { margin-top: var(--s2); font-size: .78rem; color: var(--page-ink-soft); }
 .editor-pane .syntax-help { margin-top: var(--s1); }
 .ed-foot .counter { margin-left: 0; color: inherit; }

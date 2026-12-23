@@ -1,6 +1,7 @@
 // Task 4 + task 12 acceptance: draft→publish v1, edit→publish v2, withdraw
 // endcaps (permanent 200, one feed entry, reversible), pins survive
 // withdrawal, draft-delete hard-removes, published-delete rejected.
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { apiJson, createAndPublish, getPublic, login } from "./helpers.ts";
 
@@ -51,6 +52,43 @@ describe("item lifecycle (§3.1)", () => {
     expect(item.content_md).toBe("second take");
     expect(item.changelog.length).toBe(2);
     expect(item.changelog[1].note).toBe("typo");
+  });
+
+  it("an item is dated from its first publish, not from its draft (studio#247)", async () => {
+    const cookie = await login();
+    const started = "2026-01-02T03:04:05.000Z";
+    const draft = async (text: string) => {
+      const { json } = await apiJson(cookie, "POST", "/blyg/api/items", { contentMd: text });
+      await env.DB.prepare("UPDATE items SET created = ? WHERE id = ?").bind(started, json.id).run();
+      return json.id as string;
+    };
+    const created = async (id: string) => (await env.DB.prepare("SELECT created FROM items WHERE id = ?").bind(id).first<{ created: string }>())!.created;
+
+    // Public: v1 takes the publish time and v2 keeps it.
+    const id = await draft("drafted days ago");
+    expect((await apiJson(cookie, "POST", `/blyg/api/items/${id}/publish`, { visibility: "public" })).json.version).toBe(1);
+    let item = await (await getPublic(`/blyg/items/${id}.json`)).json<any>();
+    expect(item.created).not.toBe(started);
+    expect(item.created).toBe(item.changelog[0].at);
+    await apiJson(cookie, "PATCH", `/blyg/api/items/${id}`, { contentMd: "drafted days ago, revised" });
+    await apiJson(cookie, "POST", `/blyg/api/items/${id}/publish`, { note: "revised" });
+    item = await (await getPublic(`/blyg/items/${id}.json`)).json<any>();
+    expect(item.version).toBe(2);
+    expect(item.created).toBe(item.changelog[0].at);
+
+    // Private: the first private version dates it, a second keeps that date,
+    // and going public dates it again from its first public appearance.
+    const notebook = await draft("a notebook entry");
+    await apiJson(cookie, "POST", `/blyg/api/items/${notebook}/publish`, { visibility: "private" });
+    const firstPrivate = await created(notebook);
+    expect(firstPrivate).not.toBe(started);
+    await env.DB.prepare("UPDATE items SET created = ? WHERE id = ?").bind("2026-01-03T00:00:00.000Z", notebook).run();
+    await apiJson(cookie, "PATCH", `/blyg/api/items/${notebook}`, { contentMd: "a notebook entry, again" });
+    await apiJson(cookie, "POST", `/blyg/api/items/${notebook}/publish`, { visibility: "private" });
+    expect(await created(notebook)).toBe("2026-01-03T00:00:00.000Z");
+    await apiJson(cookie, "POST", `/blyg/api/items/${notebook}/publish`, { visibility: "public" });
+    item = await (await getPublic(`/blyg/items/${notebook}.json`)).json<any>();
+    expect(item.created).toBe(item.changelog[0].at);
   });
 
   it("feed carries per-version GUIDs for both publish events", async () => {

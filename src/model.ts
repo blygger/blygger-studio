@@ -572,8 +572,11 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
       .bind(item.id, version, shown, item.id, item.id, item.revision),
     // The agreed citation goes back into the working copy as well, or the copy
     // keeps citing the older version and differs from what it just published.
-    db.prepare("UPDATE items SET status = 'public', kind = ?, version = ?, dirty = 0, updated = ?, stub_of = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
-      .bind(kind, version, now, stubJson, item.id, item.revision),
+    // An item's date is its first public appearance, not the day its draft was
+    // started (studio#247); later versions keep it. SQLite reads the old row,
+    // so version = 0 here means this publish is the first.
+    db.prepare("UPDATE items SET status = 'public', kind = ?, created = CASE WHEN version = 0 THEN ? ELSE created END, version = ?, dirty = 0, updated = ?, stub_of = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
+      .bind(kind, now, version, now, stubJson, item.id, item.revision),
     // A publish needs every quote to resolve, so a thread waiting on the editorial
     // queue as blocked is settled by publishing (blygger-spec quote-refresh-plan §9.4).
     closeBlockedEntry(db, item.id, version, now),
@@ -650,8 +653,10 @@ export async function publishPrivately(db: D1Database, item: ItemRow, note: stri
   const committed = await db.batch([
     db.prepare("INSERT INTO private_versions (item_id, version, content_md, content_html, published_at, note, author_json) SELECT id, ?, content_md, ?, ?, ?, ? FROM items WHERE id = ? AND revision = ? AND version = 0")
       .bind(version, html, now, note, storedByline(settings, ourOrigin ?? settings.site_url), item.id, item.revision),
-    db.prepare("UPDATE items SET status = 'private', dirty = 0, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND version = 0")
-      .bind(now, item.id, item.revision),
+    // A first private version dates the item too (studio#247); a later public
+    // publish dates it again, from its first public appearance.
+    db.prepare("UPDATE items SET status = 'private', created = CASE WHEN status = 'draft' THEN ? ELSE created END, dirty = 0, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND version = 0")
+      .bind(now, now, item.id, item.revision),
   ]);
   if (!committed[1].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);
   return version;

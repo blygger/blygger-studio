@@ -251,12 +251,17 @@ test('editor kind, discard, pinned history and TK controls retain their contract
   await expect(page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: 'discard draft', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'actions' })).toHaveCount(0);
-  await expect(page.locator('[data-action=switch-kind]')).toBeVisible();
+  const kind = page.getByRole('group', { name: 'kind' });
+  await expect(kind.getByRole('button', { name: 'fragment', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#md-input').fill('No transclusions');
-  await page.locator('[data-action=switch-kind]').click();
-  await expect(page.locator('[data-action=switch-kind]')).toContainText('make this a fragment');
+  await kind.getByRole('button', { name: 'thread', exact: true }).click();
+  await expect(kind.getByRole('button', { name: 'thread', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.ed-head')).toContainText('thread');
+  // Pressing the kind it already is changes nothing.
+  await kind.getByRole('button', { name: 'thread', exact: true }).click();
+  await expect(kind.getByRole('button', { name: 'thread', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#publish-btn').click();
-  await expect(page.locator('[data-action=switch-kind]')).toHaveCount(0);
+  await expect(kind).toHaveCount(0);
   await page.getByRole('button', { name: 'more actions' }).click();
   await expect(page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: 'withdraw', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: 'discard draft', exact: true })).toHaveCount(0);

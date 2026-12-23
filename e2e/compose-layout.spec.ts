@@ -91,10 +91,12 @@ test('the editor: one row of tools that fits, its own items named as before', as
     await expect(page.locator('#md-input')).toBeVisible();
     await fits(page, '.ed-tools');
     const tools = page.locator('.ed-tools');
-    await expect(tools.getByRole('button', { name: 'make this a fragment', exact: true })).toBeVisible();
+    // The kind is the composer's worded control above the panes, not an icon in the row (studio#212).
+    const kind = page.getByRole('group', { name: 'kind' });
+    await expect(kind.getByRole('button', { name: 'thread', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(tools.locator('[data-action=switch-kind]')).toHaveCount(0);
     await expect(tools.getByRole('button', { name: 'mark selection as generated', exact: true })).toBeVisible();
     if (!isMobile) {
-      expect(await tooltipOf(page, tools.getByRole('button', { name: 'make this a fragment', exact: true }))).toBe('make this a fragment');
       expect(await tooltipOf(page, tools.getByRole('button', { name: 'mark selection as generated', exact: true }))).toMatch(/^Wrap the selected text/);
     }
     await expect(page.locator('details.syntax-help')).toBeVisible();
