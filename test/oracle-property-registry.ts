@@ -228,8 +228,6 @@ export const studioOracleProperties = [
   "installer-update-refusal",
   "installer-release-accepted",
   "installer-release-listed",
-  "installer-target-one",
-  "installer-target-reads",
   "ci-budget-critical-path",
   "ci-budget-reported-path",
   "ci-budget-attribution",
