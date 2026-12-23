@@ -65,7 +65,7 @@ import { insertLink, isUrl, linkToast } from './links.ts';
 import { itemTitle, permalink, plainText, textWithLink } from './plain-text.ts';
 import { OcrScan } from './ocr.tsx';
 import { addStubQuote, passageCount, quoteCount, stubQuoteForm, withStubQuote } from './stub-quote.ts';
-import { CodeBlock, Quote, EnterFocus, Formula, ExitFocus, Image as ImageIcon, IndentIn, IndentOut, LineBreak, LinkIcon, More, Scan, Sparkle, Swap } from './icons.tsx';
+import { CodeBlock, Quote, EnterFocus, Formula, ExitFocus, Image as ImageIcon, IndentIn, IndentOut, LineBreak, LinkIcon, More, Scan, Sparkle } from './icons.tsx';
 import { SearchBox, SearchResults, store, stored } from './search.tsx';
 import { clipBytes, clipUrls, pinClipNote } from './pin-warning.ts';
 import { mayUpload, planUpload, UPLOAD_ACCEPT } from './clip-check.ts';
@@ -2340,9 +2340,11 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
       if (!(await save())) return;
       return fn();
     });
-  const switchKind = () => write({ type: 'update', changes: {
-    kind: item.kind === 'fragment' ? 'thread' : 'fragment',
-  } });
+  // The same words as the composer's control (studio#212): it names the kind
+  // asked for, so pressing the current one does nothing.
+  const setKindTo = (value: Kind) => {
+    if (value !== item.kind) operation(() => write({ type: 'update', changes: { kind: value } }));
+  };
   const restore = async (version: number, discardChanges = false) => {
     // A published version holds no comments, so going back to one loses them.
     const notes = parseComments(text).ranges.length ? ' Your comments to self in this draft go too.' : '';
@@ -2576,11 +2578,6 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
           disabled: action.busy,
           onSelect: () => void keepPrivately(),
         },
-        item.version === 0 && {
-          icon: '⇄',
-          label: `make this a ${isThread ? 'fragment' : 'thread'}`,
-          onSelect: () => operation(switchKind),
-        },
         isPublic && {
           icon: '↗',
           label: 'public permalink ↗',
@@ -2770,6 +2767,15 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
           fork of {item.forkedFrom.id} v{item.forkedFrom.version}
         </p>
       ) : null}
+      {item.version === 0 ? (
+        <ToggleGroup className="kind-toggle" aria-label="kind" value={[item.kind]}>
+          {(['fragment', 'thread'] as const).map((value) => (
+            <Toggle key={value} data-kind={value} value={value} onClick={() => setKindTo(value)}>
+              {value}
+            </Toggle>
+          ))}
+        </ToggleGroup>
+      ) : null}
       <ToggleGroup className="pane-toggle" aria-label="pane" value={[pane]}>
         {(['draft', 'preview'] as const).map((value) => (
           <Toggle
@@ -2793,18 +2799,6 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
           className="ed-tools"
           input={input}
         >
-          {item.version === 0 ? (
-            <Tooltip label={`make this a ${isThread ? 'fragment' : 'thread'}`}>
-              <Button
-                className="act icon-only tool"
-                data-action="switch-kind"
-                onClick={() => operation(switchKind)}
-              >
-                <Swap />
-                <span className="sr-only">make this a {isThread ? 'fragment' : 'thread'}</span>
-              </Button>
-            </Tooltip>
-          ) : null}
           <Tooltip label="Wrap the selected text as machine-generated text from another tool">
             <Button
               id="tk-impyrt-btn"

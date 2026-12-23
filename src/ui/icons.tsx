@@ -78,11 +78,6 @@ export const ExitFocus = () => (
     <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
   </Svg>
 );
-export const Swap = () => (
-  <Svg>
-    <path d="M7 4 3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8" />
-  </Svg>
-);
 /* Markdown structure: a list item moved in or out, a line broken, a block of code. */
 export const IndentIn = () => (
   <Svg>
