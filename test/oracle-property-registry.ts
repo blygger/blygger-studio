@@ -38,6 +38,7 @@ export const workerOracleProperties = [
   "auth-lifecycle-configuration",
   "auth-lifecycle-consent",
   "auth-lifecycle-cutover",
+  "auth-lifecycle-disabled-client",
   "auth-lifecycle-issuer",
   "auth-lifecycle-legacy-consent",
   "auth-lifecycle-narrowed-refresh",

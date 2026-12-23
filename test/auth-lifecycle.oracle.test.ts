@@ -6,9 +6,10 @@
  * ```ts
  * POST /oauth2/revoke(accessJwt) // → unsupported_token_type; JWT still usable
  * POST /oauth2/revoke(refresh) // → refresh denied; JWT usable until attempted reuse
- * GET /api/settings // → denied at access expiry or after root-secret cutover
+ * GET /api/settings // → denied at access expiry, after root-secret cutover, or once its client is disabled
  * POST /oauth2/token(refresh) // → renewed at any grant age; refused 90 days after its token was issued
  * POST /oauth2/token(refresh, scope: 'owner:read') // → invalid_scope: a refresh keeps offline_access; its token still renews
+ * POST /oauth2/token(refresh, client_secret: 'wrong', scope: 'owner:read') // → invalid_client; its token still renews
  * POST /studio/login // → no cookie with missing root configuration
  * GET /api/authorizations // → each grant listed until 90 days after it was last issued
  * ```
@@ -39,7 +40,7 @@ import { vi } from 'vitest';
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import { makeApp } from '../src/index.ts';
 import { authorizationServer } from '../src/oauth.ts';
-import { flow } from './oauth-flow-driver.ts';
+import { clientCredentials, flow, type ClientAuth } from './oauth-flow-driver.ts';
 import { withOracleStorage } from './oracle-storage.ts';
 import legacyGrantMigration from '../migrations/0075_oauth_grant_idle.sql?raw';
 import type { Env } from '../src/types.ts';
@@ -64,12 +65,12 @@ async function withLifecycleStorage(observe: Observe, operation: () => Promise<v
 }
 const authority = 'Existing auth-lifecycle receiving laws; docs/auth-oracles.md; RFC7009 §2.1; RFC7519 §4.1.4; OIDC AuthRequest';
 const limits = 'Original bounded public Worker/native fixture histories and controlled Date; no full OIDC profile or all concurrent refresh schedules.';
-async function issue(observe: Observe) {
-  const f = await flow(), approval = await f.decide('browser-a', true);
+async function issue(observe: Observe, clientAuth?: ClientAuth) {
+  const f = await flow({ clientAuth }), approval = await f.decide('browser-a', true);
   const code = new URL(approval.headers.get('location')!).searchParams.get('code')!;
   const response = await f.token(code); observe('OAuth issuance', response.status);
   const tokens = await response.json() as { access_token: string; refresh_token: string; expires_in: number };
-  return { ...f, code, tokens };
+  return { ...f, code, tokens, clientAuth };
 }
 type Issued = Awaited<ReturnType<typeof issue>>;
 const refresh = (f: Issued) => f.request(f.issuer + '/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: f.tokens.refresh_token, resource: f.base + '/blyg/api' }) });
@@ -175,6 +176,26 @@ oracleProperty({
     finally { vi.useRealTimers(); }
   }), check: compare,
   calibrations: [{ name: 'access deadline is inclusive', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'access deadline' && entry.value === 401 ? { ...entry, value: 200 } : entry) }],
+});
+// Studio has no route that disables a client; an operator does it in the
+// database, so the history does too, as the column the authorize route reads.
+const disabledClients = [{ name: 'refuses a live access token once its client is disabled', clientAuth: undefined }, { name: 'refuses a confidential client\'s live access token once it is disabled', clientAuth: 'client_secret_post' as const }];
+oracleProperty({
+  id: 'auth-lifecycle-disabled-client', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth-routes.ts'],
+  law: {
+    statement: 'For every live access token, Studio\'s API accepts it while its client is enabled and refuses it once its client has been disabled, before the token\'s hour ends.',
+    authority: 'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-23: a disabled client\'s token stops working at Studio\'s API straight away (PR #250 review); ' + authority,
+    limits: 'Two enumerated histories, a public and a client_secret_post client, each disabled by a direct database edit, the only way Studio has; a deleted client and re-enabling are not exercised.',
+  },
+  histories: disabledClients, label: plan => plan.name,
+  model: () => [fact('OAuth issuance', 200), fact('enabled client access', 200), fact('disabled client access', 401)],
+  driver: async (plan, observe) => withLifecycleStorage(observe, async () => {
+    const f = await issue(observe, plan.clientAuth);
+    observe('enabled client access', (await access(f)).status);
+    await env.DB.prepare('UPDATE oauthClient SET disabled = 1 WHERE clientId = ?').bind(f.client.client_id).run();
+    observe('disabled client access', (await access(f)).status);
+  }), check: compare,
+  calibrations: [{ name: 'a disabled client keeps access', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'disabled client access' ? { ...entry, value: 200 } : entry) }],
 });
 const refreshDeadlines = [{ name: 'rejects refresh at the exact native refresh-token deadline', offsetMs: 0 }];
 oracleProperty({
@@ -365,36 +386,56 @@ oracleProperty({
 // day after issuance, the second after the native session has ended, or at the
 // instant the refresh token lapses, when it is refused as every lapsed refresh
 // token is, with invalid_grant, whatever scope it names.
-const narrowedHistories = [day, nativeSession + day, idleWindow].flatMap(wait => ['owner:read', 'owner:read offline_access'].map(scope => ({ wait, scope })));
+// The scope is judged only after the client has authenticated. A client
+// registered with a secret that presents a wrong one, or none, gets
+// invalid_client whatever scope it names and whether or not its token is live,
+// as on every other refresh, so the answer never tells a caller without the
+// secret whether a refresh token still works; the token is not spent. A public
+// client authenticates by its client_id alone. Confidential histories vary
+// where the secret travels (the form or HTTP Basic) and whether it is right,
+// wrong or missing, a day after issuance and at the lapse.
+type NarrowedPlan = { wait: number; scope: string; clientAuth?: ClientAuth; secret?: 'right' | 'wrong' | 'missing' };
+const narrowedHistories: NarrowedPlan[] = [
+  ...[day, nativeSession + day, idleWindow].flatMap(wait => ['owner:read', 'owner:read offline_access'].map(scope => ({ wait, scope }))),
+  ...[day, idleWindow].flatMap(wait => ['owner:read', 'owner:read offline_access'].flatMap(scope => (['client_secret_post', 'client_secret_basic'] as const).flatMap(clientAuth => (['right', 'wrong', 'missing'] as const).map(secret => ({ wait, scope, clientAuth, secret }))))),
+];
+const clientRefused = { status: 401, access: false, refresh: false, error: 'invalid_client' };
 const scopeRefused = { status: 400, access: false, refresh: false, error: 'invalid_scope' };
 oracleProperty({
   id: 'auth-lifecycle-narrowed-refresh', owns: ['src/auth.ts', 'src/oauth.ts#authorizationServer', 'src/oauth-routes.ts'],
   law: {
-    statement: 'For every offline grant, a refresh that drops offline_access from its scope is refused with invalid_scope and no credential, and the grant and its refresh token keep working as before: the same refresh token then renews, its access works, and Client access lists the grant until ninety days after it was last issued; a narrower scope that keeps offline_access renews; a refresh token presented ninety days or more after it was issued is refused with invalid_grant whatever scope it names.',
-    authority: 'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-22: a refresh that drops offline_access from an offline grant is refused with invalid_scope, and the grant and its refresh token keep working as before (studio#245); RFC6749 §6, §5.2; ' + authority,
-    limits: 'Six enumerated histories over the public Worker routes with a controlled Date: one narrowed refresh a day, thirty-one days, or exactly ninety days after issuance, dropping or keeping offline_access. A narrowed replay of a rotated token is judged by auth-lifecycle-offline-reuse. Other scope subsets and repeated narrowing are not claimed.',
+    statement: 'For every offline grant, a refresh whose client authentication fails is refused with invalid_client and no credential, whatever scope it names, and its refresh token keeps working. A refresh from an authenticated client that drops offline_access from its scope is refused with invalid_scope and no credential, and the grant and its refresh token keep working as before: the same refresh token then renews, its access works, and Client access lists the grant until ninety days after it was last issued; a narrower scope that keeps offline_access renews; a refresh token presented ninety days or more after it was issued is refused with invalid_grant whatever scope it names.',
+    authority: 'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-22: a refresh that drops offline_access from an offline grant is refused with invalid_scope, and the grant and its refresh token keep working as before (studio#245); decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-23: a refresh whose client authentication fails is refused with invalid_client whatever scope it names, and its refresh token keeps working (PR #250 review); RFC6749 §6, §5.2; ' + authority,
+    limits: 'Thirty enumerated histories over the public Worker routes with a controlled Date. Six from a public client: one narrowed refresh a day, thirty-one days, or exactly ninety days after issuance, dropping or keeping offline_access. Twenty-four from a client registered with a secret: a day or exactly ninety days after issuance, either scope, the secret in the form or in HTTP Basic, right, wrong or missing. A narrowed replay of a rotated token is judged by auth-lifecycle-offline-reuse. Other scope subsets, repeated narrowing, private_key_jwt clients and unregistered client ids are not claimed.',
   },
-  histories: narrowedHistories, label: plan => (plan.scope.includes('offline_access') ? 'keeps' : 'drops') + ' offline_access after ' + plan.wait / day + ' days',
+  histories: narrowedHistories, label: plan => (plan.scope.includes('offline_access') ? 'keeps' : 'drops') + ' offline_access after ' + plan.wait / day + ' days' + (plan.clientAuth ? ', ' + plan.secret + ' secret by ' + plan.clientAuth : ''),
   model: plan => {
     const kept = plan.scope.split(' ').includes('offline_access');
+    // Client authentication comes first (RFC6749 §5.2, §6): a secret that is
+    // wrong or missing is refused before the token or its scope is judged, and
+    // the follow-up refresh, with the right secret, finds the token unspent.
+    const narrowed = plan.secret && plan.secret !== 'right' ? clientRefused : kept ? renewed : scopeRefused;
     // A lapsed refresh token is refused whatever it asks for (auth-lifecycle-offline).
-    if (plan.wait >= idleWindow) return [fact('OAuth issuance', 200), fact('native session live', false), fact('narrowed refresh', refused), fact('follow-up refresh', refused)];
+    if (plan.wait >= idleWindow) return [fact('OAuth issuance', 200), fact('native session live', false), fact('narrowed refresh', narrowed === clientRefused ? clientRefused : refused), fact('follow-up refresh', refused)];
     // Client access lists the grant until ninety days after its last issuance,
     // the follow-up refresh a second after the narrowed one.
-    return [fact('OAuth issuance', 200), fact('native session live', plan.wait < nativeSession), fact('narrowed refresh', kept ? renewed : scopeRefused), fact('follow-up refresh', renewed), fact('renewed access', 200), fact('listed grant', [plan.wait + 1 + idleWindow])];
+    return [fact('OAuth issuance', 200), fact('native session live', plan.wait < nativeSession), fact('narrowed refresh', narrowed), fact('follow-up refresh', renewed), fact('renewed access', 200), fact('listed grant', [plan.wait + 1 + idleWindow])];
   },
   driver: async (plan, observe) => withLifecycleStorage(observe, async () => {
     const now = Math.floor(Date.now() / 1000) * 1000; vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
     try {
-      const f = await issue(observe);
+      const f = await issue(observe, plan.clientAuth);
       let at = now + plan.wait * 1000; vi.setSystemTime(at);
       const sessions = await env.DB.prepare('SELECT COUNT(*) AS live FROM "session" WHERE expiresAt > ?').bind(new Date(at).toISOString()).first<{ live: number }>();
       observe('native session live', (sessions?.live ?? 0) > 0);
-      const body = new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: f.tokens.refresh_token, resource: f.base + '/blyg/api', scope: plan.scope });
-      const narrowed = await presented(await f.request(f.issuer + '/oauth2/token', { method: 'POST', body }));
+      // A missing secret sends no Basic header and no client_secret: the client names itself in the form.
+      const narrowedBy = clientCredentials(f.client, plan.clientAuth, plan.secret === 'wrong' ? 'not-the-secret' : plan.secret === 'missing' ? null : f.client.client_secret ?? null);
+      const body = new URLSearchParams({ grant_type: 'refresh_token', ...narrowedBy.body, refresh_token: f.tokens.refresh_token, resource: f.base + '/blyg/api', scope: plan.scope });
+      const narrowed = await presented(await f.request(f.issuer + '/oauth2/token', { method: 'POST', headers: narrowedBy.headers, body }));
       observe('narrowed refresh', narrowed.fact);
       vi.setSystemTime(at += 1000);
-      const followUp = await presented(await refresh({ ...f, tokens: { ...f.tokens, refresh_token: narrowed.value.refresh_token ?? f.tokens.refresh_token } }));
+      const followUpBy = clientCredentials(f.client, plan.clientAuth);
+      const followUp = await presented(await f.request(f.issuer + '/oauth2/token', { method: 'POST', headers: followUpBy.headers, body: new URLSearchParams({ grant_type: 'refresh_token', ...followUpBy.body, refresh_token: narrowed.value.refresh_token ?? f.tokens.refresh_token, resource: f.base + '/blyg/api' }) }));
       observe('follow-up refresh', followUp.fact);
       if (!followUp.value.access_token) return;
       observe('renewed access', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + followUp.value.access_token } })).status);
@@ -406,6 +447,7 @@ oracleProperty({
     { name: 'a refresh without offline_access renews', law: 'native lifecycle authority', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'narrowed refresh' ? { ...entry, value: renewed } : entry) },
     { name: 'a refused narrowing spends its refresh token', law: 'native lifecycle authority', history: { enumerated: 2 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'follow-up refresh' ? { ...entry, value: refused } : entry) },
     { name: 'a lapsed narrowing is refused for its scope', law: 'native lifecycle authority', history: { enumerated: 4 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'narrowed refresh' ? { ...entry, value: scopeRefused } : entry) },
+    { name: 'a wrong secret learns the narrowing was refused', law: 'native lifecycle authority', history: { enumerated: 7 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'narrowed refresh' ? { ...entry, value: scopeRefused } : entry) },
   ],
 });
 // A grant recorded before studio#245 kept a fixed deadline thirty days after

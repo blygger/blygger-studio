@@ -177,10 +177,13 @@ export function oauthRoutes() {
     // Without it the provider would issue a refresh token bound to the native
     // session, never rotated, whose grant Client access lists for one hour.
     // Refused here, before the provider spends the presented token, which
-    // keeps working. A rotated token goes on to the provider's reuse handling,
-    // and a lapsed one to its refusal.
-    const held = refresh ? await server.api.presentedRefresh({ body: { token: refresh } }) : null, scope = form.get('scope');
-    if (held?.usable && held.client === clientId && scope !== null && !scope.split(' ').includes('offline_access')) return c.json({ error: 'invalid_scope' }, 400);
+    // keeps working, and only once the request authenticates the token's
+    // client: otherwise the provider answers invalid_client, so the answer
+    // never tells a caller without the secret whether the token is live. A
+    // rotated token goes on to the provider's reuse handling, and a lapsed
+    // one to its refusal.
+    const held = refresh ? await server.api.presentedRefresh({ body: { token: refresh }, request: c.req.raw.clone(), asResponse: false }) : null, scope = form.get('scope');
+    if (held?.usable && held.authenticated && scope !== null && !scope.split(' ').includes('offline_access')) return c.json({ error: 'invalid_scope' }, 400);
     const response = await server.handler(c.req.raw);
     if (response.ok) {
       const value = await response.clone().json() as { access_token: string; refresh_token?: string };

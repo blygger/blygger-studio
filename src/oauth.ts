@@ -178,10 +178,17 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
         // expiry, which the provider checks before it looks for reuse.
         // What the token route needs to know about a presented refresh token
         // before the provider sees it: whether it was already rotated (reuse),
-        // and whether it can still be renewed, so a refresh may not narrow it.
+        // whether it can still be renewed, so a refresh may not narrow it, and
+        // whether the token request authenticates the client that holds it.
+        // The caller passes the token request, whose form and Authorization
+        // header the provider reads as it does at its own token endpoint.
         presentedRefresh: createAuthEndpoint('/internal/presented-refresh', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => {
-          const row = await ctx.context.adapter.findOne<{ clientId: string; authorizationCodeId?: string | null; revoked?: Date | null; expiresAt: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: await getOAuthProviderApi(ctx, oauth).hashToken(ctx.body.token, 'refresh_token') }] });
-          return ctx.json(row ? { client: row.clientId, family: row.authorizationCodeId ?? null, rotated: Boolean(row.revoked), usable: !row.revoked && new Date(row.expiresAt).getTime() > Date.now() } : null);
+          const provider = getOAuthProviderApi(ctx, oauth);
+          const row = await ctx.context.adapter.findOne<{ clientId: string; authorizationCodeId?: string | null; revoked?: Date | null; expiresAt: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: await provider.hashToken(ctx.body.token, 'refresh_token') }] });
+          // Any failure to authenticate leaves the answer to the provider's own
+          // token endpoint, which authenticates the client before anything else.
+          const [authentication] = await Promise.allSettled([Promise.resolve().then(() => provider.authenticateClient({ requireCredentials: false }))]);
+          return ctx.json(row ? { client: row.clientId, family: row.authorizationCodeId ?? null, rotated: Boolean(row.revoked), usable: !row.revoked && new Date(row.expiresAt).getTime() > Date.now(), authenticated: authentication.status === 'fulfilled' && authentication.value.clientId === row.clientId } : null);
         }),
         // The provider's own check also refuses a token once the Studio sign-in
         // it was issued during has ended. A live grant's access token works for
@@ -193,7 +200,8 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
           const payload = await verifyJWT(ctx.body.token, { ...jwtOptions, jwt: { issuer: ctx.context.baseURL, audience: [locations.api, locations.mcp] } });
           const client = typeof payload?.azp === 'string' ? await ctx.context.adapter.findOne<{ disabled?: boolean | null }>({ model: 'oauthClient', where: [{ field: 'clientId', value: payload.azp }] }) : null;
           if (!payload || !client || client.disabled) throw new APIError('UNAUTHORIZED');
-          return ctx.json({ ...payload, client_id: payload.azp as string, active: true } as Record<string, unknown> & { sub: string; aud: string | string[]; client_id: string; active: true });
+          // The provider signs client_id beside azp, so the payload is the answer.
+          return ctx.json(payload as Record<string, unknown> & { sub: string; aud: string | string[]; client_id: string });
         }),
         issueManual: createAuthEndpoint('/internal/manual', { method: 'POST', metadata: { SERVER_ONLY: true }, body: manualBody }, async ctx => {
           await owner(ctx.headers);

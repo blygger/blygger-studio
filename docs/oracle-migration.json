@@ -76,6 +76,7 @@
         "auth-lifecycle-consent",
         "auth-lifecycle-cutover",
         "auth-lifecycle-access-expiry",
+        "auth-lifecycle-disabled-client",
         "auth-lifecycle-refresh-expiry",
         "auth-lifecycle-renewed-owner",
         "auth-lifecycle-issuer",
