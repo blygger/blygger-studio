@@ -49,7 +49,7 @@ describe("the grammar", () => {
     expect(scopes).toHaveLength(1);
     expect(scopes[0].end).toBe(md.length);
     expect(scopes[0].output).toContain("`[/TK]` and `[=]` too.");
-    expect(scopes[0].imported).toEqual({ model: "claude-x" });
+    expect(scopes[0].imported).toEqual({ model: "claude-x", named: [] });
   });
 
   it("a real nested scope is still refused, with the way out named", () => {
