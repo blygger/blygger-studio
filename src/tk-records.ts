@@ -6,7 +6,7 @@
 // for every reader.
 
 import { parseScopes, type TkScope } from "./tk.ts";
-import type { ItemRow, ScopeProvenance } from "./types.ts";
+import type { GenerationSource, ItemRow, ScopeProvenance } from "./types.ts";
 
 /** A scope as it stood, and the record of its generation; `p` null for words the author wrote. */
 interface RecordedScope { i: string; o: string | null; p: ScopeProvenance | null }
@@ -25,6 +25,11 @@ const MAX_KEPT = 50;
 const SIMILAR = 0.5;
 
 type Held = Pick<ItemRow, "content_md" | "tk_provenance_json" | "tk_records_json">;
+
+/** An impyrt scope's instruction, as the grammar gives it (tk.ts). */
+const IMPORTED = "impyrt";
+/** A record the save path wrote for an impyrt scope's named sources: found again by name, never by content. */
+const naming = (w: RecordedScope) => w.i === IMPORTED && w.p !== null;
 
 const shown = (scope: TkScope): RecordedScope => ({ i: scope.instruction, o: scope.output?.trim() ?? null, p: null });
 const worded = (o: string | null): o is string => o !== null && o !== "";
@@ -54,7 +59,8 @@ function storedRecords(item: Held): Records | null {
   if (!positions.some(Boolean)) return null;
   const { scopes, errors } = parseScopes(item.content_md);
   if (errors.length) return null;
-  return { scopes: scopes.map((s, n) => ({ ...shown(s), p: s.imported ? null : positions[n] ?? null })), kept: [] };
+  // An impyrt scope's record names its sources (studio#211); before that, its slot stood empty.
+  return { scopes: scopes.map((s, n) => ({ ...shown(s), p: positions[n] ?? null })), kept: [] };
 }
 
 /** How much of the longer text a common start and end cover, 0 to 1. */
@@ -85,7 +91,8 @@ function likeness(a: string, b: string): number {
 function assign(records: Records, text: string): Records | null {
   const { scopes, errors } = parseScopes(text);
   if (errors.length) return null;
-  const now = scopes.map(shown), was = records.scopes, kept = [...records.kept];
+  // An impyrt scope's record is the save path's to rewrite (withImported); it never passes to another scope.
+  const now = scopes.map(shown), was = records.scopes.filter((w) => !naming(w)), kept = records.kept.filter((w) => !naming(w));
   const from: (RecordedScope | undefined)[] = now.map(() => undefined);
   const used = new Set<RecordedScope>();
   const open = (n: number) => !scopes[n].imported && !from[n];
@@ -139,6 +146,40 @@ export function realign(item: Held, text: string): StoredRecords | null {
   }
   const next = assign(records, text);
   return next ? store(next) : { provenance: item.tk_provenance_json, records: JSON.stringify(records) };
+}
+
+/** What a source is known by in an impyrt scope's slot: an item's id, or a page's address. */
+const sourceName = (source: GenerationSource): string => ("id" in source ? source.id : source.url);
+
+/**
+ * The sources the impyrt scopes of `item` have recorded, by name, each with whether the
+ * record it came from was private-derived. A name keeps the version it was first
+ * recorded at (studio#211 law 3).
+ */
+export function impyrtSourcesHeld(item: Held): Map<string, { source: GenerationSource; private: boolean }> {
+  const held = new Map<string, { source: GenerationSource; private: boolean }>();
+  for (const w of storedRecords(item)?.scopes ?? []) {
+    if (!naming(w)) continue;
+    // Every save resolves a name once for the whole item, so its entries agree wherever it is named.
+    for (const source of w.p!.sources) held.set(sourceName(source), { source, private: w.p!.private === true });
+  }
+  return held;
+}
+
+/**
+ * The records to store for `text`, whose grammar reads (the caller checks), given
+ * `stored`, realign's answer for it (null when it changed nothing), with each impyrt
+ * scope's record set to `records[n]`.
+ */
+export function withImported(stored: StoredRecords | null, text: string, records: (ScopeProvenance | null)[]): StoredRecords {
+  const { scopes } = parseScopes(text);
+  let held: Records | null = null;
+  try { held = stored?.records ? JSON.parse(stored.records) as Records : null; } catch { /* rebuilt below */ }
+  if (!held || held.scopes.length !== scopes.length) held = { scopes: scopes.map(shown), kept: held?.kept ?? [] };
+  scopes.forEach((scope, n) => {
+    if (scope.imported) held!.scopes[n] = { ...held!.scopes[n], p: records[n] ?? null };
+  });
+  return store(held);
 }
 
 /** The records after scope `n` of the working copy is generated as `output`. */

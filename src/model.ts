@@ -454,11 +454,13 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
   }
 
   // An `impyrt` scope carries its provenance in the grammar (decision #37):
-  // generated elsewhere, so no sources are declared and `model` appears only if
-  // the author wrote it. Never `at` — when it was generated is not known here.
+  // generated elsewhere, so `model` appears only if the author wrote it, and its
+  // sources are those the save path recorded for the names in its slot (decision
+  // #125, studio#211), none when it names none. Never `at`: when it was generated
+  // is not known here.
   const cache = publishedProvenance(item, working, comments.ranges);
   const provenanceCache: (ScopeProvenance | null)[] = scopes.map((s, i) =>
-    s.imported ? { sources: [], ...(s.imported.model ? { model: s.imported.model } : {}) } : cache[i] ?? null,
+    s.imported ? { sources: cache[i]?.sources ?? [], ...(s.imported.model ? { model: s.imported.model } : {}), ...(cache[i]?.private ? { private: true as const } : {}) } : cache[i] ?? null,
   );
   const hasProvenance = scopes.map((_, i) => provenanceCache[i] != null);
   const annotated = annotateGenerated(strippedMd, spans, hasProvenance);

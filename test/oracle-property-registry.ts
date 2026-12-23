@@ -55,6 +55,7 @@ export const workerOracleProperties = [
   "authorization",
   "better-auth",
   "client-provenance",
+  "impyrt-sources",
   "conditional-batch-bounded-work",
   "cursor-validator-generation-handoff",
   "cursor-keyset-order",
@@ -169,6 +170,7 @@ export const workerOracleProperties = [
 ] as const;
 
 export const studioOracleProperties = [
+  "impyrt-grammar",
   "upload-plan",
   "mutant-project-type-validity",
   "allowed-observation-classification",

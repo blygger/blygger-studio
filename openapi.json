@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Blygger Studio API",
-    "version": "7.9.0",
+    "version": "7.10.0",
     "description": "Private authoring and reading API. Protocol files remain a separate public interface."
   },
   "servers": [
@@ -387,6 +387,12 @@
               "show",
               "hide"
             ]
+          },
+          "unresolvedSources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -6555,6 +6561,12 @@
                         "show",
                         "hide"
                       ]
+                    },
+                    "unresolvedSources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "pins": {
                       "type": "array",
