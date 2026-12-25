@@ -28,8 +28,9 @@ function dateOrderSql(column: string) {
 }
 /** Background (src/background.ts) is the owner's choice, then the blyg's, then the enabled rules. */
 /**
- * A pace-layered position as an `at` key (src/feeds/reader-order.ts): position
- * 0 sorts highest, newest first, and an entry newer than the stored order
+ * A pace-layered position as an `at` key (src/feeds/reader-order.ts): the
+ * lowest position sorts highest (positions are sparse integer keys within
+ * 0–999,999,999, src/feeds/reader-order-cache.ts), and an entry newer than the stored order
  * (none can be, once ensureReaderOrder has run, but a row may land between)
  * sorts above every position.
  */
