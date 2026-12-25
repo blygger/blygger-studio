@@ -133,7 +133,7 @@ describe("commands the allowlist cannot express (v0.4-plan §23.5)", () => {
     expect(JSON.stringify(res.json)).toContain("cancel needs a stylesheet");
     const id = await createAndPublish(cookie, "Mean $\\overline{x}$ in $\\boxed{y}$");
     const doc = await (await getPublic(`/blyg/items/${id}.json`)).json<any>();
-    expect(doc.content_html).toContain('<mover accent="true">');
+    expect(doc.content_html).toMatch(/<mover accent="true"[\s>]/);
     expect(doc.content_html).not.toContain("menclose");
   });
 });

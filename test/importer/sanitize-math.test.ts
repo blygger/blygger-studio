@@ -122,7 +122,7 @@ describe('commands temml draws with menclose (v0.4-plan §23.5)', () => {
       const { html, error } = renderTex(tex, false);
       expect(error).toBeUndefined();
       expect(html).not.toContain('menclose');
-      expect(html).toMatch(/<m(over|under) accent(under)?="true">/);
+      expect(html).toMatch(/<m(over|under) accent(under)?="true"[\s>]/);
     }
   });
   it('a box is drawn plain, keeping what is in it', () => {
