@@ -433,9 +433,10 @@ async function driveBulk(plan: BulkPlan, observe: Observe, swapTail = false) {
         const result = await readingData(meter.db, { limit: plan.width ?? 1 }, 'all', undefined, false, undefined, undefined, [], false, 'pace-layered');
         const work = { ...meter.totals }, bindings = { ...meter.bindings };
         // A calibration simulates a wrong publication outside the work meter.
+        // It swaps the stored keys of the last two entries, whatever their values.
         if (swapTail && checkpoint === 'materialized') {
-          const last = plan.count + Number(plan.keep) - 1;
-          await env.DB.prepare('UPDATE reading_order SET position = CASE position WHEN ? THEN ? ELSE ? END WHERE position IN (?,?)').bind(last, last - 1, last, last, last - 1).run();
+          const [last, before] = (await env.DB.prepare('SELECT position FROM reading_order ORDER BY position DESC LIMIT 2').all<{ position: number }>()).results.map(row => row.position);
+          await env.DB.prepare('UPDATE reading_order SET position = CASE position WHEN ? THEN ? ELSE ? END WHERE position IN (?,?)').bind(last, before, last, last, before).run();
         }
 
         const count = await env.DB.prepare('SELECT count(*) AS n FROM reading_order').first<number>('n');

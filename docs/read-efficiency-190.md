@@ -104,6 +104,19 @@ The replay window is 500; the stored order can exceed 500. The 501-item cases
 preserve that distinction. A front arrival can still move almost every dense
 position, so writes remain linear in that case.
 
+**Later: sparse positions.** `reading_order.position` is now a sort key, not a
+rank (`orderKeys` in `src/feeds/reader-order-cache.ts`): a rebuild keeps the
+stored key of every entry in a longest run of the new order whose keys still
+increase, and gives new keys only to the others, spread between their kept
+neighbours. A renumbering lays keys out evenly from 500,000,000 up, leaving the
+range below as room for arrivals on top, and happens only when a stretch has
+no integers left between its neighbours. Measured at 500 items: a front
+arrival writes 3 rows (the insert, its primary-key index entry, the receipt),
+was 503; a one-place climb writes 2, was 3; an unchanged order still writes 1.
+Over 1,000 successive front arrivals onto 500 items the mean is under 3 keys
+written per arrival, one renumbering included. Reading's cursor key is
+unchanged: positions stay integers within 0–999,999,999.
+
 These are local D1 metadata measurements, not production billing or Insights
 attribution. The native meter self-test observes secondary-index and trigger
 writes and counts a native batch as one binding call. We have not checked
