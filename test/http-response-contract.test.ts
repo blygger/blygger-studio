@@ -170,6 +170,33 @@ describe('public HTTP response contract', () => {
       await response.arrayBuffer();
     }
   });
+
+  // studio#87 items 3 and 4: the webmention endpoint names its method, and a refusal says when to come back.
+  it('answers GET and HEAD on the webmention endpoint with 405 and a 429 with Retry-After', async () => {
+    const { id } = await publishedFixture();
+    for (const method of ['GET', 'HEAD']) {
+      const response = await request('/blyg/webmention', { method, headers: { Origin: READER } });
+      expect(response.status, method).toBe(405);
+      expect(response.headers.get('allow'), method).toBe('POST');
+      expect(response.headers.get('cache-control'), method).toBe('no-store');
+      await response.arrayBuffer();
+    }
+    const claim = () => request('/blyg/webmention', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: READER },
+      body: new URLSearchParams({ source: 'https://elsewhere.example.test/a', target: `${BASE}/blyg/f/${id}/` }),
+    });
+    const accepted = await claim();
+    expect(accepted.status).toBe(202);
+    expect(accepted.headers.get('retry-after')).toBeNull();
+    await accepted.arrayBuffer();
+    // The same pair again within the 60 s cooldown.
+    const refused = await claim();
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect(refused.headers.get('cache-control')).toBe('no-store');
+    await refused.arrayBuffer();
+  });
 });
 
 describe('private HTTP response contract', () => {
