@@ -68,6 +68,10 @@ async function rejection(operation: () => Promise<unknown>) {
   try { await operation(); return { rejected: false }; }
   catch { return { rejected: true }; }
 }
+// The official client throws when the server refuses or fails a step. Its
+// outcome is the public result: a server error must fail the law at that
+// checkpoint, not escape as a fixture error.
+const outcome = (operation: () => Promise<string>) => operation().catch((error: unknown) => 'threw ' + (error instanceof Error ? error.name : typeof error));
 async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) => void) {
   await withOracleStorage(async () => {
     const d = await createBetterAuthDriver(plan.mount), issuer = d.base + plan.mount + '/studio/auth';
@@ -87,16 +91,18 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
       redirectToAuthorization: value => { redirect = value; }, discoveryState: () => discovery, saveDiscoveryState: value => { discovery = value; },
     };
     const options = { serverUrl: d.resource, resourceMetadataUrl: new URL(issuer + '/resources/mcp'), fetchFn: d.fetch, scope: 'openid offline_access owner:read' };
-    const start = await auth(provider, options);
+    const start = await outcome(() => auth(provider, options));
     observe('official client authorization start', { result: start, redirectPresent: redirect !== undefined });
+    if (!redirect) return;
     const consent = await d.fetch(redirect!, { headers: { cookie } });
     const consentURL = new URL(consent.headers.get('location')!, d.base);
     observe('native consent redirect', { status: consent.status, path: consentURL.pathname });
     const accepted = await d.fetch(issuer + '/oauth2/consent', { method: 'POST', headers: { cookie, Origin: d.base, 'Content-Type': 'application/json' }, body: JSON.stringify({ accept: true, oauth_query: consentURL.search.slice(1) }) });
     const callback = new URL((await accepted.json() as { url: string }).url);
     observe('native consent acceptance', { status: accepted.status, state: callback.searchParams.get('state') });
-    const complete = await auth(provider, { ...options, authorizationCode: callback.searchParams.get('code')!, iss: callback.searchParams.get('iss')! });
+    const complete = await outcome(() => auth(provider, { ...options, authorizationCode: callback.searchParams.get('code')!, iss: callback.searchParams.get('iss')! }));
     observe('official client authorization complete', { result: complete, accessPresent: Boolean(tokens?.access_token), refreshPresent: Boolean(tokens?.refresh_token) });
+    if (!tokens) return;
     const idToken = (tokens as OAuthTokens & { id_token: string }).id_token;
     const claims = await d.verifyIdToken(idToken);
     observe('verified owner claims', { issuerMounted: claims.iss === issuer, audienceClient: claims.aud === client!.client_id, subject: claims.sub });
@@ -144,5 +150,5 @@ oracleProperty({
     }
     return pass;
   },
-  calibrations: [{ name: 'read credential exposes publication', law: 'mounted owner credentials', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'read-only MCP authority' ? { ...entry, value: { ...(entry.value as object), publish: true } } : entry) }],
+  calibrations: [{ name: 'the official client fails the code exchange', law: 'mounted owner credentials', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'official client authorization complete' ? { ...entry, value: { result: 'threw OAuthError', accessPresent: false, refreshPresent: false } } : entry) }, { name: 'read credential exposes publication', law: 'mounted owner credentials', history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'read-only MCP authority' ? { ...entry, value: { ...(entry.value as object), publish: true } } : entry) }],
 });

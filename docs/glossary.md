@@ -36,11 +36,11 @@ The [oracle-writing guide](oracle-tests.md) describes how to keep contracts, mod
 | Client | An application that requests or uses delegated access. Its registration is not an approval to access private data. |
 | Client registration | The provider record for client identity, callbacks and authentication metadata. One registered client can receive several distinct grants. |
 | Owner session | The browser's authenticated owner context. The legacy Studio cookie and the native provider session are distinct credentials joined by the owner bridge. |
-| Owner-password reset | Changing `OWNER_PASSWORD`. Existing owner sessions lose access. Delegated access and refresh credentials keep their scopes and deadlines until expiry or explicit revocation. |
+| Owner-password reset | Changing `OWNER_PASSWORD`. Existing owner sessions lose access. Delegated access and refresh credentials keep their scopes and lifetimes: a manual token keeps its fixed end, and an OAuth grant keeps renewing until it goes 90 days without a refresh or is revoked. |
 | Owner bridge (owner-session bridge) | Server-side conversion of a verified Studio owner session into the native provider context. Recreating it is not a new password authentication. |
 | Authentication time | When the owner proved their identity. OIDC `auth_time` and `max_age` concern this event, not a wrapper's session creation time. |
 | Consent | The owner's approval or denial of requested client authority. The browser-bound consent handle is single-use and expires. |
-| Grant / authorization | In Blygger, one approved delegation record with scopes, resource and deadline. The API calls it an authorization. Several records can belong to one client. OAuth’s formal authorization grant is a credential representing authorization, such as a code; it is not this database record. |
+| Grant / authorization | In Blygger, one approved delegation record with scopes, resource and listed end. An OAuth grant's end moves with each refresh; a manual token's is fixed. The API calls it an authorization. Several records can belong to one client. OAuth’s formal authorization grant is a credential representing authorization, such as a code; it is not this database record. |
 | Grant family | Blygger’s related access and refresh credentials keyed by one `grantId`. Its tombstone denies that grant. This differs from the native provider’s broader refresh family. |
 | Native refresh family | Better Auth1.7.7 groups refresh rows by client and user. Detected reuse deletes that group and related access rows. Its cleanup can affect refresh credentials from another Blygger grant for the same client/owner. |
 | Scope | One explicitly granted capability: `owner:read`, `owner:draft`, `owner:publish`, `owner:manage` or `reading:state`. These scopes do not imply each other. An operation can require more than one. |
@@ -56,9 +56,9 @@ The [oracle-writing guide](oracle-tests.md) describes how to keep contracts, mod
 | PKCE | Proof Key for Code Exchange. The selected S256 method binds the code to a verifier through its SHA-256 challenge. Syntax and hash binding are separate checks. |
 | Revoke-all epoch | The shared counter advanced by owner revoke-all. It contributes to credential version; it is not a published item version or a signing-key ID. |
 | Credential version | The application validity claim derived from cookie secret and revoke-all epoch. A change to either invalidates earlier delegated credentials. Owner-password reset preserves them. It is distinct from a signing-key identifier. |
-| Refresh rotation | Consuming a refresh credential and issuing its successor. It does not extend the grant's absolute deadline. |
+| Refresh rotation | Consuming a refresh credential and issuing its successor, good for 90 days after it is issued. An OAuth grant has no absolute deadline, so rotation moves its listed end. |
 | Replay | Reusing a code or refresh credential after consumption. Selected zero-grace refresh reuse revokes the grant family, including signed access tokens. |
-| Revocation | Removing authority before its deadline. Owner grant revocation, revoke-all and native refresh-token revocation have different boundaries. |
+| Revocation | Removing authority before it would end on its own. Owner grant revocation, revoke-all and native refresh-token revocation have different boundaries. |
 | Grant tombstone | Shared state that records a revoked grant family. Other isolates must consult it before accepting access or returning pending issuance. |
 
 ## Protocol and security boundaries

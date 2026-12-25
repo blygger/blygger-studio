@@ -49,7 +49,7 @@ function model(plan: Plan): unknown {
       const valid = /^[A-Za-z0-9._~-]{43,128}$/.test(action.value);
       return action.stage === 'challenge' ? { status: 302, callbackOrigin: 'https://client.example.test', error: valid ? null : 'invalid_request', code: false } : action.stage === 'exchange' && valid ? { approval: 302, status: 200 } : { status: 400, error: 'invalid_request' };
     }
-    case 'consent': return { status: 200, noStore: true, pragma: 'no-cache', oneHour: true, thirtyDays: action.offline ? true : undefined, offline: action.offline };
+    case 'consent': return { status: 200, noStore: true, pragma: 'no-cache', oneHour: true, ninetyDays: action.offline ? true : undefined, offline: action.offline };
     case 'rotation': return { approval: 302, maxWinners: 1, allowedStatuses: [200, 400], replayStatus: 400, replayError: 'invalid_grant', descendantStatus: 400, accessStatus: 401 };
     case 'register': return { status: 400, error: 'invalid_client_metadata' };
     case 'discovery': return action.resource === 'issuer' ? { status: 200, issuer, hostRoot: 404 } : { status: 401, mountedChallenge: true, metadataStatus: 200, resource: base + '/blyg/studio/mcp', authorizationServers: [issuer], hostRoot: 404 };
@@ -84,7 +84,7 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
             else { const accepted = await f.decide('browser-a', true), code = new URL(accepted.headers.get('location')!).searchParams.get('code')!; const response = await f.token(code, { code_verifier: action.value }); value = action.stage === 'exchange' ? { approval: accepted.status, status: response.status } : { status: response.status, error: (await response.json() as { error?: string }).error }; }
             break;
           }
-          case 'consent': { const response = await f.request(f.authorize, { headers: { cookie: f.owner } }), html = await response.text(); value = { status: response.status, noStore: response.headers.get('cache-control')?.includes('no-store') ?? false, pragma: response.headers.get('pragma'), oneHour: /Access tokens last one hour/.test(html), thirtyDays: action.offline ? /30 days/.test(html) : undefined, offline: /requests offline access/.test(html) }; break; }
+          case 'consent': { const response = await f.request(f.authorize, { headers: { cookie: f.owner } }), html = await response.text(); value = { status: response.status, noStore: response.headers.get('cache-control')?.includes('no-store') ?? false, pragma: response.headers.get('pragma'), oneHour: /Access tokens last one hour/.test(html), ninetyDays: action.offline ? /unused for 90 days/.test(html) : undefined, offline: /requests offline access/.test(html) }; break; }
           case 'rotation': {
             const accepted = await f.decide('browser-a', true), code = new URL(accepted.headers.get('location')!).searchParams.get('code')!, issued = await (await f.token(code)).json() as { refresh_token: string; access_token: string };
             const refresh = (token: string) => f.request(f.issuer + '/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: token, resource: f.base + '/blyg/api' }) });

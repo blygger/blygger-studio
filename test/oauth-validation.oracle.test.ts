@@ -36,6 +36,8 @@ import { withOracleStorage } from './oracle-storage.ts';
 import { withOracleCleanup } from './oracle-cleanup.ts';
 
 const BASE = 'https://oauth-oracle.example.test', REDIRECT = 'https://client.example.test/callback';
+// A refresh token lapses after this many idle seconds (studio#245).
+const IDLE_WINDOW = 90 * 86400;
 type Plan = { name: string; kind: string; value?: string; field?: string; age?: number; mode?: string };
 const histories: Plan[] = [];
 const one = (name: string, kind: string, input: Omit<Plan, 'name' | 'kind'> = {}) => histories.push({ name, kind, ...input });
@@ -57,7 +59,7 @@ one('permits at most one concurrent exchange of the same code', 'code-concurrenc
 rows(['/relative', BASE + '/blyg/api#fragment', 'https://foreign.example/api'], 'does not grant malformed or foreign resource %s', 'resource-binding', 'value');
 one('preserves refresh scope on omission and rejects a new audience or client', 'refresh-bindings');
 rows([3599, 3600], 'checks OAuth-issued access at age %s seconds', 'access-age', 'age');
-rows([2591999, 2592000], 'checks the fixed thirty-day OAuth grant at age %s seconds', 'grant-age', 'age');
+rows([IDLE_WINDOW - 1, IDLE_WINDOW], 'checks the ninety-day idle window of an OAuth refresh token at age %s seconds', 'grant-age', 'age');
 one('keeps exact state on consent denial without forwarding owner credentials', 'consent-denial');
 rows(['<script>alert(1)</script>', 'e\u0301é + %'], 'echoes exact escaped state %s', 'state-echo', 'value');
 one('does not expose the PKCE challenge in the issued code', 'code-secrecy');
@@ -116,7 +118,7 @@ function model(plan: Plan): Expected[] {
     case 'resource-binding': return [authorizationError()];
     case 'refresh-bindings': return [approval(), exact('refresh original authority', { status: 200, sameScopes: true }), exact('refresh changed audience', 400), exact('refresh changed client', 400)];
     case 'access-age': return [approval(), exact('access lifetime', plan.age! < 3600 ? 200 : 401)];
-    case 'grant-age': return [approval(), exact('grant lifetime', { status: plan.age! < 2592000 ? 200 : 400, ...(plan.age! >= 2592000 ? { error: 'invalid_grant' } : {}) })];
+    case 'grant-age': return [approval(), exact('grant lifetime', { status: plan.age! < IDLE_WINDOW ? 200 : 400, ...(plan.age! >= IDLE_WINDOW ? { error: 'invalid_grant' } : {}) })];
     case 'consent-denial': return [exact('consent denial', { forwardsBody: false, state: 'oracle-state', error: 'access_denied', password: false, code: false })];
     case 'state-echo': return [exact('opaque state', plan.value)];
     case 'code-secrecy': return [approval(), exact('code challenge disclosure', false)];
@@ -143,7 +145,7 @@ function model(plan: Plan): Expected[] {
       exact('password continuation exchange', 200),
       ...(plan.age !== undefined ? [
         exact('remembered consent after password continuation', { status: 302, code: true, error: null }),
-        exact('grant deadline after password continuation', [30 * 86400]),
+        exact('grant end after password continuation', [3600]),
       ] : []),
     ];
     default: throw new Error('Unknown protocol history kind: ' + plan.kind);
@@ -193,7 +195,7 @@ async function driver(plan: Plan, observe: Observe) {
         case 'code-concurrency': { const f = await approved(observe), responses = await Promise.all([f.token(f.code), f.token(f.code)]), refusal = responses.find(response => response.status === 400); observe('concurrent code exchange', { statuses: responses.map(response => response.status).sort(), error: refusal ? (await refusal.json() as { error: unknown }).error : undefined }); break; }
         case 'refresh-bindings': { const f = await approved(observe), initial = await (await f.token(f.code)).json() as { refresh_token: string; scope: string }; const refresh = (fields: Record<string, string> = {}) => f.request(f.issuer + '/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', client_id: f.client.client_id, refresh_token: initial.refresh_token, resource: f.base + '/blyg/api', ...fields }) }); const response = await refresh(), scopes = (await response.json() as { scope: string }).scope.split(' ').sort(); observe('refresh original authority', { status: response.status, sameScopes: JSON.stringify(scopes) === JSON.stringify(initial.scope.split(' ').sort()) }); observe('refresh changed audience', (await refresh({ resource: f.base + '/blyg/studio/mcp' })).status); const other = await flow(); observe('refresh changed client', (await refresh({ client_id: other.client.client_id })).status); break; }
         case 'access-age': { const f = await approved(observe), tokens = await (await f.token(f.code)).json() as { access_token: string }; vi.setSystemTime(now + plan.age! * 1000); observe('access lifetime', (await f.request('/blyg/api/settings', { headers: { Authorization: 'Bearer ' + tokens.access_token } })).status); break; }
-        case 'grant-age': { const f = await approved(observe), tokens = await (await f.token(f.code)).json() as { refresh_token: string }; vi.setSystemTime(now + plan.age! * 1000); const response = await f.request(f.issuer + '/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: f.client.client_id, resource: f.base + '/blyg/api' }) }); observe('grant lifetime', { status: response.status, ...(plan.age! >= 2592000 ? { error: (await response.json() as { error: unknown }).error } : {}) }); break; }
+        case 'grant-age': { const f = await approved(observe), tokens = await (await f.token(f.code)).json() as { refresh_token: string }; vi.setSystemTime(now + plan.age! * 1000); const response = await f.request(f.issuer + '/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: f.client.client_id, resource: f.base + '/blyg/api' }) }); observe('grant lifetime', { status: response.status, ...(plan.age! >= IDLE_WINDOW ? { error: (await response.json() as { error: unknown }).error } : {}) }); break; }
         case 'consent-denial': { const f = await flow(), response = await f.decide('browser-a', false), callback = new URL(response.headers.get('location')!); observe('consent denial', { forwardsBody: response.status === 307, state: callback.searchParams.get('state'), error: callback.searchParams.get('error'), password: callback.searchParams.has('password'), code: callback.searchParams.has('code') }); break; }
         case 'state-echo': { const f = await flow({ authorize: { state: plan.value! } }), response = await f.decide('browser-a', true); observe('opaque state', new URL(response.headers.get('location')!).searchParams.get('state')); break; }
         case 'code-secrecy': { const f = await approved(observe); observe('code challenge disclosure', f.code.includes(new URL(f.authorize).searchParams.get('code_challenge')!)); break; }
@@ -248,9 +250,11 @@ async function driver(plan: Plan, observe: Observe) {
             observe('remembered consent after password continuation', { status: silent.status, code: Boolean(parameters?.get('code')), error: parameters?.get('error') ?? null });
             const listing = await f.request('/blyg/api/authorizations', { headers: { cookie: [...cookies.values()].join('; ') } });
             const grants = await listing.json() as { items: { clientId: string; expiresAt: number }[] };
-            observe('grant deadline after password continuation', grants.items
+            // This grant has no offline_access, so it ends with its one access
+            // token, an hour after the exchange, whichever second the session took.
+            observe('grant end after password continuation', grants.items
               .filter(grant => grant.clientId === f.client.client_id)
-              .map(grant => grant.expiresAt - Math.floor(signInAt / 1000)));
+              .map(grant => grant.expiresAt - Math.floor((signInAt + (plan.age ?? 0)) / 1000)));
           }
           break;
         }
@@ -395,7 +399,7 @@ oracleProperty({
 
 oracleProperty({
   id: "oauth-validation-grant-expiry", owns: ['src/oauth.ts', 'src/oauth-routes.ts'],
-  law: { statement: "For every declared request history, OAuth refresh authority expires at the fixed thirty-day grant deadline.", authority: "docs/oauth-protocol-hardening.md fixed grant deadline", limits: "Original finite grant-age histories and receiving checkpoints; not complete OAuth/OIDC conformance or arbitrary schedules." },
+  law: { statement: "For every declared request history, an OAuth refresh token is accepted less than ninety days after it was issued and refused with invalid_grant from ninety days on.", authority: "Decision by Kyle Mathews (GitHub KyleAMathews) and Venkatesh Rao (GitHub vgururao), 2026-12-21: OAuth grants have no absolute deadline and end after 90 days without a refresh (studio#245); docs/client-access.md", limits: "Original finite grant-age histories and receiving checkpoints; not complete OAuth/OIDC conformance or arbitrary schedules." },
   histories: histories.filter(plan => ['grant-age'].includes(plan.kind)), label: plan => plan.name, model, driver,
   check: checkProtocol,
   calibrations: [{ name: "live grant rejected", law: "protocol bindings", history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === "grant lifetime" ? { ...entry, value: { status: 400, error: 'invalid_grant' } } : entry) }],
@@ -499,7 +503,7 @@ oracleProperty({
 
 oracleProperty({
   id: "oauth-validation-reauthentication", owns: ['src/oauth.ts', 'src/oauth-routes.ts'],
-  law: { statement: "For every declared request history, password reauthentication resumes the pending prompt login or max_age consent request and completes a bound code exchange.", authority: "OIDC Core AuthRequest; docs/oauth-protocol-hardening.md password continuation", limits: "Finite prompt=login and max_age continuations, including same-client remembered consent immediately after one controlled second boundary; no complete OAuth/OIDC conformance or arbitrary schedules." },
+  law: { statement: "For every declared request history, password reauthentication resumes the pending prompt login or max_age consent request and completes a bound code exchange, and a grant issued without offline_access is listed until its one access token expires, an hour after the exchange.", authority: "OIDC Core AuthRequest; docs/oauth-protocol-hardening.md password continuation; decision by Kyle Mathews (GitHub KyleAMathews), 2026-12-21: a grant issued without offline_access is listed in Client access for the one hour its access token lasts (studio#245)", limits: "Finite prompt=login and max_age continuations, including same-client remembered consent immediately after one controlled second boundary; no complete OAuth/OIDC conformance or arbitrary schedules." },
   histories: histories.filter(plan => ['reauthentication'].includes(plan.kind)), label: plan => plan.name, model, driver,
   check: checkProtocol,
   calibrations: [{ name: "password continuation loses consent", law: "protocol bindings", history: { enumerated: 0 }, corrupt: trace => trace.map(entry => entry.checkpoint === "password continuation resumed" ? { ...entry, value: { status: 200, consent: false, handle: true } } : entry) }],

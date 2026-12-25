@@ -3210,7 +3210,7 @@
             "auth-lifecycle-offline",
             "auth-lifecycle-verifier"
           ],
-          "predicate": "auth-lifecycle-offline/offline refresh before deadline/status",
+          "predicate": "auth-lifecycle-offline/offline refresh/status inside the 90-day idle window (studio#245 replaced the fixed 30-day deadline)",
           "checkpointHints": [
             "checkpoint-23"
           ]
@@ -3231,7 +3231,7 @@
             "auth-lifecycle-offline",
             "auth-lifecycle-verifier"
           ],
-          "predicate": "auth-lifecycle-offline/renewed access before deadline/status",
+          "predicate": "auth-lifecycle-offline/renewed access/status after each accepted refresh",
           "checkpointHints": [
             "checkpoint-24"
           ]
@@ -3252,7 +3252,7 @@
             "auth-lifecycle-offline",
             "auth-lifecycle-verifier"
           ],
-          "predicate": "auth-lifecycle-offline/renewed access at deadline/status",
+          "predicate": "Superseded by the decision of Kyle Mathews (GitHub KyleAMathews) and Venkatesh Rao (GitHub vgururao), 2026-12-21 (studio#245): an OAuth grant has no fixed deadline, so no access is denied at one. Nothing receives the at-deadline denial; the live observation is auth-lifecycle-offline/renewed access/status, shared with checkpoint-24.",
           "checkpointHints": [
             "checkpoint-25"
           ]
@@ -3273,7 +3273,7 @@
             "auth-lifecycle-offline",
             "auth-lifecycle-verifier"
           ],
-          "predicate": "auth-lifecycle-offline/renewed refresh at deadline/status",
+          "predicate": "Superseded by the same decision (studio#245): the fixed-deadline refresh refusal becomes auth-lifecycle-offline/offline refresh/invalid_grant once a refresh token has been idle 90 days, an observation shared with checkpoint-23.",
           "checkpointHints": [
             "checkpoint-26"
           ]
@@ -4044,22 +4044,22 @@
         {
           "id": "checkpoint-23",
           "file": "test/auth-lifecycle.oracle.test.ts",
-          "value": "offline refresh before deadline"
+          "value": "offline refresh"
         },
         {
           "id": "checkpoint-24",
           "file": "test/auth-lifecycle.oracle.test.ts",
-          "value": "renewed access before deadline"
+          "value": "renewed access"
         },
         {
           "id": "checkpoint-25",
           "file": "test/auth-lifecycle.oracle.test.ts",
-          "value": "renewed access at deadline"
+          "value": "renewed access"
         },
         {
           "id": "checkpoint-26",
           "file": "test/auth-lifecycle.oracle.test.ts",
-          "value": "renewed refresh at deadline"
+          "value": "offline refresh"
         },
         {
           "id": "checkpoint-27",

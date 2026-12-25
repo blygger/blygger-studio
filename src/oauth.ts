@@ -1,6 +1,6 @@
 import { deploymentUrls } from './deployment-urls.ts';
 import { betterAuth, type Session } from 'better-auth';
-import { jwt } from 'better-auth/plugins';
+import { jwt, verifyJWT } from 'better-auth/plugins';
 import { APIError, createAuthEndpoint } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { getOAuthProviderApi, oauthProvider, type OAuthOptions } from '@better-auth/oauth-provider';
@@ -24,12 +24,37 @@ export async function credentialVersion(env: Env) {
   // authority changes only with signing-secret rotation or explicit revoke-all.
   return hashCredential(JSON.stringify([env.COOKIE_SECRET, epoch]));
 }
-async function grantReference(env: Env, createdAt: Date = new Date(Date.now()), manual = false) { return await credentialVersion(env) + '.' + (Math.floor(new Date(createdAt).getTime() / 1000) + 30 * 86400) + (manual ? '.' + crypto.randomUUID() : ''); }
-async function grantClaims(env: Env, reference?: string) {
-  const [version, deadline, grantId] = (reference ?? '').split('.'), expires = Number(deadline);
-  if (grantId && await env.DB.prepare('SELECT grant_id FROM oauth_revocations WHERE grant_id=?').bind(grantId).first() || version !== await credentialVersion(env) || !Number.isInteger(expires) || expires <= Math.floor(Date.now() / 1000)) throw new APIError('BAD_REQUEST', { error: 'invalid_grant', error_description: 'Authorization has expired or been revoked' });
-  return { credentialVersion: version, grantExpires: expires, ...(grantId ? { grantId } : {}) };
+// An OAuth grant has no absolute deadline (studio#245). It lives while its
+// client keeps renewing it: each refresh token is good for REFRESH_IDLE_SECONDS
+// after it is issued, and a grant without offline_access ends with its one
+// access token. Its referenceId, `version.s<signedInSecond>`, is the provider's
+// remembered-consent key, so consent is remembered within one sign-in; the
+// second is not a deadline. The `s` keeps it apart from a pre-#245 reference,
+// `version.<deadlineSecond>`, still stored with old consents: a sign-in at an
+// old deadline's second must not find that consent. A manual token cannot be renewed, so its reference
+// carries its fixed end and a grant id: `version.end.grantId`. The native
+// provider session (30 days) is not a bound either: an offline_access refresh
+// token outlives it and drops the session id (provider 1.7.28).
+const REFRESH_IDLE_SECONDS = 90 * 86400;
+const ACCESS_SECONDS = 3600, MANUAL_SECONDS = 30 * 86400;
+async function grantReference(env: Env, signedInAt: Date, manual = false) {
+  const second = Math.floor(new Date(signedInAt).getTime() / 1000);
+  return await credentialVersion(env) + '.' + (manual ? second + MANUAL_SECONDS + '.' + crypto.randomUUID() : 's' + second);
 }
+// Claims are made only when a token is minted, from a reference this file
+// wrote. A manual token is minted in the request that made its reference and
+// grant id, so it is neither past its end nor revoked yet; an OAuth end is
+// counted from now. A reference from before revoke-all or a secret rotation is
+// refused here, before the provider rotates its refresh token: once rotated, a
+// second presentation would reach the provider's reuse handling, which ends
+// every grant of that client, the one approved after revoke-all included.
+async function grantClaims(env: Env, scopes: readonly string[], reference = '') {
+  const [version, second, grantId] = reference.split('.');
+  if (version !== await credentialVersion(env)) throw new APIError('BAD_REQUEST', { error: 'invalid_grant' });
+  const grantExpires = grantId ? Number(second) : Math.floor(Date.now() / 1000) + (scopes.includes('offline_access') ? REFRESH_IDLE_SECONDS : ACCESS_SECONDS);
+  return { credentialVersion: version, grantExpires, ...(grantId ? { grantId } : {}) };
+}
+const jwtOptions = { jwks: { keyPairConfig: { alg: 'RS256' as const } } };
 const manualBody = z.object({ clientId: z.string(), scope: z.array(z.enum(OWNER_SCOPES)).min(1), resource: z.enum(['api', 'mcp']) }).strict();
 const ownerSessionBody = z.union([
   z.object({ oauth_query: z.string(), authenticatedAt: z.number().int() }).strict(),
@@ -45,18 +70,21 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
     loginPage: locations.base + '/login', consentPage: locations.issuer + '/consent',
     allowDynamicClientRegistration: true, allowUnauthenticatedClientRegistration: true,
     grantTypes: ['authorization_code', 'refresh_token'],
-    accessTokenExpiresIn: manual ? 30 * 86400 : 3600, refreshTokenExpiresIn: 30 * 86400,
+    accessTokenExpiresIn: manual ? MANUAL_SECONDS : ACCESS_SECONDS, refreshTokenExpiresIn: REFRESH_IDLE_SECONDS,
     resources: [locations.api, locations.mcp], clientRegistrationDefaultResources: [locations.api, locations.mcp],
     clientPrivileges: ({ user }) => user?.id === 'owner',
-    postLogin: { page: locations.issuer + '/consent', shouldRedirect: () => false, consentReferenceId: ({ session }) => grantReference(env, session?.createdAt) },
-    customAccessTokenClaims: ({ referenceId }) => grantClaims(env, referenceId),
+    postLogin: { page: locations.issuer + '/consent', shouldRedirect: () => false, consentReferenceId: ({ session }) => grantReference(env, session.createdAt) },
+    customAccessTokenClaims: ({ referenceId, scopes }) => grantClaims(env, scopes, referenceId),
     extensions: [{ claims: { accessToken: async info => {
       const provider = getOAuthProviderApi(info.ctx, oauth);
       let codeId: string | undefined;
       if (info.grantType === 'authorization_code') codeId = await provider.hashToken(info.ctx.body.code, 'authorization_code');
       if (info.grantType === 'refresh_token') {
         const stored = await provider.hashToken(info.ctx.body.refresh_token, 'refresh_token');
-        const row = await info.ctx.context.adapter.findOne<{ authorizationCodeId?: string }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: stored }] });
+        const row = await info.ctx.context.adapter.findOne<{ authorizationCodeId?: string; expiresAt?: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: stored }] });
+        // The provider still accepts a refresh token at the instant it expires.
+        // With no grant deadline behind it, that instant is the idle window's end.
+        if (row?.expiresAt !== undefined && new Date(row.expiresAt).getTime() <= Date.now()) throw new APIError('BAD_REQUEST', { error: 'invalid_grant' });
         codeId = row?.authorizationCodeId;
       }
       if (codeId && await env.DB.prepare('SELECT grant_id FROM oauth_revocations WHERE grant_id = ?').bind(codeId).first()) throw new APIError('BAD_REQUEST', { error: 'invalid_grant' });
@@ -87,7 +115,7 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
     // isolates; the proxy must overwrite this authoritative address header.
     rateLimit: { enabled: true, storage: 'database' as const, customRules: { '/internal/owner-login-budget': { window: 60, max: 5 } } },
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] }, defaultCookieAttributes: { path, sameSite: 'lax' as const } },
-    plugins: [jwt({ jwks: { keyPairConfig: { alg: 'RS256' as const } } }), oauthProvider(oauth), {
+    plugins: [jwt(jwtOptions), oauthProvider(oauth), {
       id: 'blygger-owner', endpoints: {
         ownerLoginBudget: createAuthEndpoint('/internal/owner-login-budget', { method: 'POST' }, async ctx => ctx.json({ ok: true })),
         ownerSession: createAuthEndpoint('/internal/owner-session', { method: 'POST', metadata: { SERVER_ONLY: true }, body: ownerSessionBody }, async ctx => {
@@ -145,7 +173,36 @@ export async function betterAuthOptions(url: string, env: Env, manual = false) {
           await setSessionCookie(ctx, { user, session });
           return ctx.json({ ok: true });
         }),
-        delegatedAccess: createAuthEndpoint('/internal/access', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => await getOAuthProviderApi(ctx, oauth).requireActiveAccessToken(ctx.body.token)),
+        // A refresh token the provider rotated keeps its row, marked revoked.
+        // Presenting it again is reuse at any age, even after the row's own
+        // expiry, which the provider checks before it looks for reuse.
+        // What the token route needs to know about a presented refresh token
+        // before the provider sees it: whether it was already rotated (reuse),
+        // whether it can still be renewed, so a refresh may not narrow it, and
+        // whether the token request authenticates the client that holds it.
+        // The caller passes the token request, whose form and Authorization
+        // header the provider reads as it does at its own token endpoint.
+        presentedRefresh: createAuthEndpoint('/internal/presented-refresh', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => {
+          const provider = getOAuthProviderApi(ctx, oauth);
+          const row = await ctx.context.adapter.findOne<{ clientId: string; authorizationCodeId?: string | null; revoked?: Date | null; expiresAt: Date | string | number }>({ model: 'oauthRefreshToken', where: [{ field: 'token', value: await provider.hashToken(ctx.body.token, 'refresh_token') }] });
+          // Any failure to authenticate leaves the answer to the provider's own
+          // token endpoint, which authenticates the client before anything else.
+          const [authentication] = await Promise.allSettled([Promise.resolve().then(() => provider.authenticateClient({ requireCredentials: false }))]);
+          return ctx.json(row ? { client: row.clientId, family: row.authorizationCodeId ?? null, rotated: Boolean(row.revoked), usable: !row.revoked && new Date(row.expiresAt).getTime() > Date.now(), authenticated: authentication.status === 'fulfilled' && authentication.value.clientId === row.clientId } : null);
+        }),
+        // The provider's own check also refuses a token once the Studio sign-in
+        // it was issued during has ended. A live grant's access token works for
+        // its whole hour instead (studio#245), so this checks what the provider
+        // checks apart from that sign-in: signature, issuer, audience, expiry,
+        // and a client that still exists and is not disabled. Callers check
+        // the grant itself: its version, end and revocation.
+        delegatedAccess: createAuthEndpoint('/internal/access', { method: 'POST', metadata: { SERVER_ONLY: true }, body: z.object({ token: z.string() }) }, async ctx => {
+          const payload = await verifyJWT(ctx.body.token, { ...jwtOptions, jwt: { issuer: ctx.context.baseURL, audience: [locations.api, locations.mcp] } });
+          const client = typeof payload?.azp === 'string' ? await ctx.context.adapter.findOne<{ disabled?: boolean | null }>({ model: 'oauthClient', where: [{ field: 'clientId', value: payload.azp }] }) : null;
+          if (!payload || !client || client.disabled) throw new APIError('UNAUTHORIZED');
+          // The provider signs client_id beside azp, so the payload is the answer.
+          return ctx.json(payload as Record<string, unknown> & { sub: string; aud: string | string[]; client_id: string });
+        }),
         issueManual: createAuthEndpoint('/internal/manual', { method: 'POST', metadata: { SERVER_ONLY: true }, body: manualBody }, async ctx => {
           await owner(ctx.headers);
           const provider = getOAuthProviderApi(ctx, oauth, 'urn:blygger:manual');
@@ -169,7 +226,7 @@ async function createAuthorizationServer(url: string, env: Env, manual: boolean)
 }
 // Cache provider configuration, never credentials or authorization decisions.
 // Each DB binding owns an isolated, bounded cache. Live epoch/revocation checks
-// remain in grantClaims/verifyBearer so cache hits cannot resurrect a grant.
+// remain in verifyBearer so cache hits cannot resurrect a grant.
 type AuthorizationServer = Awaited<ReturnType<typeof createAuthorizationServer>>;
 const servers = new WeakMap<Env['DB'], { secret: string; configurations: Map<string, Promise<AuthorizationServer>> }>();
 export async function authorizationServer(url: string, env: Env, manual = false) {
