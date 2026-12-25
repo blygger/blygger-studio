@@ -3,6 +3,7 @@
 // bounds are the security surface: an unbounded verifier is a fetch amplifier
 // pointed at whatever a stranger names.
 
+import { decodeBody, readBounded } from "../charset.ts";
 import { checkDestination, privateFetchAllowed } from "../outbound-policy.ts";
 import type { Env } from "../types.ts";
 import { GENERATOR } from "../types.ts";
@@ -59,17 +60,8 @@ export async function boundedText(res: FetchResult): Promise<string | null> {
     await res.body?.cancel(); return null;
   }
   if (res.body) {
-    const reader = res.body.getReader(), decoder = new TextDecoder();
-    let bytes = 0, text = '';
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) return text + decoder.decode();
-        bytes += value.byteLength;
-        if (bytes > MAX_BODY_BYTES) { await reader.cancel(); return null; }
-        text += decoder.decode(value, { stream: true });
-      }
-    } finally { reader.releaseLock(); }
+    const bytes = await readBounded(res.body, MAX_BODY_BYTES);
+    return bytes && decodeBody(bytes, res.headers.get("content-type"));
   }
   // Text-only test transports preserve their adapter contract; real network
   // responses above are bounded while reading, not after buffering everything.
