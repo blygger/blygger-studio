@@ -18,6 +18,36 @@ not have its own repo until session 26.
 
 ---
 
+## 0.84.0 — OAuth grants last while they are used
+
+**A grant ends after 90 days without a refresh, not at a fixed deadline**
+(studio#245, PR #250, Kyle Mathews). Before, every OAuth grant ended 30 days
+after the owner's Studio sign-in, even when its client refreshed every day, so
+agents such as a coauthor lost access on a date and needed a fresh sign-in.
+Now a grant with `offline_access` lasts while its client keeps refreshing it,
+and ends after 90 days without a refresh, on revoke or revoke-all, or when
+`COOKIE_SECRET` changes. Each refresh moves the grant's listed end to 90 days
+later. The owner's own Studio session stays at 30 days, and manual tokens keep
+their fixed 30-day end. Client access shows when an offline grant was last
+renewed.
+
+**Edges the open-ended lifetime exposed.** A rotated refresh token that comes
+back ends its grant at any age; a refresh token from before revoke-all or a
+secret rotation is refused before the provider rotates it; an access token
+works for its whole hour while its grant is live, even if the sign-in it was
+issued during ends; a disabled or missing client is refused.
+
+**Behaviour change for clients:** a refresh that drops `offline_access` from
+its scope is now refused with `invalid_scope`, and the refresh token keeps
+working. A refresh that sends no `scope`, or keeps `offline_access`, renews as
+before. Token introspection and UserInfo still report an access token inactive
+once the sign-in it was issued during ends. Details in `docs/client-access.md`.
+
+Eight new and six changed oracle laws in `auth-lifecycle` and the OAuth
+oracles. Contract unchanged (7.10.0); SDK unchanged.
+**Migrations:** `0075_oauth_grant_idle` (lists each pre-upgrade grant until its
+newest refresh token lapses). Apply it before deploying.
+
 ## 0.83.0 — Text generated elsewhere can name its sources
 
 **An `impyrt` scope names what its text drew on** (studio#211, decision #125).
