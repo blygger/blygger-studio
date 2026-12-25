@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["node"] },
-  "include": ["test-browser/**/*.ts", "test-oracles/**/*.ts", "vitest.browser-oracles.config.ts"],
+  "include": ["test-browser/**/*.ts", "test-oracles/**/*.ts", "vitest.browser-oracles.config.ts", "test-ui/polling-cache.oracle.test.ts", "test-ui/cancellation-work.oracle.test.ts"],
   "exclude": []
 }

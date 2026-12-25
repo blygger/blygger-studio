@@ -10,6 +10,10 @@ export type MixedCode = Sample<typeof mixedCodeArbitrary>;
 const prefix = (scene: Mixed['scene'], mobile: boolean): Mixed => ({ mobile, native: true, scene, body: 'α😀 literal', actions: [{ kind: 'bold', at: 'all', a: 0, b: 0, text: 'body', activation: 'click' }, { kind: 'break', at: 'end', a: 0, b: 0, text: 'body', activation: 'click' }] });
 export const mixedCodeCases: Record<string, MixedCode> = {};
 for (const mobile of [false, true]) for (const activation of ['click', 'Enter', 'Space'] as const) mixedCodeCases[`${activation}-${mobile}`] = { prefix: prefix('code', mobile), width: 6, payload: 'a\n```\nb', activation };
+for (const key of ['Enter', 'Shift+Enter'] as const) for (const mobile of [false, true]) {
+  const name = `bracket-key-${key}-${mobile}`;
+  mixedCodeCases[name] = { prefix: mixedCases[name]!, width: 6, payload: 'a\n```\nb', activation: 'click' };
+}
 mixedCodeCases.listPrefix = { prefix: mixedCases['structure-false-true']!, width: 3, payload: 'x', activation: 'click' };
 for (const native of [false, true]) for (const width of [3, 12]) {
   mixedCodeCases[`collision-native-${native}-width-${width}`] = { prefix: { ...prefix('code', false), native }, width, payload: 'a\n```\nb', activation: 'click' };
