@@ -658,6 +658,14 @@ for (const key of ['Enter', 'Shift+Enter'] as const) for (const scene of ['prose
 for (const activation of ['Enter', 'Space'] as const) mixedCases[`hard-break-selection-history-${activation}`] = {
   ...base, mobile: activation === 'Space', actions: [act('break', { at: 'range', a: 1, b: 4, activation }), act('undo'), act('redo'), act('type', { text: 'next' })],
 };
+// Native newline came after the selected-code continuations above, so none of
+// them typed one inside a chosen fence; the arbitrary can (newlineAfterSelectedCode).
+// Added cases only: every earlier history stays byte-identical.
+for (const key of ['Enter', 'Shift+Enter'] as const) for (const native of [false, true]) {
+  mixedCases[`code-newline-${key}-${native}`] = { ...base, scene: 'code', native, mobile: key === 'Shift+Enter', body: 'alpha beta', actions: [
+    act('code', { at: 'all' }), newline(key, { at: 'end' }), act('undo'), act('redo'), act('type', { at: 'end', text: 'next' }),
+  ] };
+}
 
 export function mixedStates(p: MixedPlan, trace?: readonly Observation[]) {
   const states = new Set([p.h.mobile ? 'mobile' : 'desktop', p.h.native ? 'native' : 'fallback', 'scene:' + p.h.scene]);
