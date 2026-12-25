@@ -6,11 +6,12 @@ import { apiJson, BASE, createAndPublish, getPublic, login } from "./helpers.ts"
 
 const meta = (html: string, attr: string, name: string) => new RegExp(`<meta ${attr}="${name}" content="([^"]*)">`).exec(html)?.[1];
 
-async function uploadAvatar(cookie: string) {
+async function uploadAvatar(cookie: string, file = new File([new Uint8Array([7, 7])], "me.png", { type: "image/png" })) {
   const form = new FormData();
-  form.set("file", new File([new Uint8Array([7, 7])], "me.png", { type: "image/png" }));
-  const avatar = (await (await SELF.fetch(`${BASE}/blyg/api/media`, { method: "POST", headers: { cookie }, body: form })).json()) as { id: string };
+  form.set("file", file);
+  const avatar = (await (await SELF.fetch(`${BASE}/blyg/api/media`, { method: "POST", headers: { cookie }, body: form })).json()) as { id: string; url: string };
   await apiJson(cookie, "PATCH", "/blyg/api/settings", { avatarMediaId: avatar.id });
+  return new URL(avatar.url, BASE).pathname;
 }
 
 // Settings outlive a test in this pool.
@@ -67,5 +68,26 @@ describe("the avatar in item previews", () => {
     }
     // The archive is the blyg itself: its face stays.
     expect(await (await getPublic("/blyg/archive/")).text()).toContain('property="og:image"');
+  });
+});
+
+describe("the public favicon", () => {
+  it("uses the avatar on mounted public pages independently of social previews", async () => {
+    const cookie = await login();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="10"/></svg>';
+    const avatarPath = await uploadAvatar(cookie, new File([svg], "avatar.svg", { type: "image/svg+xml" }));
+    await apiJson(cookie, "PATCH", "/blyg/api/settings", { socialAvatar: false });
+    const id = await createAndPublish(cookie, "a public fragment");
+    await apiJson(cookie, "PUT", `/blyg/api/items/${id}/versions/1/pin`);
+    for (const path of ["/blyg/", "/blyg/archive/", `/blyg/f/${id}/`, `/blyg/f/${id}/v1/`]) {
+      const html = await (await getPublic(path)).text();
+      expect(html).toContain(`<link rel="icon" href="${avatarPath}">`);
+    }
+    const icon = await getPublic(avatarPath);
+    expect(icon.status).toBe(200);
+    expect(icon.headers.get("Content-Type")).toContain("image/svg+xml");
+    await apiJson(cookie, "PATCH", "/blyg/api/settings", { avatarMediaId: "" });
+    const html = await (await getPublic(`/blyg/f/${id}/`)).text();
+    expect(html).not.toContain('<link rel="icon"');
   });
 });
