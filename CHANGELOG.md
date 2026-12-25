@@ -18,6 +18,28 @@ not have its own repo until session 26.
 
 ---
 
+## 0.85.0 — The site avatar is the favicon; dependency updates
+
+**Public pages use the site avatar as their favicon** (PR #255, Craig
+Parravicini). When the blyg has an avatar set in Settings, every public page
+links it as `<link rel="icon">`, so a browser tab or bookmark shows the blyg's
+own picture instead of a generic icon. Nothing changes when no avatar is set.
+
+**Dependency updates** (PR #260, split from Renovate's #241): the minor and
+patch releases of better-auth and its OAuth provider (1.7.31), the
+TanStack libraries, markdown-it 15.1.1, temml 0.14.1, @base-ui/react 1.10.0,
+the MCP SDK 2.6.0, wrangler 4.176.0, Playwright 1.66.1 and its CI image, and
+about fifteen more. temml 0.14.1 now draws `\overline` and `\underline` in
+Core MathML itself; the published markup is the same as before apart from a
+`class` on the element. The major upgrades (vitest 5, fast-check 5, hono 5,
+Node 26 and others) are not in this release; their order is in studio#261.
+
+Tests only: the mixed editor oracle now covers a newline typed inside a
+selected code fence (PR #259).
+
+Contract unchanged (7.10.0); SDK unchanged.
+**Migrations:** none.
+
 ## 0.84.0 — OAuth grants last while they are used
 
 **A grant ends after 90 days without a refresh, not at a fixed deadline**
