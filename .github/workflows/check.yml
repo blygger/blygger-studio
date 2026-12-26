@@ -31,7 +31,7 @@ jobs:
       - run: npm run test:oauth:conformance
       - if: always()
         run: docker compose -p oauth-conformance -f scripts/oauth-conformance.compose.yml down
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: oauth-interop-evidence
@@ -157,7 +157,7 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run test:oracles:studio -- --contexts 4 --studio-shard "${{ env.STUDIO_SHARD }}" --out build/studio-oracle-shard
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: studio-oracle-shard-${{ github.run_attempt }}-${{ env.STUDIO_SHARD }}
           path: build/studio-oracle-shard/results.json
@@ -182,7 +182,7 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run test:oracles:studio -- --baseline-only --contexts 4 --out build/studio-oracle-baseline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: studio-oracle-baseline
@@ -271,7 +271,7 @@ jobs:
           E2E_SHARD: ${{ matrix.shard }}
           E2E_PAIRS: '4'
         run: python3 scripts/check-linux-shards.py chromium "$E2E_SHARD" "$E2E_PAIRS"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-failure-evidence-${{ matrix.shard }}
@@ -333,7 +333,7 @@ jobs:
       - run: npm ci --legacy-peer-deps
       - run: npx playwright install webkit
       - run: npm run test:e2e -- --project=mobile-webkit
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: e2e-webkit-failure-evidence
@@ -360,7 +360,7 @@ jobs:
           WORKER_PAIR: ${{ matrix.pair }}
           WORKER_PAIRS: ${{ strategy.job-total }}
         run: bash scripts/check-ram-tmp.sh python3 scripts/check-linux-shards.py worker-auth "$WORKER_PAIR" "$WORKER_PAIRS"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: mutation-evidence-auth-security-worker-${{ matrix.pair }}
@@ -398,7 +398,7 @@ jobs:
             auth-security-browser) npm run test:auth:security:mutations -- --browser ;;
             *) echo "unknown suite $MUTATION_SUITE" >&2; exit 1 ;;
           esac
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: mutation-evidence-${{ env.MUTATION_SUITE }}
