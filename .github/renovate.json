@@ -23,6 +23,16 @@
       "matchPackageNames": ["@tanstack/db", "@tanstack/react-db", "miniflare"],
       "ignoreUnstable": false,
       "respectLatest": false
+    },
+    {
+      "description": "Renovate keeps dependencies current with bug and security fixes. Major versions are upgraded by hand, one PR each (#261).",
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "The oracles packages move by hand with the oracle work: 0.x releases can break in any bump, and fast-check follows their peer range (#236, #261).",
+      "matchPackageNames": ["@tanstack/oracles", "@tanstack/eslint-plugin-oracles"],
+      "enabled": false
     }
   ],
   "groupSingleUpdates": true,
