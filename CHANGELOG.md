@@ -18,6 +18,20 @@ not have its own repo until session 26.
 
 ---
 
+## 0.86.0 — Hono 5
+
+**The Studio runs on Hono 5** (#261), the web framework under every route:
+public pages, the owner API, OAuth and MCP. Behaviour is meant to be
+unchanged. Hono 5 is ESM only, drops its bundled runtime adapters (the Studio
+used none) and tightens several behaviours: absent query keys are typed as
+missing, `c.json()` refuses values that are not JSON, wildcard routes match the
+same way in every router, and the request body is cached from a single source.
+The one code change is in the REST operation runner, which now keeps only the
+query keys that are present. Node's minimum stays 22.24.0.
+
+Contract unchanged (7.10.0); SDK unchanged.
+**Migrations:** none.
+
 ## 0.85.0 — The site avatar is the favicon; dependency updates
 
 **Public pages use the site avatar as their favicon** (PR #255, Craig
