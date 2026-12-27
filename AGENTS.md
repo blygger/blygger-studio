@@ -709,6 +709,14 @@ Deferred when the session wrapped, not blocked on anything.
   client already emits a fixed `f/{id}/`·`t/{id}/`; add the assertion so slug work
   (studio#19) cannot break it, and if slugs ever ship, a renamed slug keeps a redirect.
 
+- [ ] **Merge-in** (session 109, decision #127; spec §16.17, a ruled shape; ROADMAP row 207).
+  The shape is fixed. A "merge into…" action publishes the target's next version with
+  `merged_from` on its changelog entry, naming the absorbed item's pinned version, copied by
+  §5.6 rule 6's procedure like a fork. It then withdraws the absorbed item with
+  `merged_into` on the endcap. The author is told before confirming that the absorbed
+  version is pinned for good. Readers show "merged into …" only when both statements agree,
+  one hop, nothing transferred. The receiver derives `merge` after `fork`, as a notice. The
+  gate is the four parts in §16.17. Brief: `../blygger-spec/docs/opus-brief.md`, session 109.
 - [ ] **Reset the owner password in settings.** **Design is fixed (decision #31), build with
   or after tokens:** a reset rotates the root secret and invalidates sessions; tokens are
   independent and survive, and the reset flow MUST list them and offer revoke-all, because
