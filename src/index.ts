@@ -34,7 +34,7 @@ import { getHopperBySlug, listBlogrollSubscriptions, sweepOrphanedImports } from
 import { flagSameBlygPairs } from "./importer/same-blyg.ts";
 import { purgeExpiredTrash } from "./importer/trash.ts";
 import { resolveFrontPage } from "./front-page.ts";
-import { authoredKind, getItem, getMedia, getSettings, getVersion, listPublic } from "./model.ts";
+import { authoredKind, getItem, getMedia, getSettings, getVersion } from "./model.ts";
 import { refreshRepublisher } from "./api.ts";
 import { MENTION_CAP_PER_ORIGIN, runQuoteRefresh } from "./quote-refresh.ts";
 import { refreshDue } from "./refresh-schedule.ts";
@@ -372,7 +372,7 @@ export function makeApp(mount: string) {
 
   pub.get("/archive", async (c) => {
     const settings = await getSettings(c.env.DB);
-    return c.html(await archivePage(c.env.DB, settings, await listPublic(c.env.DB), mount, siteOrigin(settings, c.req.url, mount)));
+    return c.html(await archivePage(c.env.DB, settings, mount, siteOrigin(settings, c.req.url, mount)));
   });
 
   // Registered after every fixed route, so it can only claim a free segment.

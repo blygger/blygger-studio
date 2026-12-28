@@ -43,7 +43,7 @@ function model(plan: Plan) {
   });
 }
 oracleProperty({
-  id: 'outbound-security', owns: ['src/mentions/http.ts'],
+  id: 'outbound-security', owns: ['src/mentions/http.ts', 'src/charset.ts#readBounded'],
   law: { statement: 'For every bounded body/reader history, Webmention refuses above 1 MiB and importer above 4 MiB while exact-boundary content survives; oversized streams cancel after at most the cap plus one incoming chunk.', authority: 'v0.3-plan §2.3.5; documented src/mentions/http.ts fetch contract and docs/auth-deployment-hardening.md; existing streaming receiving laws', limits: 'Original five finite schedules, two importer byte neighbors and fixed chunks; local fetch seam, no deployed memory or network claim.' },
   histories, label: plan => plan.name, model,
   driver: (plan, observe) => completed(observe, async () => {
