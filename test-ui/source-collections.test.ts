@@ -46,7 +46,7 @@ let testGeneration = 0;
 const validations: string[] = [];
 const requests: { path: string; params: URLSearchParams }[] = [];
 const views: { cleanup(): Promise<void> | void }[] = [];
-const item = () => ({ id: 'a', revision: itemRevision, contentMd: text, kind: 'fragment' as const, status: 'draft' as const, created: '2026-10-06', updated: '2026-10-06', version: itemPins.length ? 1 : 0, dirty: false, responses: 'default' as const, highlight: 'default' as const, provenance: [], stubOf: null, forkedFrom: null, forkCite: null, pins: itemPins });
+const item = () => ({ id: 'a', revision: itemRevision, contentMd: text, kind: 'fragment' as const, status: 'draft' as const, created: '2026-10-06', updated: '2026-10-06', version: itemPins.length ? 1 : 0, dirty: false, responses: 'default' as const, highlight: 'default' as const, provenance: [], stubOf: null, forkedFrom: null, forkCite: null, mergePending: [], pins: itemPins });
 const detail = (): Detail => ({ ...item(), kind: 'fragment', media: [], publishedMedia: [], published: null, hoppers: [] });
 const hopper = { id: 'h', name: 'Hopper', public: false, slug: null, created: '2026-10-06', slugFrozen: false, description: null };
 const contents = () => ({ hopper, items: Array.from({ length: memberCount }, (_, i) => ({ subscriptionId: 's', remoteId: String(i), contentHtml: `${text} ${i}`, contentMd: text, kind: 'fragment', state: 'current', version: 1, created: null, updated: null, observedAt: '2026-10-06', contentHash: null, author: null, media: null, transclusions: null, l0: false, pinnedVersionRetained: null, page: null, stubOf: null, forkedFrom: null, generated: null })), memberships: Array.from({ length: memberCount }, (_, i) => ({ hopperId: 'h', subscriptionId: 's', remoteId: String(i), addedAt: '2026-10-06' })), total: 4, sourceCount: 1 });
@@ -161,7 +161,7 @@ beforeAll(async () => {
       return json({ ok: true, restored: 1, publishesAs: 2, revision: itemRevision });
     }
     if (url.pathname === '/api/items/a/versions') {
-      const values = Array.from({ length: versionCount }, (_, index) => ({ itemId: 'a', version: versionCount - index, kind: 'fragment', contentMd: text, contentHtml: text, contentHash: 'hash', publishedAt: '2026-10-31', note: null, transclusions: [], pinned: false, pinnedAt: null, generated: [], stubOf: null, stubCite: null, noteGenerated: false }))
+      const values = Array.from({ length: versionCount }, (_, index) => ({ itemId: 'a', version: versionCount - index, kind: 'fragment', contentMd: text, contentHtml: text, contentHash: 'hash', publishedAt: '2026-10-31', note: null, transclusions: [], pinned: false, pinnedAt: null, generated: [], stubOf: null, stubCite: null, noteGenerated: false, mergedFrom: [], mergedInto: null }))
         .filter(row => !url.searchParams.has('version') || row.version === Number(url.searchParams.get('version')));
       return json(page(values, url.searchParams, 25));
     }

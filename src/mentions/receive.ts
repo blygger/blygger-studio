@@ -12,6 +12,7 @@ import { authoredVersionKind } from '../version-state.ts';
 import { fetchSurface, itemUrl } from "../surface.ts";
 import type { FetchLike } from "../importer/http.ts";
 import { normalizeOrigin } from "../stub.ts";
+import { mergedFromList } from "../merge-refs.ts";
 import { tagAttribute, tagTokens } from "../html-attr.ts";
 import type { MentionRelation, Transclusion } from "../types.ts";
 import { boundedText } from "./http.ts";
@@ -218,6 +219,10 @@ export function relationTo(doc: Doc, ourOrigin: string, targetId: string): Menti
   const transclusions = Array.isArray(doc.transclusions) ? (doc.transclusions as Transclusion[]) : [];
   if (transclusions.some((t) => t && normalizeOrigin(t.origin) === ourOrigin && t.id === targetId)) return "transclusion";
   if (forkedVersion(doc, ourOrigin, targetId) !== null) return "fork";
+  // 0.4 (§16.17 rule 4, decision #127): a changelog entry's `merged_from`
+  // naming a version of this item. Checked after `fork`, against our own pins
+  // by the caller; a notice, never a response.
+  if (mergedVersions(doc, ourOrigin, targetId).length) return "merge";
   // 0.4 (§15.4, decision #44): a model at the source's origin was fed this
   // item. Read from the reference alone, like the other three; the weakest
   // claim, so it ranks last.
@@ -250,6 +255,21 @@ export function forkedVersion(doc: Doc, ourOrigin: string, targetId: string): nu
   const f = fork as Record<string, unknown>;
   if (normalizeOrigin(f.origin) !== ourOrigin || f.id !== targetId) return null;
   return typeof f.version === "number" && Number.isInteger(f.version) && f.version > 0 ? f.version : null;
+}
+
+/**
+ * The versions of this item that the source document's changelog says it
+ * absorbed (§16.17 rule 1). Read from every entry of the live document, since
+ * the entry that recorded a merge stays in the changelog. As with `fork`,
+ * whether those versions are pinned is the caller's check.
+ */
+export function mergedVersions(doc: Doc, ourOrigin: string, targetId: string): number[] {
+  const changelog = Array.isArray(doc.changelog) ? (doc.changelog as unknown[]) : [];
+  return changelog.flatMap((entry) =>
+    mergedFromList(entry && typeof entry === "object" ? (entry as { merged_from?: unknown }).merged_from : undefined)
+      .filter((m) => normalizeOrigin(m.origin) === ourOrigin && m.id === targetId)
+      .map((m) => m.version),
+  );
 }
 
 export interface VerifyResult {
@@ -350,6 +370,15 @@ export async function verifyMention(
       .first<{ pinned: number }>();
     if (!row) return fail(`forked_from names v${version}, which does not exist here`);
     if (row.pinned !== 1) return fail(`forked_from names v${version}, which is not pinned`);
+  }
+  // A merge names pinned versions of ours (§16.17 rule 1), and only we know
+  // which are: every version it names must be one.
+  if (relation === "merge") {
+    for (const version of mergedVersions(doc, ourOrigin, targetItemId)) {
+      const row = await db.prepare("SELECT pinned FROM versions WHERE item_id = ? AND version = ?").bind(targetItemId, version).first<{ pinned: number }>();
+      if (!row) return fail(`merged_from names v${version}, which does not exist here`);
+      if (row.pinned !== 1) return fail(`merged_from names v${version}, which is not pinned`);
+    }
   }
 
   await markInboundVerified(db, mentionId, {

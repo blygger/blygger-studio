@@ -31,6 +31,8 @@ it("exercises every declared operation through its named SDK method, including a
     ["getSyndication", 200, async client => api.getSyndication({ client, path: { id } })],
     ["putSyndication", 200, async client => api.putSyndication({ client, path: { id }, body: { entries: [{ url: "https://bsky.app/profile/x/post/y", version: 1 }], expectedRevision: await testItemRevision(id) } })],
     ["pinItem", 200, async client => api.pinItem({ client, path: { id, version: 1 } , body: { expectedRevision: await testItemRevision(id) } })],
+    // Merging an item into itself is refused (§16.17): the route, its policy and its error shape.
+    ["mergeItem", 400, async client => api.mergeItem({ client, path: { id }, body: { source: { origin: "https://example.com/blyg/", id, version: 1 }, expectedRevision: await testItemRevision(id) } })],
     ["restoreItem", 200, async client => api.restoreItem({ client, path: { id }, body: { ...({ version: 1 }), expectedRevision: await testItemRevision(id) } })],
     ["uploadMedia", 201, async client => api.uploadMedia({ client, body: { file: new File(["image"], "image.png", { type: "image/png" }), itemId: id, expectedRevision: await testItemRevision(id), alt: "matrix" } })],
     ["updateSettings", 200, async client => api.updateSettings({ client, body: { siteTitle: "Matrix", showResponsesDefault: true } })],

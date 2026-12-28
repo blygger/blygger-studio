@@ -24,6 +24,8 @@ export const ItemRowSchema = z.object({
   forked_from: z.string().nullable(),
   fork_cite: z.string().nullable(),
   tangled_from: z.string().nullable(),
+  /** Merges waiting for the next publish (migration 0076, spec §16.17): working-copy state, masked like the text. */
+  merge_pending_json: z.string().nullable(),
 }).openapi("ItemRow");
 
 export const VersionRowSchema = z.object({
@@ -43,6 +45,9 @@ export const VersionRowSchema = z.object({
   stub_cite: z.string().nullable(),
   note_generated: z.number(),
   links_json: z.string().nullable(),
+  /** Migration 0076 (spec §16.17): the changelog entry's `merged_from`, and an endcap's `merged_into`. */
+  merged_from_json: z.string().nullable(),
+  merged_into_json: z.string().nullable(),
 }).openapi("VersionRow");
 
 export const MediaRowSchema = z.object({

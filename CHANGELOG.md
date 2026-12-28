@@ -18,6 +18,48 @@ not have its own repo until session 26.
 
 ---
 
+## 0.87.0 — Merge-in
+
+**Merge one item into another** (spec 0.4 §16.17, decision #127). A pinned
+version of an item can now be merged into one of your own items, and the
+absorbed item can then be withdrawn with a pointer to where its words went.
+
+- **merge** in the reading ⋯ menu (just below fork) and beside fork on a
+  pinned version in the editor's history: choose the version, then the item to
+  merge it into.
+- **merge from…** in the editor's ⋯ menu: choose the item to merge in, then its
+  version.
+- A merge needs a pinned version. For your own item whose latest version is
+  not pinned, the page offers **pin and merge** and says that the pin is
+  permanent. For an item you read, only versions its author has pinned are
+  offered.
+- The pinned text is added **at the bottom** of the target's working copy,
+  copied the way a fork copies it: quotes become attributed blockquotes, and
+  generated passages stay disclosed. The editor shows "merging …" until you
+  publish. Discarding your changes cancels the merge.
+- Publishing records `merged_from` on that version's changelog entry, naming
+  the merged pinned versions. Once written, it never changes.
+- After that publish, the editor offers to **withdraw** each merged item of
+  your own, with `merged_into` on its endcap pointing at the new version. Its
+  pinned versions stay fetchable. A withdrawal's pointer is refused unless the
+  named version names the item, and republishing the item drops it.
+- A withdrawn item's public page, and its Reading entry, say **Merged into …**
+  only when the absorbing item agrees in its own changelog and is not itself
+  withdrawn. The same holds for items you read, through your copy of the
+  absorbing item.
+- A merge across blygs sends a mention. The receiver verifies it as `merge`
+  only if every version it names is pinned there, and files it as a notice,
+  never as a response.
+
+New route `POST /items/{id}/merge`; `withdrawItem` accepts `mergedInto`;
+items carry `mergePending`, versions `mergedFrom` and `mergedInto`, reading
+entries `mergedInto`; the mention relation `merge`. Oracles
+`merge-in` and `merge-mention` own the new code.
+
+Private contract 7.11.0, SDK 0.37.0.
+**Migrations:** 0076 (`items.merge_pending_json`, `versions.merged_from_json`,
+`versions.merged_into_json`, `imported_items.merged_into_json`).
+
 ## 0.86.0 — Hono 5
 
 **The Studio runs on Hono 5** (#261), the web framework under every route:

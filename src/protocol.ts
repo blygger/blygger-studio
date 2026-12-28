@@ -1,4 +1,5 @@
 import { servedAuthor } from "./byline.ts";
+import { parseMergedFrom, parseMergedInto } from "./merge-refs.ts";
 import { listSyndication } from "./syndication.ts";
 import { authoredVersionKind } from './version-state.ts';
 // Protocol surface builders: item JSON, manifest, archive index, feed.xml
@@ -74,7 +75,12 @@ export async function buildItemJson(db: D1Database, settings: Settings, item: It
     ...(v.pinned === 1 ? { pinned: true } : {}),
     // §5.2 / #40: the studio wrote this note. Only with a note to describe.
     ...(v.note_generated === 1 && v.note ? { generated: true } : {}),
+    // §16.17 rule 1: the pinned versions this version absorbed, fixed with it.
+    ...(parseMergedFrom(v.merged_from_json).length ? { merged_from: parseMergedFrom(v.merged_from_json) } : {}),
   }));
+  // §16.17 rule 2: an endcap may say where the item's words went. Only an
+  // endcap carries it, so republishing the item drops it.
+  const mergedInto = isWithdrawn ? parseMergedInto(latest?.merged_into_json) : null;
   // Thread items additionally carry transclusions provenance (§2.9); a
   // withdrawn thread's endcap empties it to [] alongside content_md/media.
   const isThread = isWithdrawn ? (await authoredKind(db, item)) === "thread" : item.kind === "thread";
@@ -129,6 +135,7 @@ export async function buildItemJson(db: D1Database, settings: Settings, item: It
     ...(forkedFrom ? { forked_from: forkedFrom } : {}),
     ...(generated !== undefined ? { generated } : {}),
     ...(syndication.length ? { syndication } : {}),
+    ...(mergedInto ? { merged_into: mergedInto } : {}),
     changelog,
   };
 }

@@ -57,6 +57,8 @@ export interface Env {
 
 export interface ItemRow {
   id: string;
+  /** Merges waiting for the next public publish (§16.17, migration 0076): a JSON MergedFrom[], or NULL. */
+  merge_pending_json?: string | null;
   /** Private concurrency identity, independent of the public version. */
   revision: number;
   kind: "fragment" | "thread" | "withdrawn";
@@ -180,6 +182,15 @@ export type StubOf =
 export type ForkedFrom = { origin: string; id: string; version: number; cited?: StubCite };
 
 /**
+ * One version a version absorbed (§16.17 rule 1, decision #127): a §5.9
+ * reference, origin always, `cited` for another blyg's item as forks carry it.
+ * Never lineage: `forked_from` is untouched by a merge.
+ */
+export type MergedFrom = { origin: string; id: string; version: number; cited?: StubCite };
+/** Where a withdrawn item's words went (§16.17 rule 2): the absorbing version. */
+export type MergedInto = { origin: string; id: string; version: number };
+
+/**
  * The human half of a citation, frozen when it is made — at publish for a
  * stub (migration 0008), at fork time for lineage (migration 0010).
  * The marker (`stub_of` / `forked_from`) is machine-readable and never
@@ -260,6 +271,10 @@ export interface PrivateVersionRow {
 }
 
 export interface VersionRow {
+  /** §16.17 rule 1: the versions this one absorbed, a JSON MergedFrom[]; fixed with the version (migration 0076). */
+  merged_from_json?: string | null;
+  /** §16.17 rule 2: on a withdrawal endcap only, the version that absorbed this item, a JSON MergedInto. */
+  merged_into_json?: string | null;
   /** NULL only for legacy versions whose intent was not established (0034). */
   kind: 'fragment' | 'thread' | 'withdrawn' | null;
   item_id: string;
@@ -343,6 +358,8 @@ export interface SubscriptionRow {
 }
 
 export interface ImportedItemRow {
+  /** An imported endcap's `merged_into` (§16.17 rule 2, migration 0076), a JSON MergedInto, or NULL. */
+  merged_into_json?: string | null;
   subscription_id: string;
   remote_id: string;
   kind: "fragment" | "thread";
@@ -403,7 +420,8 @@ export interface SignalRow {
 
 /** Why a mention relates to us — read out of the source document's own structure, never from body text (§2.3.5). */
 /** `link` (§10.3a, #79) is a notice, never a response (§15.5): kept off every public responses list. */
-export type MentionRelation = "stub" | "transclusion" | "fork" | "source" | "link";
+/** `merge` (§16.17 rule 4, #127) is a notice as well. */
+export type MentionRelation = "stub" | "transclusion" | "fork" | "source" | "link" | "merge";
 
 /**
  * An inbound mention. `pending` → `verified` | `failed` | `gone`; a row that

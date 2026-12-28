@@ -37,6 +37,7 @@ export const ItemSchema = z.object({
   provenance: z.array(z.union([ProvenanceSchema, z.null()])),
   responses: z.enum(["default", "show", "hide"]),
   highlight: z.enum(["default", "show", "hide"]),
+  mergePending: z.array(VersionReferenceSchema).describe("Merges waiting for the next public publish (spec 0.4 §16.17): pinned versions whose words were appended to the working copy. The publish records them as the new version's `merged_from`; discarding or restoring the working copy drops them."),
   /**
    * On a save only: sources an impyrt scope names that resolved to nothing this caller
    * may read, each once, by id or address (studio#211). The save went ahead without them.
@@ -61,6 +62,8 @@ export const VersionSchema = z.object({
   noteGenerated: z.boolean(),
   generated: z.array(ProvenanceSchema),
   changeClass: z.union([ChangeClassSchema, z.null()]).optional(),
+  mergedFrom: z.array(VersionReferenceSchema).describe("The pinned versions this version absorbed (§16.17 rule 1); empty for most versions. Fixed when the version was published."),
+  mergedInto: z.union([VersionReferenceSchema, z.null()]).describe("On a withdrawal endcap only: the version that absorbed this item (§16.17 rule 2)."),
 }).openapi("Version");
 
 // A private version (decision #94): studio history, numbered apart from the
@@ -192,7 +195,7 @@ export const MentionSchema = z.object({
   target: z.string(),
   targetItemId: z.string(),
   status: z.enum(["pending", "verified", "failed", "gone"]),
-  relation: z.enum(["stub", "transclusion", "fork", "source", "link"]).nullable(),
+  relation: z.enum(["stub", "transclusion", "fork", "source", "link", "merge"]).nullable(),
   sourceOrigin: z.string().nullable(),
   sourceId: z.string().nullable(),
   sourceKind: z.string().nullable(),
@@ -271,6 +274,7 @@ export const itemResource = (row: ItemRow, kind: "fragment" | "thread") => ItemS
   provenance: stored(row.tk_provenance_json, ItemSchema.shape.provenance, []),
   responses: overrideMode(row.responses_override),
   highlight: overrideMode(row.highlight_override),
+  mergePending: stored(row.merge_pending_json ?? null, ItemSchema.shape.mergePending, []),
 });
 
 export const versionResource = (row: VersionRow) => VersionSchema.parse({
@@ -289,6 +293,8 @@ export const versionResource = (row: VersionRow) => VersionSchema.parse({
   stubCite: stored(row.stub_cite, VersionSchema.shape.stubCite, null),
   noteGenerated: row.note_generated === 1,
   generated: stored(row.generated_json, VersionSchema.shape.generated, []),
+  mergedFrom: stored(row.merged_from_json ?? null, VersionSchema.shape.mergedFrom, []),
+  mergedInto: stored(row.merged_into_json ?? null, VersionSchema.shape.mergedInto, null),
 });
 
 export const mediaResource = (row: MediaRow, publicBase: string) => MediaSchema.parse({

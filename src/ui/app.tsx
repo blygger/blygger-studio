@@ -1,5 +1,6 @@
 // The design system first, so each screen's own stylesheet (imported by its
 // module below) comes after it in the bundle and wins ties.
+import { loadMerge, MergePage, validateMergeSearch } from './merge.tsx';
 import './studio.css';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -362,6 +363,14 @@ const fork = createRoute({
     <ForkPage id={fork.useSearch().id} options={fork.useLoaderData()} />
   ),
 });
+const merge = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/merge',
+  validateSearch: validateMergeSearch,
+  loaderDeps: ({ search }) => search,
+  loader: ({ deps }) => loadMerge(deps),
+  component: () => <MergePage search={merge.useSearch()} data={merge.useLoaderData()} />,
+});
 const access = createRoute({ getParentRoute: () => rootRoute, path: '/access', loader: () => preloadView(listViews.authorizations), component: AuthorizationsPage });
 const more = createRoute({
   getParentRoute: () => rootRoute,
@@ -403,6 +412,7 @@ export const router = createRouter({
     updates,
     signalsPage,
     fork,
+    merge,
     more,
     syntax,
     ...(components ? [components] : []),

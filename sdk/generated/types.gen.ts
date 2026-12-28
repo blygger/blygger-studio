@@ -81,6 +81,10 @@ export type Item = {
     provenance: Array<GenerationProvenance | null>;
     responses: 'default' | 'show' | 'hide';
     highlight: 'default' | 'show' | 'hide';
+    /**
+     * Merges waiting for the next public publish (spec 0.4 §16.17): pinned versions whose words were appended to the working copy. The publish records them as the new version's `merged_from`; discarding or restoring the working copy drops them.
+     */
+    mergePending: Array<VersionReference>;
     unresolvedSources?: Array<string>;
 };
 
@@ -647,6 +651,19 @@ export type ReadingEntry = {
         syndication?: Array<SyndicationEntry>;
     };
     background: EntryBackground;
+    /**
+     * A withdrawn entry merged into another item (spec 0.4 §16.17 rule 3): present only when the endcap names a version and that item, published and held here, names this one in its own changelog.
+     */
+    mergedInto?: {
+        origin: string;
+        id: string;
+        version: number;
+        /**
+         * Where the absorbing item is held: a subscription id, or ~own.
+         */
+        sub: string;
+        label: string;
+    };
     inResponseTo?: InResponseTo;
     /**
      * A thread's burst (spec §13.7's fold): the items of its blyg it was first to name, published with it, now in Background as `burst`. Present only on a thread that has them, while the burst rule is on.
@@ -900,6 +917,14 @@ export type Version = {
     noteGenerated: boolean;
     generated: Array<GenerationProvenance>;
     changeClass?: ChangeClass | null;
+    /**
+     * The pinned versions this version absorbed (§16.17 rule 1); empty for most versions. Fixed when the version was published.
+     */
+    mergedFrom: Array<VersionReference>;
+    /**
+     * On a withdrawal endcap only: the version that absorbed this item (§16.17 rule 2).
+     */
+    mergedInto: VersionReference | null;
 };
 
 export type Transclusion = {
@@ -1053,7 +1078,7 @@ export type Mention = {
     target: string;
     targetItemId: string;
     status: 'pending' | 'verified' | 'failed' | 'gone';
-    relation: 'stub' | 'transclusion' | 'fork' | 'source' | 'link' | null;
+    relation: 'stub' | 'transclusion' | 'fork' | 'source' | 'link' | 'merge' | null;
     sourceOrigin: string | null;
     sourceId: string | null;
     sourceKind: string | null;
@@ -2176,6 +2201,10 @@ export type GetItemResponses = {
         provenance: Array<GenerationProvenance | null>;
         responses: 'default' | 'show' | 'hide';
         highlight: 'default' | 'show' | 'hide';
+        /**
+         * Merges waiting for the next public publish (spec 0.4 §16.17): pinned versions whose words were appended to the working copy. The publish records them as the new version's `merged_from`; discarding or restoring the working copy drops them.
+         */
+        mergePending: Array<VersionReference>;
         unresolvedSources?: Array<string>;
         pins: Array<{
             version: number;
@@ -2755,6 +2784,7 @@ export type WithdrawItemData = {
     body: {
         expectedRevision: number;
         note?: string;
+        mergedInto?: VersionReference & unknown;
     };
     path: {
         id: string;
@@ -2828,6 +2858,80 @@ export type WithdrawItemResponses = {
 };
 
 export type WithdrawItemResponse = WithdrawItemResponses[keyof WithdrawItemResponses];
+
+export type MergeItemData = {
+    body: {
+        expectedRevision: number;
+        source: VersionReference & unknown;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/items/{id}/merge';
+};
+
+export type MergeItemErrors = {
+    /**
+     * Request failed
+     */
+    400: ApiError;
+    /**
+     * Request failed
+     */
+    401: ApiError;
+    /**
+     * Request failed
+     */
+    403: ApiError;
+    /**
+     * Request failed
+     */
+    404: ApiError;
+    /**
+     * Request failed
+     */
+    405: ApiError;
+    /**
+     * Request failed
+     */
+    409: ApiError;
+    /**
+     * Request failed
+     */
+    413: ApiError;
+    /**
+     * Request failed
+     */
+    415: ApiError;
+    /**
+     * Request failed
+     */
+    422: ApiError;
+    /**
+     * Request failed
+     */
+    429: ApiError;
+    /**
+     * Request failed
+     */
+    500: ApiError;
+    /**
+     * Request failed
+     */
+    502: ApiError;
+};
+
+export type MergeItemError = MergeItemErrors[keyof MergeItemErrors];
+
+export type MergeItemResponses = {
+    /**
+     * Success
+     */
+    200: Item;
+};
+
+export type MergeItemResponse = MergeItemResponses[keyof MergeItemResponses];
 
 export type PinItemData = {
     body: {

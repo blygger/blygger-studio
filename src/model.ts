@@ -28,7 +28,7 @@ import {
   linkEntries,
   TransclusionResolveError,
 } from "./transclusion.ts";
-import type { ChangelogDisplay, ForkedFrom, ItemRow, MediaRow, ScopeProvenance, Settings, StubCite, StubOf, Transclusion, VersionRow } from "./types.ts";
+import type { ChangelogDisplay, ForkedFrom, ItemRow, MediaRow, MergedInto, ScopeProvenance, Settings, StubCite, StubOf, Transclusion, VersionRow } from "./types.ts";
 import { FRAGMENT_MAX_CHARS } from "./types.ts";
 import { parseEnabledExtensions } from "./extensions/names.ts";
 import { parseBackgroundRules } from "./background.ts";
@@ -567,8 +567,8 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
   const shown = JSON.stringify(visibleMedia(await listMediaForItem(db, item.id), contentHtml).map((m) => m.id));
   const committed = await db.batch([
     db.prepare(
-      "INSERT INTO versions (item_id, version, content_md, content_html, content_hash, published_at, note, transclusions, generated_json, stub_of, stub_cite, note_generated, kind, links_json, source_md, source_provenance_json, author_json) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(content_md, ?), COALESCE(tk_provenance_json, '[]'), ? FROM items WHERE id = ? AND revision = ?",
-    ).bind(item.id, version, strippedMd, contentHtml, hash, now, note, transclusionsJson, generatedJson, stubJson, citeJson, note && noteGenerated ? 1 : 0, kind, linksJson, strippedMd, storedByline(settings, origin), item.id, item.revision),
+      "INSERT INTO versions (item_id, version, content_md, content_html, content_hash, published_at, note, transclusions, generated_json, stub_of, stub_cite, note_generated, kind, links_json, source_md, source_provenance_json, author_json, merged_from_json) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(content_md, ?), COALESCE(tk_provenance_json, '[]'), ?, ? FROM items WHERE id = ? AND revision = ?",
+    ).bind(item.id, version, strippedMd, contentHtml, hash, now, note, transclusionsJson, generatedJson, stubJson, citeJson, note && noteGenerated ? 1 : 0, kind, linksJson, strippedMd, storedByline(settings, origin), item.merge_pending_json ?? null, item.id, item.revision),
     // Rows still attached at the write, so a removal racing the publish wins.
     db.prepare("INSERT INTO version_media (item_id, version, media_id) SELECT ?, ?, m.id FROM json_each(?) s JOIN media m ON m.id = s.value WHERE m.item_id = ? AND EXISTS (SELECT 1 FROM items WHERE id = ? AND revision = ?)")
       .bind(item.id, version, shown, item.id, item.id, item.revision),
@@ -577,7 +577,10 @@ async function publishScoped(db: D1Database, item: ItemRow, note: string | null,
     // An item's date is its first public appearance, not the day its draft was
     // started (studio#247); later versions keep it. SQLite reads the old row,
     // so version = 0 here means this publish is the first.
-    db.prepare("UPDATE items SET status = 'public', kind = ?, created = CASE WHEN version = 0 THEN ? ELSE created END, version = ?, dirty = 0, updated = ?, stub_of = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
+    // The working copy's pending merges, as the caller may read them (a hidden
+    // working copy reads as none), become this version's `merged_from` above and
+    // are cleared here (§16.17 rule 1). The revision guard makes the row current.
+    db.prepare("UPDATE items SET status = 'public', kind = ?, created = CASE WHEN version = 0 THEN ? ELSE created END, version = ?, dirty = 0, updated = ?, stub_of = ?, merge_pending_json = NULL, revision = revision + 1 WHERE id = ? AND revision = ?")
       .bind(kind, now, version, now, stubJson, item.id, item.revision),
     // A publish needs every quote to resolve, so a thread waiting on the editorial
     // queue as blocked is settled by publishing (blygger-spec quote-refresh-plan §9.4).
@@ -610,14 +613,15 @@ function normalizedOrigin(raw: string): string {
  * differs from the published endcap. Pinned versions are untouched and remain
  * fetchable.
  */
-export async function withdraw(db: D1Database, item: ItemRow, note: string | null): Promise<number> {
+export async function withdraw(db: D1Database, item: ItemRow, note: string | null, mergedInto: MergedInto | null = null): Promise<number> {
   const now = nowIso();
   const version = item.version + 1;
   const hash = await contentHash("");
   const committed = await db.batch([
     // The endcap keeps the byline of the version it ends.
-    db.prepare("INSERT INTO versions (item_id, version, content_md, content_hash, published_at, note, kind, author_json) SELECT ?, ?, '', ?, ?, ?, 'withdrawn', (SELECT author_json FROM versions WHERE item_id = items.id AND version = items.version) FROM items WHERE id = ? AND revision = ?")
-      .bind(item.id, version, hash, now, note, item.id, item.revision),
+    // A merge's withdrawal says where the words went (§16.17 rule 2); the caller checked it.
+    db.prepare("INSERT INTO versions (item_id, version, content_md, content_hash, published_at, note, kind, author_json, merged_into_json) SELECT ?, ?, '', ?, ?, ?, 'withdrawn', (SELECT author_json FROM versions WHERE item_id = items.id AND version = items.version), ? FROM items WHERE id = ? AND revision = ?")
+      .bind(item.id, version, hash, now, note, mergedInto ? JSON.stringify(mergedInto) : null, item.id, item.revision),
     db.prepare("UPDATE items SET status = 'withdrawn', kind = 'withdrawn', version = ?, dirty = 1, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ?")
       .bind(version, now, item.id, item.revision),
     // Nobody republishes a withdrawn thread, so nothing on the editorial queue waits for it.
@@ -733,7 +737,8 @@ export async function restoreVersion(db: D1Database, item: ItemRow, version: num
     // The private mark goes with the copy it marked (plan §1 0f law 4): a public version was
     // never published from a tainted copy (law 5), so the provenance it gives back names no
     // private source.
-    db.prepare(`UPDATE items SET content_md = ?, tk_provenance_json = ?, tk_records_json = NULL, private_taint = 0, stub_of = CASE WHEN ? THEN ? ELSE stub_of END, dirty = ?, revision = revision + 1 WHERE ${guard}`)
+    // A pending merge goes with the working copy that held its text (§16.17).
+    db.prepare(`UPDATE items SET content_md = ?, tk_provenance_json = ?, tk_records_json = NULL, private_taint = 0, merge_pending_json = NULL, stub_of = CASE WHEN ? THEN ? ELSE stub_of END, dirty = ?, revision = revision + 1 WHERE ${guard}`)
       .bind(discard ? row.source_md ?? row.content_md : row.content_md, discard && sourced ? row.source_provenance_json : null, discard ? 1 : 0, row.stub_of, discard && (sourced || !row.generated_json) ? 0 : 1, ...expected),
   ]);
   if (!results[2].meta.changes) throw new ItemRevisionConflict(item.id, item.revision);

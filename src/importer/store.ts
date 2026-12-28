@@ -6,7 +6,7 @@ import { settleImportedBackground, type HeldVersion } from "../background.ts";
 import { syncImportedMentions } from "./mention-index.ts";
 import type { Surface } from "../surface.ts";
 import type { SyndicationEntry } from "../syndication.ts";
-import type { HopperItemRow, HopperRow, ImportedItemRow, SignalRow, SubscriptionRow } from "../types.ts";
+import type { HopperItemRow, HopperRow, ImportedItemRow, MergedInto, SignalRow, SubscriptionRow } from "../types.ts";
 import { OWN_SUBSCRIPTION } from "../own-subscription.ts";
 import { newId, nowIso, toIsoUtc } from "../util.ts";
 import type { LocalState, TransitionEffect } from "./transition.ts";
@@ -282,6 +282,9 @@ export async function applyEffect(
   else if (effect.type === "record-tombstone" || effect.type === "rollup-null") await syncImportedMentions(db, subscriptionId, remoteId, null);
 }
 
+/** §16.17 rule 2: an endcap's pointer as stored, or NULL. */
+const mergedIntoJson = (into: MergedInto | undefined): string | null => (into ? JSON.stringify(into) : null);
+
 async function writeEffect(
   db: D1Database,
   subscriptionId: string,
@@ -320,14 +323,15 @@ async function writeEffect(
       await db
         .prepare(
           `INSERT INTO imported_items
-           (subscription_id, remote_id, kind, state, version, created, updated, observed_at, content_md, content_html, content_hash, author_json, media_json, transclusions_json, l0, pinned_version_retained)
-           VALUES (?, ?, 'fragment', 'tombstone', ?, NULL, ?, ?, '', '', NULL, NULL, NULL, NULL, ?, NULL)
+           (subscription_id, remote_id, kind, state, version, created, updated, observed_at, content_md, content_html, content_hash, author_json, media_json, transclusions_json, l0, pinned_version_retained, merged_into_json)
+           VALUES (?, ?, 'fragment', 'tombstone', ?, NULL, ?, ?, '', '', NULL, NULL, NULL, NULL, ?, NULL, ?)
            ON CONFLICT (subscription_id, remote_id) DO UPDATE SET
              state = 'tombstone', version = excluded.version, updated = excluded.updated, observed_at = excluded.observed_at,
              content_md = '', content_html = '', content_hash = NULL, author_json = NULL, media_json = NULL, transclusions_json = NULL,
-             pinned_version_retained = NULL, stub_of_json = NULL, forked_from_json = NULL, generated_json = NULL, links_json = NULL`,
+             pinned_version_retained = NULL, stub_of_json = NULL, forked_from_json = NULL, generated_json = NULL, links_json = NULL,
+             merged_into_json = excluded.merged_into_json`,
         )
-        .bind(subscriptionId, remoteId, effect.version, toIsoUtc(effect.updated) ?? null, observedAt, l0)
+        .bind(subscriptionId, remoteId, effect.version, toIsoUtc(effect.updated) ?? null, observedAt, l0, mergedIntoJson(effect.mergedInto))
         .run();
       return;
     }
@@ -355,9 +359,9 @@ async function writeEffect(
       if (opts.retainPinnedVersion !== undefined) {
         await db
           .prepare(
-            "UPDATE imported_items SET state = 'tombstone', version = ?, updated = ?, observed_at = ?, pinned_version_retained = ? WHERE subscription_id = ? AND remote_id = ?",
+            "UPDATE imported_items SET state = 'tombstone', version = ?, updated = ?, observed_at = ?, pinned_version_retained = ?, merged_into_json = ? WHERE subscription_id = ? AND remote_id = ?",
           )
-          .bind(effect.version, toIsoUtc(effect.updated) ?? null, observedAt, opts.retainPinnedVersion, subscriptionId, remoteId)
+          .bind(effect.version, toIsoUtc(effect.updated) ?? null, observedAt, opts.retainPinnedVersion, mergedIntoJson(effect.mergedInto), subscriptionId, remoteId)
           .run();
         return;
       }
@@ -365,10 +369,10 @@ async function writeEffect(
         .prepare(
           `UPDATE imported_items SET state = 'tombstone', version = ?, updated = ?, observed_at = ?,
            content_md = '', content_html = '', content_hash = NULL, author_json = NULL, media_json = NULL, transclusions_json = NULL, pinned_version_retained = NULL,
-           stub_of_json = NULL, forked_from_json = NULL, generated_json = NULL, links_json = NULL
+           stub_of_json = NULL, forked_from_json = NULL, generated_json = NULL, links_json = NULL, merged_into_json = ?
            WHERE subscription_id = ? AND remote_id = ?`,
         )
-        .bind(effect.version, toIsoUtc(effect.updated) ?? null, observedAt, subscriptionId, remoteId)
+        .bind(effect.version, toIsoUtc(effect.updated) ?? null, observedAt, mergedIntoJson(effect.mergedInto), subscriptionId, remoteId)
         .run();
       return;
     }
@@ -377,7 +381,7 @@ async function writeEffect(
       await db
         .prepare(
           `UPDATE imported_items SET state = 'current', kind = ?, version = ?, updated = ?, observed_at = ?,
-           content_md = ?, content_html = ?, content_hash = ?, author_json = ?, media_json = ?, transclusions_json = ?, pinned_version_retained = NULL,
+           content_md = ?, content_html = ?, content_hash = ?, author_json = ?, media_json = ?, transclusions_json = ?, pinned_version_retained = NULL, merged_into_json = NULL,
            page = COALESCE(?, page), stub_of_json = ?, forked_from_json = ?, generated_json = ?, links_json = ?
            WHERE subscription_id = ? AND remote_id = ?`,
         )

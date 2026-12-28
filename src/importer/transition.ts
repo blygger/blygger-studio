@@ -9,6 +9,9 @@
 // caller-side check layered on top of this function's output, not one of
 // the table rows below.
 
+import { mergedFromList, mergedIntoOf } from "../merge-refs.ts";
+import type { MergedFrom, MergedInto } from "../types.ts";
+
 export type LocalState =
   | { status: "absent" }
   | { status: "current"; version: number }
@@ -37,10 +40,12 @@ export interface NormalizedItemDoc {
   page?: string;
   /** §5.2 `changelog`, the members a reader's ordering uses (migration 0051); undefined when absent. */
   changelog?: ChangelogEntry[];
+  /** §16.17 rule 2, on a withdrawal endcap only: where the item's words went; undefined otherwise. */
+  merged_into?: MergedInto;
 }
 
 /** One changelog entry as the reader keeps it: version, time, note and pin flag. */
-export interface ChangelogEntry { version: number; at: string; note: string | null; pinned: boolean }
+export interface ChangelogEntry { version: number; at: string; note: string | null; pinned: boolean; merged_from?: MergedFrom[] }
 
 export type ImporterFlag =
   | "regression"
@@ -52,9 +57,9 @@ export type ImporterFlag =
 
 export type TransitionEffect =
   | { type: "import"; doc: NormalizedItemDoc }
-  | { type: "record-tombstone"; version: number; updated: string }
+  | { type: "record-tombstone"; version: number; updated: string; mergedInto?: MergedInto }
   | { type: "update"; doc: NormalizedItemDoc }
-  | { type: "rollup-null"; version: number; updated: string }
+  | { type: "rollup-null"; version: number; updated: string; mergedInto?: MergedInto }
   | { type: "reimport"; doc: NormalizedItemDoc }
   | { type: "adopt-stealth"; doc: NormalizedItemDoc }
   | { type: "noop" }
@@ -89,6 +94,8 @@ function normalizeItemDoc(raw: unknown): NormalizeResult {
   if (r.kind !== "fragment" && r.kind !== "thread" && r.kind !== "withdrawn") {
     return { ok: false, reason: "unknown-kind" };
   }
+  // §16.17 rule 2: only an endcap says where its words went.
+  const mergedInto = r.kind === "withdrawn" ? mergedIntoOf(r.merged_into) : null;
   return {
     ok: true,
     doc: {
@@ -109,6 +116,7 @@ function normalizeItemDoc(raw: unknown): NormalizeResult {
       generated: Array.isArray(r.generated) ? r.generated : undefined,
       page: typeof r.page === "string" && r.page ? r.page : undefined,
       changelog: changelogList(r.changelog),
+      ...(mergedInto ? { merged_into: mergedInto } : {}),
     },
   };
 }
@@ -120,7 +128,9 @@ function changelogList(raw: unknown): ChangelogEntry[] | undefined {
     if (!e || typeof e !== "object") return [];
     const r = e as Record<string, unknown>;
     if (typeof r.version !== "number" || !Number.isInteger(r.version) || r.version < 1) return [];
-    return [{ version: r.version, at: typeof r.at === "string" ? r.at : "", note: typeof r.note === "string" ? r.note : null, pinned: r.pinned === true }];
+    // §16.17: the versions an entry absorbed, so a reader can check a withdrawn item's `merged_into` against it.
+    const merged = mergedFromList(r.merged_from);
+    return [{ version: r.version, at: typeof r.at === "string" ? r.at : "", note: typeof r.note === "string" ? r.note : null, pinned: r.pinned === true, ...(merged.length ? { merged_from: merged } : {}) }];
   });
   return list.sort((a, b) => a.version - b.version);
 }
@@ -175,13 +185,13 @@ export function transition({ local, doc, storedContentHash }: TransitionInput): 
   // d.version > watermark
   if (local.status === "absent") {
     if (d.kind === "withdrawn") {
-      return { next: { status: "tombstone", version: d.version }, effect: { type: "record-tombstone", version: d.version, updated: d.updated }, flags: [] };
+      return { next: { status: "tombstone", version: d.version }, effect: { type: "record-tombstone", version: d.version, updated: d.updated, ...(d.merged_into ? { mergedInto: d.merged_into } : {}) }, flags: [] };
     }
     return { next: { status: "current", version: d.version }, effect: { type: "import", doc: d }, flags: [] };
   }
   if (local.status === "current") {
     if (d.kind === "withdrawn") {
-      return { next: { status: "tombstone", version: d.version }, effect: { type: "rollup-null", version: d.version, updated: d.updated }, flags: [] };
+      return { next: { status: "tombstone", version: d.version }, effect: { type: "rollup-null", version: d.version, updated: d.updated, ...(d.merged_into ? { mergedInto: d.merged_into } : {}) }, flags: [] };
     }
     return { next: { status: "current", version: d.version }, effect: { type: "update", doc: d }, flags: [] };
   }
@@ -190,7 +200,7 @@ export function transition({ local, doc, storedContentHash }: TransitionInput): 
     // A second withdrawal endcap without an observed republish in between —
     // shouldn't happen under an honest origin (withdraw() requires 'public'
     // status), but advancing the watermark is still the safe move.
-    return { next: { status: "tombstone", version: d.version }, effect: { type: "record-tombstone", version: d.version, updated: d.updated }, flags: [] };
+    return { next: { status: "tombstone", version: d.version }, effect: { type: "record-tombstone", version: d.version, updated: d.updated, ...(d.merged_into ? { mergedInto: d.merged_into } : {}) }, flags: [] };
   }
   return { next: { status: "current", version: d.version }, effect: { type: "reimport", doc: d }, flags: [] };
 }

@@ -16,9 +16,11 @@ import { blygItemUrl } from "./importer/util.ts";
 import { isBlygStub, parseStoredCite, parseStoredFork, parseStoredStub } from "./stub.ts";
 import { displayStubUrl } from "./stub-page.ts";
 import { linkLabel } from "./link-label.ts";
+import { ownTargetAcknowledges } from "./merge.ts";
+import { parseMergedInto } from "./merge-refs.ts";
 import { excerptFromHtml, plainTextFromHtml } from "./markdown.ts";
 import { clampText, leadingHeading, stripTransclusionQuotes } from "./preview.ts";
-import { authoredKind, getMedia, itemShowsResponses, listVersionMedia, publishedVersion } from "./model.ts";
+import { authoredKind, getItem, getMedia, itemShowsResponses, listVersionMedia, publishedVersion } from "./model.ts";
 import type { ItemRow, MediaRow, Settings, SubscriptionRow, Transclusion, VersionRow } from "./types.ts";
 import { loadFeedData, sourceKey, type FeedCardData, type FeedProvenance, type FeedItem } from "./public-feed.ts";
 import { WEBMENTION_PATH } from "./types.ts";
@@ -1740,12 +1742,28 @@ ${lines.join("\n")}
 </section>`;
 }
 
-async function withdrawnBlock(db: D1Database, item: ItemRow, mount: string, tz: string): Promise<string> {
+async function withdrawnBlock(db: D1Database, item: ItemRow, mount: string, tz: string, origin: string): Promise<string> {
   const isThread = (await authoredKind(db, item)) === "thread";
   return `<article class="fragment withdrawn"><p>This item was withdrawn.</p>
+${await mergedIntoLine(db, item, origin)}
 ${forkLineage(item, tz)}
 ${itemMeta(item, null, await pinnedVersions(db, item.id), mount, isThread, tz)}
 </article>`;
+}
+
+/**
+ * Where a merged item's words went (spec 0.4 §16.17 rule 3): shown only when
+ * the endcap names a version and that item, still published, says in its own
+ * changelog that it took them. One hop; with no acknowledgement, nothing.
+ */
+async function mergedIntoLine(db: D1Database, item: ItemRow, origin: string): Promise<string> {
+  const into = parseMergedInto((await publishedVersion(db, item))?.merged_into_json);
+  if (!into || into.origin !== origin || !(await ownTargetAcknowledges(db, into.id, origin, item.id))) return "";
+  const target = await getItem(db, into.id);
+  if (!target) return "";
+  const kind = await authoredKind(db, target);
+  const label = linkLabel((await publishedVersion(db, target))?.content_html ?? "", kind);
+  return `<p class="merged-into">Merged into <a href="${escapeHref(blygItemUrl(origin, kind, target.id, null))}">${escapeHtml(label)}</a> at v${into.version}.</p>`;
 }
 
 /**
@@ -2116,7 +2134,7 @@ export async function permalinkPage(db: D1Database, settings: Settings, item: It
   if (item.kind === "withdrawn") {
     return layout(
       `withdrawn — ${settings.site_title}`,
-      await blygPage(db, settings, mount, await withdrawnBlock(db, item, mount, settings.timezone)),
+      await blygPage(db, settings, mount, await withdrawnBlock(db, item, mount, settings.timezone, origin)),
       mount,
       withdrawnMeta(settings, url, alternateJson, webmention, origin),
     );
@@ -2153,7 +2171,7 @@ export async function threadPage(db: D1Database, settings: Settings, item: ItemR
   if (item.kind === "withdrawn") {
     return layout(
       `withdrawn — ${settings.site_title}`,
-      await blygPage(db, settings, mount, await withdrawnBlock(db, item, mount, settings.timezone)),
+      await blygPage(db, settings, mount, await withdrawnBlock(db, item, mount, settings.timezone, origin)),
       mount,
       withdrawnMeta(settings, url, alternateJson, webmention, origin),
     );
