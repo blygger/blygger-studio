@@ -2,13 +2,15 @@
 // Response.text() ignores Content-Type's charset, so an ISO-8859-1 feed or a
 // Shift_JIS page used to arrive mojibaked, and a transclusion bakes that damage
 // into the quoting thread for good (§10.2, §10.4). Precedence follows WHATWG
-// encoding sniffing: a BOM, then the header's charset, then an XML
-// declaration, then <meta> in the first 1024 bytes, then UTF-8. An unknown
-// label is skipped. Decoding stays non-fatal: bad bytes become U+FFFD.
+// encoding sniffing: a BOM, then the header's charset, then an XML document's
+// encoding declaration or an HTML page's <meta> in the first 1024 bytes, then
+// UTF-8. JSON is always UTF-8 after a BOM. An unknown label is skipped.
+// Decoding stays non-fatal: bad bytes become U+FFFD.
 
 const PRESCAN_BYTES = 1024;
 const HEADER_CHARSET = /;\s*charset\s*=\s*["']?([^"';\s]+)/i;
-const XML_ENCODING = /^\s*<\?xml[^>]*?\sencoding\s*=\s*["']([^"']+)["']/;
+const XML_DECLARATION = /^\s*<\?xml\s/;
+const XML_ENCODING =/^\s*<\?xml[^>]*?\sencoding\s*=\s*["']([^"']+)["']/;
 const META_CHARSET = /<meta\b[^>]*?charset\s*=\s*["']?\s*([^"'\s;>/]+)/i;
 
 function bomEncoding(bytes: Uint8Array): string | null {
@@ -34,10 +36,17 @@ function decoderFor(label: string | undefined, sniffed: boolean): TextDecoder | 
 export function decodeBody(bytes: Uint8Array, contentType: string | null): string {
   const bom = bomEncoding(bytes);
   if (bom) return new TextDecoder(bom).decode(bytes);
+  const mime = contentType?.split(";")[0].trim().toLowerCase() ?? "";
+  // JSON is UTF-8 (RFC 8259 §8.1), and Response.json() ignores the label, so a
+  // manifest or item document mislabelled charset=iso-8859-1 must not decode
+  // differently through text() than it would through json().
+  if (mime === "application/json" || mime.endsWith("+json")) return new TextDecoder().decode(bytes);
   const prefix = String.fromCharCode(...bytes.subarray(0, PRESCAN_BYTES));
+  // An XML document without an encoding declaration is UTF-8 (XML 1.0
+  // §4.3.3); <meta> is HTML's, and a feed may carry one inside CDATA.
+  const xml = mime.endsWith("/xml") || mime.endsWith("+xml") || XML_DECLARATION.test(prefix);
   const decoder = decoderFor(contentType?.match(HEADER_CHARSET)?.[1], false)
-    ?? decoderFor(prefix.match(XML_ENCODING)?.[1], true)
-    ?? decoderFor(prefix.match(META_CHARSET)?.[1], true)
+    ?? decoderFor(prefix.match(xml ? XML_ENCODING : META_CHARSET)?.[1], true)
     ?? new TextDecoder();
   return decoder.decode(bytes);
 }

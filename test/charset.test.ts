@@ -47,6 +47,22 @@ describe("decodeBody", () => {
     expect(decodeBody(body, "text/html; charset=iso-8859-1")).toContain("<p>café</p>");
   });
 
+  it("JSON is UTF-8 whatever its header says (RFC 8259 §8.1)", () => {
+    // Response.json() ignores the label; text() must not garble what json() reads.
+    const body = new TextEncoder().encode('{"t":"café 日本"}');
+    expect(decodeBody(body, "application/json; charset=iso-8859-1")).toBe('{"t":"café 日本"}');
+    expect(decodeBody(body, "Application/Feed+JSON; charset=windows-1252")).toBe('{"t":"café 日本"}');
+    expect(decodeBody(body, "application/json")).toBe('{"t":"café 日本"}');
+  });
+
+  it("an XML document with no encoding declaration is UTF-8, not sniffed by <meta> (XML 1.0 §4.3.3)", () => {
+    const body = new TextEncoder().encode('<?xml version="1.0"?><rss><description><![CDATA[<meta charset="iso-8859-1">]]>café</description></rss>');
+    expect(decodeBody(body, "application/rss+xml")).toContain("]]>café</description>");
+    expect(decodeBody(body, null)).toContain("]]>café</description>");
+    const undeclared = new TextEncoder().encode('<rss><description><![CDATA[<meta charset="iso-8859-1">]]>café</description></rss>');
+    expect(decodeBody(undeclared, "text/xml")).toContain("]]>café</description>");
+  });
+
   it("a BOM wins over a wrong header", () => {
     expect(decodeBody(bytes(0xef, 0xbb, 0xbf, 0x63, 0x61, 0x66, 0xc3, 0xa9), "text/html; charset=iso-8859-1")).toBe("café");
     expect(decodeBody(bytes(0xff, 0xfe, 0x68, 0x00, 0x69, 0x00), "text/plain; charset=iso-8859-1")).toBe("hi");
