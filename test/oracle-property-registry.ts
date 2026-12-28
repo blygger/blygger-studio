@@ -172,6 +172,7 @@ export const workerOracleProperties = [
   "request-body-security",
   "rest-permissions",
   "review-content-security",
+  "archive-rows",
   "token-header-security",
   "work-admission-security"
 ] as const;
