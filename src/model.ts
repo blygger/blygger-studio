@@ -1,7 +1,7 @@
 import { bylineFor } from "./byline.ts";
 import { retainedMediaSql, avatarMediaSql } from './media-retention.ts';
 import { assertItemRevision, ItemRevisionConflict } from './item-revision.ts';
-import { authoredVersionKind, versionState } from './version-state.ts';
+import { authoredItemKindSql, authoredVersionKind, versionState } from './version-state.ts';
 import { DEFAULT_FONT, isFont } from "./fonts.ts";
 import { DEFAULT_FEED_ORDER } from "./feeds/index.ts";
 import { DEFAULT_POSTS_PATH } from "./front-page.ts";
@@ -774,6 +774,37 @@ export async function listPublic(db: D1Database, limit?: number): Promise<ItemRo
     (limit ? " LIMIT ?" : "");
   const stmt = limit ? db.prepare(sql).bind(limit) : db.prepare(sql);
   return (await stmt.all<ItemRow>()).results;
+}
+
+/** An archive row: the item, what its published version says, and its authored kind. */
+export interface ArchiveRow {
+  item: ItemRow;
+  latest: Pick<VersionRow, "content_html" | "stub_of" | "stub_cite"> | null;
+  kind: "fragment" | "thread";
+}
+
+/**
+ * Every public and withdrawn item with its published version, in listPublic's
+ * order, in one query. The archive used to await publishedVersion (and
+ * authoredKind for a withdrawn item) once per item, one after another, so a
+ * blyg with a few thousand items ran out of wall time before it answered.
+ * A withdrawn item's version row is its empty endcap, so it reads the version
+ * before it for the authored kind, by the shared batched rule.
+ */
+export async function listArchive(db: D1Database): Promise<ArchiveRow[]> {
+  const rows = (await db.prepare(
+    `SELECT i.*, v.content_html AS archive_html, v.stub_of AS archive_stub_of, v.stub_cite AS archive_stub_cite,
+      ${authoredItemKindSql("p")} AS archive_kind
+    FROM items i
+    LEFT JOIN versions v ON i.kind != 'withdrawn' AND v.item_id = i.id AND v.version = i.version
+    LEFT JOIN versions p ON i.kind = 'withdrawn' AND p.item_id = i.id AND p.version = i.version - 1
+    WHERE i.status IN ('public','withdrawn') ORDER BY i.updated DESC, i.rowid DESC`,
+  ).all<ItemRow & { archive_html: string | null; archive_stub_of: string | null; archive_stub_cite: string | null; archive_kind: "fragment" | "thread" }>()).results;
+  return rows.map(({ archive_html, archive_stub_of, archive_stub_cite, archive_kind, ...item }) => ({
+    item,
+    latest: archive_html === null ? null : { content_html: archive_html, stub_of: archive_stub_of, stub_cite: archive_stub_cite },
+    kind: archive_kind,
+  }));
 }
 
 export async function listAll(db: D1Database): Promise<ItemRow[]> {
