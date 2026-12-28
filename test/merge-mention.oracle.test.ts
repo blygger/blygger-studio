@@ -91,10 +91,12 @@ async function driver(plan: Plan, observe: (checkpoint: string, value: unknown) 
     changelog: [{ version: 1, at: '2026-12-01T00:00:00Z', note: null }, ...plan.merged.map((entry, i) => ({ version: i + 2, at: '2026-12-02T00:00:00Z', note: null, ...(entry.length ? { merged_from: entry.map(wire) } : {}) })), ...junk],
   };
   const fetchFn: FetchLike = async (url) => ({ ok: url === docUrl, status: url === docUrl ? 200 : 404, url, headers: new Headers(), text: async () => (url === docUrl ? JSON.stringify(doc) : '') });
-  const row = await upsertInbound(env.DB, docUrl, `${OURS}t/${target}/`, target);
-  const verdict = await verifyMention(env.DB, row.id, docUrl, target, OURS, fetchFn);
-  observe('merge mention verdict', { status: verdict.status, relation: verdict.status === 'verified' ? verdict.relation : null });
-  observe('merge mention listed', (await listPublicResponses(env.DB, target)).some((r) => r.source === docUrl));
+  try {
+    const row = await upsertInbound(env.DB, docUrl, `${OURS}t/${target}/`, target);
+    const verdict = await verifyMention(env.DB, row.id, docUrl, target, OURS, fetchFn);
+    observe('merge mention verdict', { status: verdict.status, relation: verdict.status === 'verified' ? verdict.relation : null });
+    observe('merge mention listed', (await listPublicResponses(env.DB, target)).some((r) => r.source === docUrl));
+  } catch (error) { observe('merge mention error', error instanceof Error ? error.message : String(error)); }
 }
 
 const LAW = 'law 4: a merge mention is a notice when every named version is pinned, and fails otherwise';

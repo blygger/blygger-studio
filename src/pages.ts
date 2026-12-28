@@ -1759,8 +1759,8 @@ ${itemMeta(item, null, await pinnedVersions(db, item.id), mount, isThread, tz)}
 async function mergedIntoLine(db: D1Database, item: ItemRow, origin: string): Promise<string> {
   const into = parseMergedInto((await publishedVersion(db, item))?.merged_into_json);
   if (!into || into.origin !== origin || !(await ownTargetAcknowledges(db, into.id, origin, item.id))) return "";
-  const target = await getItem(db, into.id);
-  if (!target) return "";
+  // Acknowledged means published, so the item is there.
+  const target = (await getItem(db, into.id))!;
   const kind = await authoredKind(db, target);
   const label = linkLabel((await publishedVersion(db, target))?.content_html ?? "", kind);
   return `<p class="merged-into">Merged into <a href="${escapeHref(blygItemUrl(origin, kind, target.id, null))}">${escapeHtml(label)}</a> at v${into.version}.</p>`;

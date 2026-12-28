@@ -190,7 +190,7 @@ export async function remoteReferences(
     .all<{ merged_from_json: string }>();
   for (const m of merges.results.flatMap((r) => parseMergedFrom(r.merged_from_json))) {
     if (m.origin === ourOrigin) continue;
-    refs.push({ ...(await remoteTarget(db, m.origin, m.id, fetchFn, cache)), origin: m.origin, targetVersion: m.version });
+    refs.push({ ...(await remoteTarget(db, m.origin, m.id, fetchFn, cache)), targetVersion: m.version });
   }
   const seen = new Set<string>();
   return refs.filter((r) => (seen.has(r.target) ? false : (seen.add(r.target), true)));

@@ -160,7 +160,7 @@ async function hopperEntries(db: D1Database, selectedRows: Identity[], rules: re
   return (await readingEntries(db, selectedRows, rules)).map((e) => drafted.get(e.key) ?? e);
 }
 /** Reading entries for the given identities, in their order; one that is no longer held is left out. */
-export async function readingEntries(db: D1Database, selectedRows: Identity[], rules: readonly BackgroundRule[]) {
+export async function readingEntries(db: D1Database, selectedRows: Identity[], rules: readonly BackgroundRule[]): Promise<ReadingEntryOut[]> {
   const ownIds = selectedRows.filter((r) => r.source === "own").map((r) => r.id);
   const importedIds = selectedRows.filter((r) => r.source === "imported");
   // Keep stored identities as separate scalars within D1's value and
@@ -209,14 +209,15 @@ export async function readingEntries(db: D1Database, selectedRows: Identity[], r
     return target && { ...target, quoted: quotesTarget(target, own ? own.stub_transclusions : held?.transclusions_json ?? null, e.contentHtml) };
   });
   const answered = await resolveInResponseTo(db, targets);
-  const answeredShown = entries.map((e, i) => (e && answered[i] ? { ...e, inResponseTo: answered[i]! } : e)).filter((e) => e !== null);
+  const shown = entries.map((e, i) => (e && answered[i] ? { ...e, inResponseTo: answered[i]! } : e)).filter((e) => e !== null);
   // Where a withdrawn entry's words went (spec 0.4 §16.17 rule 3): only when
   // the absorbing item, ours or held, agrees in its own changelog. One hop.
-  const shown = await Promise.all(answeredShown.map(async (e) => {
-    if (!e.withdrawn) return e;
+  const placed: ReadingEntryOut[] = shown;
+  await Promise.all(shown.map(async (e, i) => {
+    if (!e.withdrawn) return;
     const held = e.source === "imported" ? importedById.get(JSON.stringify([e.imported!.subscriptionId, e.imported!.remoteId])) : undefined;
     const into = e.source === "own" ? await ownMergedInto(db, e.own!.id) : held ? await heldMergedInto(db, held) : null;
-    return into ? { ...e, mergedInto: into } : e;
+    if (into) placed[i] = { ...e, mergedInto: into };
   }));
   if (!rules.includes("burst")) return shown;
   // A thread's burst, listed on the thread (plan §2, "+N parts"); the parts themselves sit in Background.
@@ -245,12 +246,21 @@ export async function readingEntries(db: D1Database, selectedRows: Identity[], r
 /** The absorbing item as a reader names it: where it is, at which version, and its label. */
 type MergedIntoEntry = { origin: string; id: string; version: number; sub: string; label: string };
 
+/** One Reading entry as readingEntries returns it. */
+type ReadingEntryOut = ReturnType<typeof buildReadingFeed>[number] & {
+  key: string;
+  background: EntryBackground;
+  inResponseTo?: NonNullable<Awaited<ReturnType<typeof resolveInResponseTo>>[number]>;
+  mergedInto?: MergedIntoEntry;
+  parts?: { sub: string; id: string; label: string }[];
+};
+
 async function ownMergedInto(db: D1Database, id: string): Promise<MergedIntoEntry | null> {
   const endcap = await db.prepare("SELECT v.merged_into_json AS merged_into_json FROM versions v JOIN items i ON i.id = v.item_id AND i.version = v.version WHERE i.id = ?").bind(id).first<{ merged_into_json: string | null }>();
   const into = parseMergedInto(endcap?.merged_into_json);
   if (!into || !(await ownTargetAcknowledges(db, into.id, into.origin, id))) return null;
   const target = await db.prepare("SELECT v.content_html AS content_html, i.kind AS kind FROM items i JOIN versions v ON v.item_id = i.id AND v.version = i.version WHERE i.id = ?").bind(into.id).first<{ content_html: string; kind: string }>();
-  return target ? { ...into, sub: OWN_SUBSCRIPTION, label: linkLabel(target.content_html ?? "", target.kind) } : null;
+  return target ? { ...into, sub: OWN_SUBSCRIPTION, label: linkLabel(target.content_html, target.kind) } : null;
 }
 
 async function heldMergedInto(db: D1Database, row: ImportedItemRow & { origin: string }): Promise<MergedIntoEntry | null> {

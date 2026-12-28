@@ -66,7 +66,7 @@ import { mergeIntoWorkingCopy, refuseMergedInto } from "./merge.ts";
 import { blygItemUrl } from "./importer/util.ts";
 import { siteOrigin } from "./protocol.ts";
 import { learnRemotePage } from "./stub-page.ts";
-import { parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
+import { parseBlygRef, parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
 import { unrequestedOutputDirectives, type ImpyrtName } from './tk.ts';
 import { realign } from './tk-records.ts';
 import { recordImpyrtSources } from './impyrt-sources.ts';
@@ -851,8 +851,8 @@ const withdrawItemOperation = async (context: OperationContext, input: Operation
 const mergeItemOperation = async (context: OperationContext, input: OperationInput) => {
   const item = await observedItem(context, input);
   if (!item) return failure('not-found', { error: "not found" });
-  const parsed = parseForkedFrom((input.body as { source: unknown }).source);
-  if (!parsed.ok) return failure('invalid-input', { error: parsed.reason.replace("forked_from", "source") });
+  const parsed = parseBlygRef((input.body as { source: unknown }).source, "source");
+  if (!parsed.ok) return failure('invalid-input', { error: parsed.reason });
   const settings = await getSettings(context.env.DB);
   const origin = siteOrigin(settings, context.url, normalizeMount(context.env.MOUNT));
   const hidden = await workingCopyHidden(context.env.DB, context.access, item.id);

@@ -45,7 +45,7 @@ export async function mergeIntoWorkingCopy(
   fetchFn: FetchLike,
   now: string,
   link: (origin: string, id: string) => Promise<string>,
-  replacesHidden = false,
+  replacesHidden: boolean,
 ): Promise<MergeResult> {
   if (target.status === "withdrawn") return { ok: false, status: "conflict", reason: "a withdrawn item cannot absorb another: republish it first" };
   if (source.origin === ourOrigin && source.id === target.id) return { ok: false, status: "invalid-input", reason: "an item cannot be merged into itself" };
