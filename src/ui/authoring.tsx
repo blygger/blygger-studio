@@ -7,6 +7,7 @@
  * optional on-device reader is ocr.tsx), ⧉ copy + link and share…
  * (plain-text.ts), list filters, and the published banner.
  */
+import { offerWithdrawMerged } from './merge.tsx';
 import { BLOCKER_LABEL, blockerClass } from '../blockers.ts';
 import { createHopper, createItem, addHopperItem, uploadMedia } from './server-mutations.ts';
 import { shrinkImage } from './image-shrink.ts';
@@ -2492,6 +2493,8 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
       setNote('');
       setDrafted(undefined);
       setPublished({ id: item.id, kind: item.kind, md: draft.current!.text, version: done.result.version });
+      // A publish that recorded merges offers to withdraw what it absorbed (§16.17).
+      if (item.mergePending.length) await offerWithdrawMerged(item.id, done.result.version, item.mergePending);
       return done.result;
     });
   // A private version (decision #94): nothing public changes, so no note dialog.
@@ -2648,6 +2651,13 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
           disabled: action.busy,
           onSelect: () => void editSyndication(item.id, item.version, (entries) => write({ type: 'syndication', entries })),
         },
+        item.status !== 'withdrawn' && {
+          icon: '⤵',
+          label: 'merge from…',
+          description: "add another item's pinned text at the bottom of this one",
+          disabled: action.busy,
+          onSelect: () => void navigate({ to: '/merge', search: { target: item.id } }),
+        },
         isPublic && {
           icon: '📌',
           label: `pin v${item.version}…`,
@@ -2781,6 +2791,11 @@ function Editor({ item, onDiscarding }: { item: Detail; onDiscarding?: (active: 
       {item.forkedFrom ? (
         <p className="stub-head">
           fork of {item.forkedFrom.id} v{item.forkedFrom.version}
+        </p>
+      ) : null}
+      {item.mergePending.length ? (
+        <p className="stub-head" data-merge-pending>
+          merging {item.mergePending.map((m) => `${m.id} v${m.version}`).join(', ')}. The text is at the bottom. Publish to finish the merge; discarding your changes cancels it.
         </p>
       ) : null}
       {item.version === 0 ? (
@@ -3746,6 +3761,9 @@ function VersionHistory({ item, select, pin, restore, pinBusy, restoreBusy }: {
                         </a>
                         <Link className="btn btn-ghost btn-mini" to="/fork" search={{ id: item.id }}>
                           fork
+                        </Link>
+                        <Link className="btn btn-ghost btn-mini" data-action="merge-version-row" to="/merge" search={{ id: item.id, version: v.version }}>
+                          merge
                         </Link>
                       </>
                     ) : v.kind !== 'withdrawn' ? (

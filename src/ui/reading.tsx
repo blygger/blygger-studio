@@ -439,6 +439,27 @@ function useOpenArticle(entry: Reading) {
 /* ---------------- what a stub answers (card and full view) ---------------- */
 
 /**
+ * "merged into …" (spec 0.4 §16.17 rule 3): a withdrawn entry whose words went
+ * into another item, shown only when that item agrees (the server checks both
+ * statements). One hop; the absorbing item opens in the reader.
+ */
+function MergedInto({ entry }: { entry: Reading }) {
+  const into = entry.mergedInto;
+  if (!into) return null;
+  return (
+    <div className="in-response-to" data-merged-into>
+      <p className="irt-line">
+        <span className="irt-mark" aria-hidden="true">⤵</span> merged into{' '}
+        <ReaderLink origin={into.sub === '~own' ? ownOrigin() : into.origin} id={into.id} via="link" data-action="open-merge-target">
+          {into.label || `${into.id.slice(0, 8)}…`}
+        </ReaderLink>
+        <span className="irt-src"> · v{into.version} · {into.sub === '~own' ? 'your blyg' : hostOf(into.origin)}</span>
+      </p>
+    </div>
+  );
+}
+
+/**
  * "in response to …" (ROADMAP row 183). A stub (§10.6) may quote nothing of
  * what it answers, so without this line a one-line reply reads as a non
  * sequitur. The label comes from this node's copy of the target; an unheld
@@ -575,6 +596,10 @@ function useEntryActions({
     else if (entry.own) void navigate({ to: '/fork', search: { id } });
   };
   const canFork = (canQuote(entry) && !!imported) || (!!entry.own && canLink(entry));
+  const mergePage = () => {
+    if (imported) void navigate({ to: '/merge', search: { id, sub: imported.subscriptionId } });
+    else if (entry.own) void navigate({ to: '/merge', search: { id } });
+  };
   const openPage = () => {
     opened();
     void window.open(url, '_blank', 'noreferrer');
@@ -668,6 +693,13 @@ function useEntryActions({
           icon: '⑂',
           label: 'fork',
           onSelect: forkPage,
+        },
+        // Merge-in (§16.17): this item's pinned words, into one of yours.
+        canFork && {
+          icon: '⤵',
+          label: 'merge',
+          description: 'copy a pinned version into one of your items',
+          onSelect: mergePage,
         },
         canLink(entry) && {
           icon: '⟦',
@@ -1075,6 +1107,7 @@ function Entry({
           </Byline>
           <Tomb entry={entry} />
           <InResponseTo entry={entry} />
+          <MergedInto entry={entry} />
           <ChangeLead entry={entry} />
           <Body html={entry.contentHtml} url={url} l0={entry.l0} onMore={openArticle} />
           <SourceLink url={url} />
@@ -1427,6 +1460,7 @@ function Article({ entry, actions, origin }: { entry: Reading; actions: Actions;
       <div className="entry-in article-main">
         <Tomb entry={entry} />
         <InResponseTo entry={entry} />
+          <MergedInto entry={entry} />
         <ChangeLead entry={entry} opened />
         <EntryTitle title={content.title} titleHtml={content.titleHtml} url={a.url} as="h2" className="entry-title article-title" />
         <ReaderBody html={content.html} origin={origin} className="content entry-body article-body" />

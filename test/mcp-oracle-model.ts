@@ -2,7 +2,7 @@ const reads = ['listRefreshRuns','getDictionary','getSyndication','listHelpers',
 const privateReads = ['listPrivateVersions','listAgenticFeeds','getAgentic'];
 // The Agentic feed's writes need both (Venkat, session 88): an edition may name any own item.
 const privateManagement = ['putAgentic', 'regenerateAgentic'];
-const drafting = ['createItem','updateItem','deleteItem','restoreItem','uploadMedia','generateItem','draftNote','summarizeChangelog','summarizeCatchUp','classifyChange','preview'];
+const drafting = ['createItem','updateItem','deleteItem','restoreItem','mergeItem','uploadMedia','generateItem','draftNote','summarizeChangelog','summarizeCatchUp','classifyChange','preview'];
 const publishing = ['publishItem','withdrawItem','pinItem','putSyndication','refreshItem','deleteMedia','runQuoteRefresh'];
 const editorial = ['listEditorialQueue','dismissEditorialEntry','editorialAction'];
 const management = ['setReadingPlacement','putDictionarySource','putShelf','createContact','updateContact','resolveContact','deleteContact','updateSettings','createSubscription','updateSubscription','resyncSubscription','pollAllSubscriptions','deleteSubscription','restoreSubscription','purgeSubscriptionTrash','createHopper','updateHopper','deleteHopper','addHopperItem','removeHopperItem','setSignal','deleteSignal','updateMention'];

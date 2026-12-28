@@ -12,6 +12,7 @@ import { discoverEndpoint } from "./discover.ts";
 import { boundedText } from "./http.ts";
 import { dueOutbound, enqueueOutbound, markOutbound, RETRY_SCHEDULE_MS } from "./store.ts";
 import type { LinkEntry } from "../transclusion.ts";
+import { parseMergedFrom } from "../merge-refs.ts";
 
 /** One reference worth telling someone about: where it points, and (for a blyg) whose origin that is. */
 export interface RemoteRef {
@@ -178,6 +179,18 @@ export async function remoteReferences(
   );
   if (fork && fork.origin !== ourOrigin) {
     refs.push({ ...(await remoteTarget(db, fork.origin, fork.id, fetchFn, cache)), origin: fork.origin, targetVersion: fork.version });
+  }
+  // §16.17 rule 4: a remote version this item absorbed is a remote reference,
+  // filed at its origin as a `merge` notice. The entry that recorded it stays
+  // in the live changelog, so every later version still carries it, as
+  // lineage does, and a withdrawal re-sends it.
+  const merges = await db
+    .prepare("SELECT merged_from_json FROM versions WHERE item_id = ? AND version <= ? AND merged_from_json IS NOT NULL ORDER BY version")
+    .bind(itemId, row.version)
+    .all<{ merged_from_json: string }>();
+  for (const m of merges.results.flatMap((r) => parseMergedFrom(r.merged_from_json))) {
+    if (m.origin === ourOrigin) continue;
+    refs.push({ ...(await remoteTarget(db, m.origin, m.id, fetchFn, cache)), targetVersion: m.version });
   }
   const seen = new Set<string>();
   return refs.filter((r) => (seen.has(r.target) ? false : (seen.add(r.target), true)));

@@ -38,7 +38,7 @@ const permissionGroups = {
   // A conjunction: the Agentic feed may name any own item, so writing it is notebook access too
   // (Venkat, session 88). Denied unless the subset holds every scope named in the key.
   'owner:manage+owner:private': ['putAgentic', 'regenerateAgentic'],
-  'owner:draft': ['createItem','updateItem','deleteItem','restoreItem','uploadMedia','generateItem','draftNote','summarizeChangelog','summarizeCatchUp','classifyChange','preview'],
+  'owner:draft': ['createItem','updateItem','deleteItem','restoreItem','mergeItem','uploadMedia','generateItem','draftNote','summarizeChangelog','summarizeCatchUp','classifyChange','preview'],
   'owner:publish': ['publishItem','withdrawItem','pinItem','putSyndication','refreshItem','deleteMedia','runQuoteRefresh'],
   // The editorial queue (quote-refresh-plan §9.5): an agent works it without owner:manage. editorialAction's notice and withdraw
   // also need draft/publish (editorialActionScopes); with no action in the body only owner:editorial is asked.

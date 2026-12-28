@@ -62,10 +62,11 @@ import { mentionFetchFor } from "./mentions/http.ts";
 import { drainOutbound, enqueueForVersion } from "./mentions/send.ts";
 import { checkForkTarget, resolveForkSource } from "./fork.ts";
 import { flattenFork } from "./fork-flatten.ts";
+import { mergeIntoWorkingCopy, refuseMergedInto } from "./merge.ts";
 import { blygItemUrl } from "./importer/util.ts";
 import { siteOrigin } from "./protocol.ts";
 import { learnRemotePage } from "./stub-page.ts";
-import { parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
+import { parseBlygRef, parseForkedFrom, parseStoredFork, parseStoredStub, parseStubOf } from "./stub.ts";
 import { unrequestedOutputDirectives, type ImpyrtName } from './tk.ts';
 import { realign } from './tk-records.ts';
 import { recordImpyrtSources } from './impyrt-sources.ts';
@@ -73,7 +74,7 @@ import { parseTangles, partBody, rewriteTangles, tangleLabel, type TangleSpan } 
 import { directiveOwnLine, linkInline } from './grammar.ts';
 import { CommentPublishError, withoutComments } from './comments.ts';
 import { runGenerateScope } from "./tk-generate.ts";
-import type { ItemRow, StubOf, SubscriptionRow } from "./types.ts";
+import type { ItemRow, MergedInto, StubOf, SubscriptionRow } from "./types.ts";
 import { CHANGELOG_DISPLAYS } from "./types.ts";
 import { BLOCKING, REBAKED, staleReport, threadFreshness } from "./freshness.ts";
 import { listRefreshRuns, MENTION_CAP_PER_ORIGIN, REFRESH_LIMITS, runQuoteRefresh, type RefreshOutcome, type Republish } from "./quote-refresh.ts";
@@ -820,9 +821,15 @@ const withdrawItemOperation = async (context: OperationContext, input: Operation
   if (!item) return failure('not-found', { error: "not found" });
   if (item.status === "withdrawn") return failure('conflict', { error: "already withdrawn" });
   if (item.status !== "public") return failure('conflict', { error: "not published" });
-  const body = (input.body as { note?: string });
+  const body = (input.body as { note?: string; mergedInto?: MergedInto });
   const note = body.note?.trim() || null;
-  const version = await withdraw(context.env.DB, item, note);
+  // §16.17 rule 2: the endcap may say where the words went only when that version says it took them.
+  const mergedInto = body.mergedInto ? { origin: body.mergedInto.origin, id: body.mergedInto.id, version: body.mergedInto.version } : null;
+  if (mergedInto) {
+    const refused = await refuseMergedInto(context.env.DB, item, mergedInto, siteOrigin(await getSettings(context.env.DB), context.url, normalizeMount(context.env.MOUNT)));
+    if (refused) return failure('invalid-input', { error: refused });
+  }
+  const version = await withdraw(context.env.DB, item, note, mergedInto);
   // §2.3.6: a withdrawn stub re-sends its mention once, from the last real
   // version's references — the endcap has none — so the receiver re-verifies,
   // finds a withdrawn document, and marks the row gone. That is the
@@ -834,6 +841,26 @@ const withdrawItemOperation = async (context: OperationContext, input: Operation
   // one caller allowed to override the test (migration 0011).
   await sendMentionsFor(context, item.id, item.version, { force: true });
   return success({ ok: true, version, revision: item.revision + 1 });
+};
+
+/**
+ * Merge a pinned version into this item's working copy (spec 0.4 §16.17,
+ * src/merge.ts). Nothing is published: the author reviews the merged text, and
+ * the next public publish records the merge on its changelog entry.
+ */
+const mergeItemOperation = async (context: OperationContext, input: OperationInput) => {
+  const item = await observedItem(context, input);
+  if (!item) return failure('not-found', { error: "not found" });
+  const parsed = parseBlygRef((input.body as { source: unknown }).source, "source");
+  if (!parsed.ok) return failure('invalid-input', { error: parsed.reason });
+  const settings = await getSettings(context.env.DB);
+  const origin = siteOrigin(settings, context.url, normalizeMount(context.env.MOUNT));
+  const hidden = await workingCopyHidden(context.env.DB, context.access, item.id);
+  const result = await mergeIntoWorkingCopy(context.env.DB, item, parsed.ref, origin, settings.site_title, mentionFetchFor(context.env), nowIso(), (o, id) => quotedLink(context.env.DB, o, id, origin), hidden);
+  if (!result.ok) return failure(result.status, { error: result.reason });
+  // The answer is the item as this caller may see it, never the raw row the write returned.
+  const shown = (await getItemAs(context.env.DB, item.id, context.access))!;
+  return success(itemResource(shown, await authoredKind(context.env.DB, shown)));
 };
 
 // §16.14 syndication (decision #98): see src/syndication.ts for the rules.
@@ -1362,6 +1389,7 @@ export const itemOperations = {
   editorialAction: editorialActionOperation,
   generateItem: generateItemOperation,
   withdrawItem: withdrawItemOperation,
+  mergeItem: mergeItemOperation,
   pinItem: pinItemOperation,
   getSyndication: getSyndicationOperation,
   putSyndication: putSyndicationOperation,

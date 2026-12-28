@@ -141,6 +141,7 @@ export const zItem = z.object({
         'show',
         'hide'
     ]),
+    mergePending: z.array(zVersionReference),
     unresolvedSources: z.array(z.string()).optional()
 });
 
@@ -453,6 +454,13 @@ export const zReadingEntry = z.object({
         syndication: z.array(zSyndicationEntry).optional()
     }).optional(),
     background: zEntryBackground,
+    mergedInto: z.object({
+        origin: z.string(),
+        id: z.string(),
+        version: z.int().gt(0),
+        sub: z.string(),
+        label: z.string()
+    }).optional(),
     inResponseTo: zInResponseTo.optional(),
     parts: z.array(z.object({
         sub: z.string(),
@@ -647,7 +655,9 @@ export const zVersion = z.object({
     stubCite: zCitation.nullable(),
     noteGenerated: z.boolean(),
     generated: z.array(zGenerationProvenance),
-    changeClass: zChangeClass.nullish()
+    changeClass: zChangeClass.nullish(),
+    mergedFrom: z.array(zVersionReference),
+    mergedInto: zVersionReference.nullable()
 });
 
 export const zPrivateVersion = z.object({
@@ -773,7 +783,8 @@ export const zMention = z.object({
         'transclusion',
         'fork',
         'source',
-        'link'
+        'link',
+        'merge'
     ]).nullable(),
     sourceOrigin: z.string().nullable(),
     sourceId: z.string().nullable(),
@@ -1287,6 +1298,7 @@ export const zGetItemResponse = z.object({
         'show',
         'hide'
     ]),
+    mergePending: z.array(zVersionReference),
     unresolvedSources: z.array(z.string()).optional(),
     pins: z.array(z.object({
         version: z.int().gt(0),
@@ -1469,7 +1481,8 @@ export const zGenerateItemResponse = z.union([
 
 export const zWithdrawItemBody = z.object({
     expectedRevision: z.int().gt(0).lte(9007199254740991),
-    note: z.string().optional()
+    note: z.string().optional(),
+    mergedInto: zVersionReference.and(z.unknown()).optional()
 }).strict();
 
 export const zWithdrawItemPath = z.object({
@@ -1484,6 +1497,20 @@ export const zWithdrawItemResponse = z.object({
     revision: z.int().gt(0).lte(9007199254740991),
     version: z.number()
 });
+
+export const zMergeItemBody = z.object({
+    expectedRevision: z.int().gt(0).lte(9007199254740991),
+    source: zVersionReference.and(z.unknown())
+}).strict();
+
+export const zMergeItemPath = z.object({
+    id: z.string().min(1)
+});
+
+/**
+ * Success
+ */
+export const zMergeItemResponse = zItem;
 
 export const zPinItemBody = z.object({
     expectedRevision: z.int().gt(0).lte(9007199254740991)

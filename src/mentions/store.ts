@@ -329,8 +329,8 @@ export async function pruneFailedInbound(db: D1Database, now: number = Date.now(
 export async function listPublicResponses(db: D1Database, itemId: string): Promise<MentionInRow[]> {
   const rows = await db
     .prepare(
-      // A `link` is a notice and MUST NOT appear in a responses list (§15.5).
-      `SELECT * FROM mentions_in WHERE target_item_id = ? AND status = 'verified' AND hidden = 0 AND relation IS NOT 'link'
+      // `link` and `merge` are notices and MUST NOT appear in a responses list (§15.5, §16.17).
+      `SELECT * FROM mentions_in WHERE target_item_id = ? AND status = 'verified' AND hidden = 0 AND COALESCE(relation, '') NOT IN ('link', 'merge')
        ORDER BY verified_at, first_seen`,
     )
     .bind(itemId)

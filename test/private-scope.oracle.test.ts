@@ -80,6 +80,8 @@ const SOURCE = 'sourcemarkwords', DERIVED = 'derivedmarkwords', LIFECYCLE = 'lif
 // Every operation that names one own item, and how. This list is the
 // oracle's own; the inventory history fails when the contract gains an
 // item-addressed route that is not here.
+// This blyg's own origin as the owner API resolves it (siteOrigin: request origin plus mount), for a merge source.
+const OWN_ORIGIN = `https://example.com${env.MOUNT ?? ''}/`;
 type Call = { method: string; path: (id: string, hopper: string) => string; body?: (revision: number) => unknown };
 const rev = (extra: object = {}) => (revision: number) => ({ ...extra, expectedRevision: revision });
 const ITEM_OPERATIONS: Record<string, Call> = {
@@ -96,6 +98,7 @@ const ITEM_OPERATIONS: Record<string, Call> = {
   generateItem: { method: 'POST', path: id => `/items/${id}/generate`, body: rev({ scope: 0 }) },
   withdrawItem: { method: 'POST', path: id => `/items/${id}/withdraw`, body: rev() },
   pinItem: { method: 'PUT', path: id => `/items/${id}/versions/1/pin`, body: rev() },
+  mergeItem: { method: 'POST', path: id => `/items/${id}/merge`, body: rev({ source: { origin: OWN_ORIGIN, id: 'unknown-source', version: 1 } }) },
   putSyndication: { method: 'PUT', path: id => `/items/${id}/syndication`, body: rev() },
   restoreItem: { method: 'POST', path: id => `/items/${id}/restore`, body: rev({ version: 1 }) },
   deleteItem: { method: 'DELETE', path: id => `/items/${id}`, body: rev() },
@@ -116,8 +119,8 @@ const addressesItem = (path: string) => path.startsWith('/items/{id}') || path.i
 type Resource = 'P' | 'TD' | 'TP' | 'X' | 'D';
 type Fixture = Record<Resource, string> & { hopper: string; cookie: string };
 type Clear = 'provenance patch' | 'unwrap markers' | 'raise source' | 'discard source' | 'regenerate from public' | 'discard changes';
-type MaskedOp = 'empty edit' | 'flag edit' | 'text edit' | 'generate' | 'note draft' | 'classify' | 'publish' | 'refresh' | 'withdraw' | 'pin';
-const MASKED_OPS: MaskedOp[] = ['empty edit', 'flag edit', 'text edit', 'generate', 'note draft', 'classify', 'publish', 'refresh', 'withdraw', 'pin'];
+type MaskedOp = 'empty edit' | 'flag edit' | 'text edit' | 'merge' | 'generate' | 'note draft' | 'classify' | 'publish' | 'refresh' | 'withdraw' | 'pin';
+const MASKED_OPS: MaskedOp[] = ['empty edit', 'flag edit', 'text edit', 'merge', 'generate', 'note draft', 'classify', 'publish', 'refresh', 'withdraw', 'pin'];
 type History =
   | { kind: 'inventory' }
   | { kind: 'hidden'; resource: 'P' | 'TD' }
@@ -746,6 +749,11 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
         'empty edit': async () => restricted('PATCH', `/items/${tp}`, { expectedRevision: await at() }),
         'flag edit': async () => restricted('PATCH', `/items/${tp}`, { responses: 'show', expectedRevision: await at() }),
         'text edit': async () => restricted('PATCH', `/items/${tp}`, { contentMd: 'restricted words', expectedRevision: await at() }),
+        // §16.17: a merge is a text write, so it appends to the version the caller sees.
+        'merge': async () => {
+          await api('PUT', `/items/${fixture.X}/versions/1/pin`, { expectedRevision: await revision(fixture, fixture.X) });
+          return restricted('POST', `/items/${tp}/merge`, { source: { origin: OWN_ORIGIN, id: fixture.X, version: 1 }, expectedRevision: await at() });
+        },
         'generate': async () => restricted('POST', `/items/${tp}/generate`, { scope: 0, expectedRevision: await at() }),
         'note draft': () => viaModel(`/items/${tp}/note-draft`, 'a note'),
         'classify': () => viaModel(`/items/${tp}/classify`, '{"category":"minor","probability":0.9,"reason":"r"}'),
@@ -759,7 +767,7 @@ async function drive(history: History, observe: (checkpoint: string, value: unkn
       observe('masked write', {
         op: history.op, status: answer.status < 500 ? 'answered' : answer.status, leaks: leaks(answer.text, fixture),
         providerSaw: (answer.sent ?? []).some(body => body.includes(DERIVED) || body.includes(SOURCE)),
-        ownerCopy: owner.content_md.includes(DERIVED) ? 'kept' : owner.content_md.includes('restricted words') ? 'replaced' : 'discarded', taint: owner.private_taint,
+        ownerCopy: owner.content_md.includes(DERIVED) ? 'kept' : owner.content_md.includes('restricted words') ? 'replaced' : owner.content_md.includes('x public words') ? 'merged' : 'discarded', taint: owner.private_taint,
       });
       return;
     }
@@ -914,8 +922,9 @@ function model(history: History): Expected {
       break;
     case 'masked write': {
       // Refresh is a thread's, so on this fragment it refuses whatever the view; the copy stays.
-      const replaced = history.op === 'text edit', discarded = history.op === 'publish';
-      at('masked write', { op: history.op, status: 'answered', leaks: [], providerSaw: false, ownerCopy: replaced ? 'replaced' : discarded ? 'discarded' : 'kept', taint: replaced || discarded ? 0 : 1 });
+      // A merge replaces the copy as a text edit does, with the public version and the merged text.
+      const replaced = history.op === 'text edit', merged = history.op === 'merge', discarded = history.op === 'publish';
+      at('masked write', { op: history.op, status: 'answered', leaks: [], providerSaw: false, ownerCopy: replaced ? 'replaced' : merged ? 'merged' : discarded ? 'discarded' : 'kept', taint: replaced || merged || discarded ? 0 : 1 });
       break;
     }
     case 'search lifecycle': {
@@ -1010,13 +1019,13 @@ oracleProperty({
   calibrations: [{ name: 'a private item answers 200 to getItem', law: 'private scope laws', history: { enumerated: 1 }, corrupt: trace => trace.map((entry, index) => index === 0 ? { ...entry, value: { ...(entry.value as object), same: false } } : entry) }],
 });
 oracleProperty({
-  id: 'private-scope-no-leak', owns: ['src/operation-runner.ts#executeOperation', 'src/private-access.ts', 'src/transclusion.ts#resolveTarget', 'src/read-api.ts#getItemOperation', 'src/read-api.ts#listItemsOperation', 'src/read-api.ts#searchOperation', 'src/read-api.ts#project', 'src/read-api.ts#listHopperMembershipsOperation', 'src/model.ts#publishScoped', 'src/model.ts#publish', 'src/model.ts#publishPrivately', 'src/transclusion.ts#linkEntries', 'src/read-api.ts#getCapabilitiesOperation', 'src/api.ts#updateItemOperation', 'src/api.ts#createItemOperation', 'src/tk-generate.ts#runGenerateScope', 'src/read-api.ts#previewOperation', 'src/read-api.ts#threadPreview', 'src/read-api.ts#previewTangles', 'src/read-api.ts#getHopperOperation', 'src/read-api.ts#getItemSummaryOperation', 'src/read-api.ts#listReadingOperation', 'src/importer/api.ts#setReadingPlacementOperation', 'src/reading-data.ts#hopperEntries', 'src/reading-data.ts#draftHtml', 'src/read-api.ts#getReadingSummaryOperation', 'src/authoring.ts#scopeSummariesWithSources', 'src/tk-generate.ts#privateSource', 'src/transclusion.ts#resolveInternalLinks', 'src/transclusion.ts#previewInternalLinks', 'src/transclusion.ts#previewTransclusions', 'src/mcp.ts', 'src/agentic.ts#writeThread', 'src/api.ts#getAgenticOperation', 'src/api.ts#putAgenticOperation', 'src/api.ts#uploadMediaOperation', 'src/api.ts#deleteMediaOperation', 'src/api.ts#updateSettingsOperation', 'src/api.ts#publishItemOperation', 'src/api.ts#publishAndNotify', 'src/api.ts#publishTangled', 'src/api.ts#generateItemOperation', 'src/read-api.ts#listBrowseOperation'],
+  id: 'private-scope-no-leak', owns: ['src/api.ts#mergeItemOperation', 'src/operation-runner.ts#executeOperation', 'src/private-access.ts', 'src/transclusion.ts#resolveTarget', 'src/read-api.ts#getItemOperation', 'src/read-api.ts#listItemsOperation', 'src/read-api.ts#searchOperation', 'src/read-api.ts#project', 'src/read-api.ts#listHopperMembershipsOperation', 'src/model.ts#publishScoped', 'src/model.ts#publish', 'src/model.ts#publishPrivately', 'src/transclusion.ts#linkEntries', 'src/read-api.ts#getCapabilitiesOperation', 'src/api.ts#updateItemOperation', 'src/api.ts#createItemOperation', 'src/tk-generate.ts#runGenerateScope', 'src/read-api.ts#previewOperation', 'src/read-api.ts#threadPreview', 'src/read-api.ts#previewTangles', 'src/read-api.ts#getHopperOperation', 'src/read-api.ts#getItemSummaryOperation', 'src/read-api.ts#listReadingOperation', 'src/importer/api.ts#setReadingPlacementOperation', 'src/reading-data.ts#hopperEntries', 'src/reading-data.ts#draftHtml', 'src/read-api.ts#getReadingSummaryOperation', 'src/authoring.ts#scopeSummariesWithSources', 'src/tk-generate.ts#privateSource', 'src/transclusion.ts#resolveInternalLinks', 'src/transclusion.ts#previewInternalLinks', 'src/transclusion.ts#previewTransclusions', 'src/mcp.ts', 'src/agentic.ts#writeThread', 'src/api.ts#getAgenticOperation', 'src/api.ts#putAgenticOperation', 'src/api.ts#uploadMediaOperation', 'src/api.ts#deleteMediaOperation', 'src/api.ts#updateSettingsOperation', 'src/api.ts#publishItemOperation', 'src/api.ts#publishAndNotify', 'src/api.ts#publishTangled', 'src/api.ts#generateItemOperation', 'src/read-api.ts#listBrowseOperation'],
   law: { statement: 'For every response to a restricted caller, no hidden item\'s id or text and no hidden working copy\'s text appears, and no list or count includes a hidden item; a public item with a hidden working copy stays visible as its latest public version. A caller who sees private sees drafts, private and tainted items in every list.', authority: AUTHORITY, limits: LIMITS },
   histories: leakHistories, label: describe, model, driver, check,
   calibrations: [{ name: 'a tainted draft listed for a restricted token', law: 'private scope laws', history: { enumerated: 4 }, corrupt: trace => trace.map((entry, index) => index === 0 ? { ...entry, value: { ...(entry.value as object), named: ['D', 'TD', 'TP', 'X'] } } : entry) }],
 });
 oracleProperty({
-  id: 'private-scope-taint', owns: ['src/operation-runner.ts#executeOperation', 'src/private-access.ts', 'src/transclusion.ts#resolveTarget', 'src/read-api.ts#getItemOperation', 'src/read-api.ts#listItemsOperation', 'src/read-api.ts#searchOperation', 'src/read-api.ts#project', 'src/read-api.ts#listHopperMembershipsOperation', 'src/model.ts#publishScoped', 'src/model.ts#publish', 'src/model.ts#publishPrivately', 'src/transclusion.ts#linkEntries', 'src/read-api.ts#getCapabilitiesOperation', 'src/api.ts#updateItemOperation', 'src/api.ts#createItemOperation', 'src/tk-generate.ts#runGenerateScope', 'src/read-api.ts#previewOperation', 'src/read-api.ts#threadPreview', 'src/read-api.ts#previewTangles', 'src/read-api.ts#getHopperOperation', 'src/read-api.ts#getItemSummaryOperation', 'src/read-api.ts#listReadingOperation', 'src/importer/api.ts#setReadingPlacementOperation', 'src/reading-data.ts#hopperEntries', 'src/reading-data.ts#draftHtml', 'src/read-api.ts#getReadingSummaryOperation', 'src/authoring.ts#scopeSummariesWithSources', 'src/tk-generate.ts#privateSource', 'src/transclusion.ts#resolveInternalLinks', 'src/transclusion.ts#previewInternalLinks', 'src/transclusion.ts#previewTransclusions', 'src/mcp.ts', 'src/agentic.ts#writeThread', 'src/api.ts#getAgenticOperation', 'src/api.ts#putAgenticOperation', 'src/api.ts#uploadMediaOperation', 'src/api.ts#deleteMediaOperation', 'src/api.ts#updateSettingsOperation', 'src/api.ts#publishItemOperation', 'src/api.ts#publishAndNotify', 'src/api.ts#publishTangled', 'src/api.ts#generateItemOperation', 'src/read-api.ts#listBrowseOperation'],
+  id: 'private-scope-taint', owns: ['src/api.ts#mergeItemOperation', 'src/operation-runner.ts#executeOperation', 'src/private-access.ts', 'src/transclusion.ts#resolveTarget', 'src/read-api.ts#getItemOperation', 'src/read-api.ts#listItemsOperation', 'src/read-api.ts#searchOperation', 'src/read-api.ts#project', 'src/read-api.ts#listHopperMembershipsOperation', 'src/model.ts#publishScoped', 'src/model.ts#publish', 'src/model.ts#publishPrivately', 'src/transclusion.ts#linkEntries', 'src/read-api.ts#getCapabilitiesOperation', 'src/api.ts#updateItemOperation', 'src/api.ts#createItemOperation', 'src/tk-generate.ts#runGenerateScope', 'src/read-api.ts#previewOperation', 'src/read-api.ts#threadPreview', 'src/read-api.ts#previewTangles', 'src/read-api.ts#getHopperOperation', 'src/read-api.ts#getItemSummaryOperation', 'src/read-api.ts#listReadingOperation', 'src/importer/api.ts#setReadingPlacementOperation', 'src/reading-data.ts#hopperEntries', 'src/reading-data.ts#draftHtml', 'src/read-api.ts#getReadingSummaryOperation', 'src/authoring.ts#scopeSummariesWithSources', 'src/tk-generate.ts#privateSource', 'src/transclusion.ts#resolveInternalLinks', 'src/transclusion.ts#previewInternalLinks', 'src/transclusion.ts#previewTransclusions', 'src/mcp.ts', 'src/agentic.ts#writeThread', 'src/api.ts#getAgenticOperation', 'src/api.ts#putAgenticOperation', 'src/api.ts#uploadMediaOperation', 'src/api.ts#deleteMediaOperation', 'src/api.ts#updateSettingsOperation', 'src/api.ts#publishItemOperation', 'src/api.ts#publishAndNotify', 'src/api.ts#publishTangled', 'src/api.ts#generateItemOperation', 'src/read-api.ts#listBrowseOperation'],
   law: { statement: 'For every working copy, no client body, hand edit of the TK markers, raise or discard of the source, or regeneration from public sources clears the private-taint mark; discarding the working copy removes it; client-supplied provenance naming a private item is answered as one naming an unknown id.', authority: AUTHORITY, limits: LIMITS },
   histories: taintHistories, label: describe, model, driver, check,
   calibrations: [{ name: 'unwrapping the markers publishes publicly', law: 'private scope laws', history: { enumerated: 2 }, corrupt: trace => trace.map(entry => entry.checkpoint === 'taint' ? { ...entry, value: { ...(entry.value as object), publishRefused: false } } : entry) }],

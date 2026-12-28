@@ -560,7 +560,7 @@ function MentionRow({ mention }: { mention: Mention }) {
       ref={element}
       className={`mention-row ${mention.hidden ? 'hidden-row' : ''} ${gone ? 'gone' : ''}`}
     >
-      <span className="rel">{mention.relation === 'link' ? 'linked' : mention.relation || 'mention'}</span> ·{' '}
+      <span className="rel">{mention.relation === 'link' ? 'linked' : mention.relation === 'merge' ? 'merged in' : mention.relation || 'mention'}</span> ·{' '}
       <a
         className="who"
         href={mention.sourcePage || mention.source}
@@ -763,10 +763,12 @@ function MentionGroup({ row: { group, item }, defaultShowing }: {
   const mode = item?.responses ?? 'default';
   const showing = mode === 'show' || mode === 'default' && defaultShowing;
   const visible = showing ? group.visible : 0;
-  // A link is a notice (spec 0.4 §15.5): another blyg says it linked here.
-  // It is never one of the page's responses, so it is listed apart.
-  const responses = receipts.data.filter(mention => mention.relation !== 'link');
-  const notices = receipts.data.filter(mention => mention.relation === 'link');
+  // Links and merges are notices (spec 0.4 §15.5, §16.17): another blyg says it
+  // linked here, or took in words from here. Never one of the page's responses,
+  // so they are listed apart.
+  const isNotice = (relation: string | null) => relation === 'link' || relation === 'merge';
+  const responses = receipts.data.filter(mention => !isNotice(mention.relation));
+  const notices = receipts.data.filter(mention => isNotice(mention.relation));
   return (
     <section className="card mention-group">
       <h3 className="card-h">
