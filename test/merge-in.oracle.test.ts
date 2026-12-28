@@ -16,7 +16,8 @@
  * History grammar: merge a version of S (usually pinned, sometimes not), merge a
  * version of R, merge T into itself, publish T, restore T's current version,
  * publish S, pin S, withdraw S with no pointer or a pointer to any version of T
- * (one past the last included), to R, or to S itself, withdraw T. Up to twelve
+ * (one past the last included), to T's id at another blyg, or to S itself,
+ * withdraw T. T's v1 is pinned at the start. Up to twelve
  * actions.
  * Driver: the real Worker and D1 through SELF with the owner cookie. A merge of
  * R calls mergeIntoWorkingCopy, the module the route calls, with R's origin
@@ -60,10 +61,9 @@ const STATUS = { conflict: 409, 'invalid-input': 400 } as Record<string, number>
 
 async function driver({ actions }: Plan, observe: (checkpoint: string, value: unknown) => void) {
   const cookie = await login();
-  const s = await createAndPublish(cookie, 'source words 0');
-  const t = await createAndPublish(cookie, 'target words');
   const state = initial();
   const revision = async (id: string) => (await apiJson(cookie, 'GET', `/blyg/api/items/${id}`)).json.revision as number;
+  let s = '', t = '';
   // A reference as the labels the model uses: S or R and the version, or "?" for anything else.
   const labelOf = (r: { origin?: string; id?: string; version?: number }) => (r.origin === OURS && r.id === s ? `S${r.version}` : r.origin === THEIRS && r.id === REMOTE_ID ? `R${r.version}` : '?');
   const versionOf = (r: { origin?: string; id?: string; version?: number }, id: string) => (r.origin === OURS && r.id === id ? r.version! : -1);
@@ -87,6 +87,11 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
     };
   }
   try {
+    s = await createAndPublish(cookie, 'source words 0');
+    t = await createAndPublish(cookie, 'target words');
+    // T's v1 is pinned, so a self-merge is refused for being one, not for an unpinned version.
+    const pin = await apiJson(cookie, 'PUT', `/blyg/api/items/${t}/versions/1/pin`, { expectedRevision: await revision(t) });
+    if (pin.status !== 200) throw new Error(`pin failed: ${pin.status}`);
     observe('merge state', await snapshot(null));
     for (const action of actions) {
       let res: { status: number };
@@ -109,7 +114,7 @@ async function driver({ actions }: Plan, observe: (checkpoint: string, value: un
         case 'pinS': res = await apiJson(cookie, 'PUT', `/blyg/api/items/${s}/versions/${action.version}/pin`, { expectedRevision: await revision(s) }); break;
         case 'withdrawS': {
           const p = action.pointer;
-          const into = !p ? undefined : p.to === 'T' ? { origin: OURS, id: t, version: p.version } : p.to === 'foreign' ? { origin: THEIRS, id: REMOTE_ID, version: 1 } : { origin: OURS, id: s, version: 1 };
+          const into = !p ? undefined : p.to === 'T' ? { origin: OURS, id: t, version: p.version } : p.to === 'foreign' ? { origin: THEIRS, id: t, version: p.version } : { origin: OURS, id: s, version: 1 };
           res = await apiJson(cookie, 'POST', `/blyg/api/items/${s}/withdraw`, { expectedRevision: await revision(s), ...(into ? { mergedInto: into } : {}) });
           break;
         }
@@ -197,6 +202,9 @@ const constructed = [
   // pin, merge, publish T, publish T again, withdraw S → T v2.
   { name: 'a later publish keeps the entry', enters: ['merge pending', 'merge recorded', 'later publish keeps entry', 'pointer accepted'],
     build: () => ({ instructions: [I(5), I(0), I(1), I(1), I(5, 0, 1)] }) },
+  // pin, merge, publish T (v2 names S1), then a pointer to T v2 at another blyg.
+  { name: 'a pointer to another blyg', enters: ['merge recorded', 'pointer refused foreign'],
+    build: () => ({ instructions: [I(5), I(0), I(1), I(5, 0, 3)] }) },
   // R2 (unpinned) refused, R1, pin S1, merge S1, publish S, pin S2, merge S2 (replaces S1), merge R3 (replaces R1), publish T.
   { name: 'remote and repeated merges', enters: ['remote merge refused unpinned', 'merge pending', 'merge replaced by a later version', 'merge recorded', 'remote merge recorded'],
     build: () => ({ instructions: [I(3, 1), I(3, 0), I(5), I(0), I(2), I(5), I(0, 1), I(3, 2), I(1)] }) },

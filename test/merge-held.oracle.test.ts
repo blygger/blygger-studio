@@ -11,7 +11,7 @@
  * Model: one subscription to a stranger's blyg holding two items, S and T.
  * Each pass the stranger republishes both, S as a live item, a live item that
  * also carries `merged_into` (ignored), or an endcap whose `merged_into` names
- * T, another id, another blyg, nothing, or is malformed; and T as live and
+ * T, another id, another blyg, nothing, or is malformed (a string or zero version); and T as live and
  * naming S in its changelog (spelled exactly or loosely), live and naming S at
  * another origin, live and silent, or withdrawn.
  * Driver: the real importer, reconcileIndex over a fixture origin serving the
@@ -19,25 +19,25 @@
  * readingEntries, the function the reading routes call, for S.
  * Refinement: after every pass, S's stored `merged_into` and the reading
  * entry's `mergedInto`.
- * Limits: one subscription, two items, fragments; no feed pass (the index is
+ * Limits: up to six passes; one subscription, two items, fragments; no feed pass (the index is
  * the reconciliation surface, §13).
  */
 import { env } from 'cloudflare:test';
 import fc from 'fast-check';
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import { reconcileIndex } from '../src/importer/poll.ts';
-import { getImportedItem, getSubscription } from '../src/importer/store.ts';
+import { deleteSubscription, getImportedItem, getSubscription } from '../src/importer/store.ts';
 import { readingEntries } from '../src/reading-data.ts';
 import { BACKGROUND_RULES } from '../src/background.ts';
 import { parseMergedInto } from '../src/merge-refs.ts';
 import type { FetchLike } from '../src/importer/http.ts';
 
 const ELSEWHERE = 'https://elsewhere.example/blyg/';
-const S_STATES = ['live', 'live-with-pointer', 'endcap-to-T', 'endcap-to-T-loose', 'endcap-to-other-id', 'endcap-to-other-blyg', 'endcap-bare', 'endcap-malformed'] as const;
+const S_STATES = ['live', 'live-with-pointer', 'endcap-to-T', 'endcap-to-T-loose', 'endcap-to-other-id', 'endcap-to-other-blyg', 'endcap-bare', 'endcap-malformed', 'endcap-zero-version'] as const;
 const T_STATES = ['names-S', 'names-S-loose', 'names-S-elsewhere', 'silent', 'withdrawn'] as const;
 type Pass = { s: typeof S_STATES[number]; t: typeof T_STATES[number] };
 type Plan = { passes: Pass[] };
-const plans = fc.record({ passes: fc.array(fc.record({ s: fc.constantFrom(...S_STATES), t: fc.constantFrom(...T_STATES) }), { minLength: 1, maxLength: 5 }) });
+const plans = fc.record({ passes: fc.array(fc.record({ s: fc.constantFrom(...S_STATES), t: fc.constantFrom(...T_STATES) }), { minLength: 1, maxLength: 6 }) });
 
 /** What §16.17 owes after each pass: the stored pointer (as T's version, or a label), and what Reading shows. */
 function reference({ passes }: Plan): Observation[] {
@@ -61,7 +61,7 @@ function documents(pass: Pass, version: number, { THEIRS, LOOSE }: ReturnType<ty
   const pointer = {
     'endcap-to-T': { origin: THEIRS, id: 't', version }, 'endcap-to-T-loose': { origin: LOOSE, id: 't', version },
     'endcap-to-other-id': { origin: THEIRS, id: 'other', version }, 'endcap-to-other-blyg': { origin: ELSEWHERE, id: 't', version },
-    'endcap-malformed': { origin: THEIRS, id: 't', version: 'one' }, 'live-with-pointer': { origin: THEIRS, id: 't', version },
+    'endcap-malformed': { origin: THEIRS, id: 't', version: 'one' }, 'endcap-zero-version': { origin: THEIRS, id: 't', version: 0 }, 'live-with-pointer': { origin: THEIRS, id: 't', version },
   } as Record<string, unknown>;
   const s = pass.s.startsWith('live')
     ? { ...live('s', `s words ${version}`), changelog: log(), ...(pointer[pass.s] ? { merged_into: pointer[pass.s] } : {}) }
@@ -71,8 +71,18 @@ function documents(pass: Pass, version: number, { THEIRS, LOOSE }: ReturnType<ty
   return { s, t };
 }
 
+// Histories replay in one database, so each run names its own subscription and clears any earlier one of that name.
+let runs = 0;
 async function driver({ passes }: Plan, observe: (checkpoint: string, value: unknown) => void) {
-  const sub = `held-${crypto.randomUUID()}`, origins = blyg(`friend-${sub.slice(5, 13)}`), { THEIRS } = origins;
+  const sub = `held-${++runs}`, origins = blyg(`friend-${runs}`);
+  try {
+    await run(sub, origins, passes, observe);
+  } catch (error) { observe('held operation error', error instanceof Error ? error.message : String(error)); }
+}
+
+async function run(sub: string, origins: ReturnType<typeof blyg>, passes: Pass[], observe: (checkpoint: string, value: unknown) => void) {
+  const { THEIRS } = origins;
+  await deleteSubscription(env.DB, sub);
   await env.DB.prepare("INSERT INTO subscriptions (id, kind, origin, feed_url, title, created) VALUES (?, 'blyg', ?, ?, 'Friend', '2026-12-01T00:00:00Z')").bind(sub, THEIRS, `${THEIRS}feed.xml`).run();
   for (const [i, pass] of passes.entries()) {
     const version = i + 1, docs = documents(pass, version, origins);
@@ -115,8 +125,8 @@ const constructed = [
     build: () => ({ passes: [{ s: 'endcap-to-T', t: 'names-S' }, { s: 'endcap-to-T', t: 'withdrawn' }, { s: 'endcap-to-T', t: 'names-S' }, { s: 'live', t: 'names-S' }] as Pass[] }) },
   { name: 'loose spellings of one origin', enters: ['source endcap-to-T-loose', 'target names-S-loose', 'pointer shown'],
     build: () => ({ passes: [{ s: 'endcap-to-T-loose', t: 'names-S' }, { s: 'endcap-to-T', t: 'names-S-loose' }] as Pass[] }) },
-  { name: 'every statement that does not agree', enters: ['source live-with-pointer', 'source endcap-to-other-id', 'source endcap-to-other-blyg', 'source endcap-bare', 'source endcap-malformed'],
-    build: () => ({ passes: [{ s: 'live-with-pointer', t: 'names-S' }, { s: 'endcap-to-other-id', t: 'names-S' }, { s: 'endcap-to-other-blyg', t: 'names-S' }, { s: 'endcap-bare', t: 'names-S' }, { s: 'endcap-malformed', t: 'names-S' }] as Pass[] }) },
+  { name: 'every statement that does not agree', enters: ['source live-with-pointer', 'source endcap-to-other-id', 'source endcap-to-other-blyg', 'source endcap-bare', 'source endcap-malformed', 'source endcap-zero-version'],
+    build: () => ({ passes: [{ s: 'live-with-pointer', t: 'names-S' }, { s: 'endcap-to-other-id', t: 'names-S' }, { s: 'endcap-to-other-blyg', t: 'names-S' }, { s: 'endcap-bare', t: 'names-S' }, { s: 'endcap-malformed', t: 'names-S' }, { s: 'endcap-zero-version', t: 'names-S' }] as Pass[] }) },
   { name: 'an agreeing pointer against a silent or elsewhere target', enters: ['source endcap-to-T', 'target names-S-elsewhere', 'target silent'],
     build: () => ({ passes: [{ s: 'endcap-to-T', t: 'names-S-elsewhere' }, { s: 'endcap-to-T', t: 'silent' }] as Pass[] }) },
 ];

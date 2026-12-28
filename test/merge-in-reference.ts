@@ -12,7 +12,7 @@
 //   that names S; any later publish of S drops the pointer;
 // - the pointer is shown iff S is withdrawn with it and T is public.
 export type Op = 'merge' | 'mergeRemote' | 'mergeSelf' | 'publishT' | 'restoreT' | 'publishS' | 'pinS' | 'withdrawS' | 'withdrawT';
-export type Pointer = { to: 'T'; version: number } | { to: 'foreign' } | { to: 'self' };
+export type Pointer = { to: 'T'; version: number } | { to: 'foreign'; version: number } | { to: 'self' };
 export type Action = { op: Op; version?: number; pointer?: Pointer | null };
 type Ref = { src: 'S' | 'R'; version: number };
 export type Model = {
@@ -112,9 +112,9 @@ export function resolveInstructions({ instructions }: { instructions: Instructio
     } else if (op === 'mergeRemote') action = { op, version: (token.version % REMOTE_VERSIONS) + 1 };
     else if (op === 'pinS') action = { op, version: unpinned[token.version % unpinned.length] };
     else if (op === 'withdrawS') {
-      // None, a version of T (one past the last is missing), another blyg's item, or S itself.
+      // None, a version of T (one past the last is missing), T's id and a version of it at another blyg, or S itself.
       const kind = token.pointer % 5;
-      action = { op, pointer: kind === 0 ? null : kind === 3 ? { to: 'foreign' } : kind === 4 ? { to: 'self' } : { to: 'T', version: (token.pointer % (m.t.length + 1)) + 1 } };
+      action = { op, pointer: kind === 0 ? null : kind === 3 ? { to: 'foreign', version: (token.pointer % m.t.length) + 1 } : kind === 4 ? { to: 'self' } : { to: 'T', version: (token.pointer % (m.t.length + 1)) + 1 } };
     } else action = { op };
     actions.push(action);
     step(m, action);

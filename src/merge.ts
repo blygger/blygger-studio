@@ -69,13 +69,14 @@ export async function mergeIntoWorkingCopy(
  * The §16.17 rule 2 check before a withdrawal says where the item went: the
  * named version is one of ours, it exists, and its changelog entry's
  * `merged_from` names this item. Null when the pointer may be written, else
- * the reason it may not. Only our own items for now: a version at another
+ * the reason it may not. Naming the item itself needs no check of its own:
+ * no version of an item names that item, since a self-merge is refused. Only
+ * our own items for now: a version at another
  * origin would need its document fetched, and the studio offers the pointer
  * only after its own publish.
  */
 export async function refuseMergedInto(db: D1Database, item: ItemRow, into: MergedInto, ourOrigin: string): Promise<string | null> {
   if (into.origin !== ourOrigin) return "merged into must name an item on this blyg";
-  if (into.id === item.id) return "an item cannot be merged into itself";
   const row = await db
     .prepare("SELECT v.merged_from_json AS merged_from_json, v.kind AS kind FROM versions v WHERE v.item_id = ? AND v.version = ?")
     .bind(into.id, into.version)
