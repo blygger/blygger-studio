@@ -5,6 +5,7 @@
 // fixture stubs, not a real HTTP layer. platformFetch below is the
 // production implementation; tests inject their own FetchLike.
 
+import { decodeBody, readBounded } from "../charset.ts";
 import { checkDestination, privateFetchAllowed } from "../outbound-policy.ts";
 import type { Env } from "../types.ts";
 import { GENERATOR } from "../types.ts";
@@ -51,17 +52,9 @@ function importerFetch(allowPrivate: boolean): FetchLike {
       return { ok: res.ok, status: res.status, url: current, headers: res.headers,
         text: async () => {
           if (!res.body) return '';
-          const reader = res.body.getReader(), decoder = new TextDecoder();
-          let bytes = 0, text = '';
-          try {
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) return text + decoder.decode();
-              bytes += value.byteLength;
-              if (bytes > IMPORT_MAX_BYTES) { await reader.cancel(); throw new Error('import body exceeds 4 MiB'); }
-              text += decoder.decode(value, { stream: true });
-            }
-          } finally { reader.releaseLock(); }
+          const bytes = await readBounded(res.body, IMPORT_MAX_BYTES);
+          if (!bytes) throw new Error('import body exceeds 4 MiB');
+          return decodeBody(bytes, res.headers.get('content-type'));
         },
       };
     }
