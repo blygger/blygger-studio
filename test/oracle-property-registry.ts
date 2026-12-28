@@ -180,6 +180,7 @@ export const workerOracleProperties = [
 ] as const;
 
 export const studioOracleProperties = [
+  "merge-contract",
   "impyrt-grammar",
   "upload-plan",
   "mutant-project-type-validity",
