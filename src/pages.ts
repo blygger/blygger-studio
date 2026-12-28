@@ -18,7 +18,7 @@ import { displayStubUrl } from "./stub-page.ts";
 import { linkLabel } from "./link-label.ts";
 import { excerptFromHtml, plainTextFromHtml } from "./markdown.ts";
 import { clampText, leadingHeading, stripTransclusionQuotes } from "./preview.ts";
-import { authoredKind, getMedia, itemShowsResponses, listVersionMedia, publishedVersion } from "./model.ts";
+import { authoredKind, getMedia, itemShowsResponses, listArchive, listVersionMedia, publishedVersion } from "./model.ts";
 import type { ItemRow, MediaRow, Settings, SubscriptionRow, Transclusion, VersionRow } from "./types.ts";
 import { loadFeedData, sourceKey, type FeedCardData, type FeedProvenance, type FeedItem } from "./public-feed.ts";
 import { WEBMENTION_PATH } from "./types.ts";
@@ -2258,23 +2258,22 @@ ${noteHtml}
   });
 }
 
-export async function archivePage(db: D1Database, settings: Settings, items: ItemRow[], mount: string, origin: string): Promise<string> {
+export async function archivePage(db: D1Database, settings: Settings, mount: string, origin: string): Promise<string> {
   const tz = settings.timezone;
   const rows: string[] = [];
-  for (const item of items) {
+  for (const { item, latest, kind } of await listArchive(db)) {
     // A withdrawn row is a link like any other: the endcap page is a real,
     // permanent URL (§2.8) and is where a reader learns which versions stay
     // citable. Its authored kind picks the route — `kind` is 'withdrawn' by
     // then, so it cannot say whether this was a fragment or a thread.
     if (item.kind === "withdrawn") {
-      const href = `${mount}/${(await authoredKind(db, item)) === "thread" ? "t" : "f"}/${item.id}/`;
+      const href = `${mount}/${kind === "thread" ? "t" : "f"}/${item.id}/`;
       rows.push(
         `<li class="withdrawn"><span class="row-main"><a href="${href}">withdrawn</a></span><span class="meta">${formatDate(item.updated, tz)}</span></li>`,
       );
       continue;
     }
     const isThread = item.kind === "thread";
-    const latest = await publishedVersion(db, item);
     // The archive was the fourth surface that names an item and the one #46
     // did not reach, so a titled item listed as "On Protocols Protocols are
     // the thin layer where…" — the heading, then the heading again as the
