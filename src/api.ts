@@ -855,9 +855,12 @@ const mergeItemOperation = async (context: OperationContext, input: OperationInp
   if (!parsed.ok) return failure('invalid-input', { error: parsed.reason.replace("forked_from", "source") });
   const settings = await getSettings(context.env.DB);
   const origin = siteOrigin(settings, context.url, normalizeMount(context.env.MOUNT));
-  const result = await mergeIntoWorkingCopy(context.env.DB, item, parsed.ref, origin, settings.site_title, mentionFetchFor(context.env), nowIso(), (o, id) => quotedLink(context.env.DB, o, id, origin));
+  const hidden = await workingCopyHidden(context.env.DB, context.access, item.id);
+  const result = await mergeIntoWorkingCopy(context.env.DB, item, parsed.ref, origin, settings.site_title, mentionFetchFor(context.env), nowIso(), (o, id) => quotedLink(context.env.DB, o, id, origin), hidden);
   if (!result.ok) return failure(result.status, { error: result.reason });
-  return success(itemResource(result.item, await authoredKind(context.env.DB, result.item)));
+  // The answer is the item as this caller may see it, never the raw row the write returned.
+  const shown = (await getItemAs(context.env.DB, item.id, context.access))!;
+  return success(itemResource(shown, await authoredKind(context.env.DB, shown)));
 };
 
 // §16.14 syndication (decision #98): see src/syndication.ts for the rules.

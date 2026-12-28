@@ -45,6 +45,7 @@ export async function mergeIntoWorkingCopy(
   fetchFn: FetchLike,
   now: string,
   link: (origin: string, id: string) => Promise<string>,
+  replacesHidden = false,
 ): Promise<MergeResult> {
   if (target.status === "withdrawn") return { ok: false, status: "conflict", reason: "a withdrawn item cannot absorb another: republish it first" };
   if (source.origin === ourOrigin && source.id === target.id) return { ok: false, status: "invalid-input", reason: "an item cannot be merged into itself" };
@@ -58,7 +59,10 @@ export async function mergeIntoWorkingCopy(
     : { origin: source.origin, id: source.id, version: source.version, cited: resolved.source.cite };
   const pending = [...parseMergedFrom(target.merge_pending_json).filter((m) => !(m.origin === entry.origin && m.id === entry.id)), entry];
   const updated = await db
-    .prepare("UPDATE items SET content_md = ?, merge_pending_json = ?, dirty = 1, updated = ?, revision = revision + 1 WHERE id = ? AND revision = ? RETURNING *")
+    // A caller who could not see a hidden working copy merged into the public version it sees, so
+    // the copy it replaces takes its mark and provenance with it, as a text edit's does (Venkat,
+    // session 86). `target` is then that caller's masked row, so its pending list was already none.
+    .prepare(`UPDATE items SET content_md = ?, merge_pending_json = ?, dirty = 1, updated = ?, revision = revision + 1${replacesHidden ? ", private_taint = 0, tk_provenance_json = NULL, tk_records_json = NULL" : ""} WHERE id = ? AND revision = ? RETURNING *`)
     .bind(contentMd, JSON.stringify(pending), now, target.id, target.revision)
     .first<ItemRow>();
   if (!updated) throw new ItemRevisionConflict(target.id, target.revision);

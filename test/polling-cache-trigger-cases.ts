@@ -40,6 +40,11 @@ export const triggerFields = [
   // A clear's tombstone alone (0026) is a Reading change: it decides whether a later read applies.
   { family: 9, field: 'unread_at', value: 'later', domains: ['marks'] },
   ...['subscription_id','remote_id','kind','page'].map(field => ({ family: 5, field, value: field === 'kind' ? 'thread' : 'changed', domains: ['reading','feed'] })),
+  // 0076 (§16.17): a pending merge is working copy; what a version merged, or where its
+  // withdrawn item went, is public and in Reading; a held item's merged_into is Reading's.
+  { family: 0, field: 'merge_pending_json', value: '[]', domains: ['items'] },
+  ...['merged_from_json','merged_into_json'].map(field => ({ family: 1, field, value: '[]', domains: ['items','reading','feed'] })),
+  { family: 5, field: 'merged_into_json', value: '{}', domains: ['reading'] },
   // Every column of a listed, public inbound row is on both lists' side of the guard.
   ...['source','target','target_item_id','relation','source_origin','source_id','source_kind','source_page','source_author_json','first_seen','last_seen','verified_at','error','id'].map(field => ({ family: 10, field, value: 'changed', domains: ['mentions','responses'] })),
   ...['source_version','attempts'].map(field => ({ family: 10, field, value: 7, domains: ['mentions','responses'] })),
