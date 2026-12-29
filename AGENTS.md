@@ -711,7 +711,7 @@ Deferred when the session wrapped, not blocked on anything.
   client already emits a fixed `f/{id}/`·`t/{id}/`; add the assertion so slug work
   (studio#19) cannot break it, and if slugs ever ship, a renamed slug keeps a redirect.
 
-- [x] **Merge-in** — **built 0.87.0 (session 109)**; see Status. Still open: the gate (the four parts in spec §16.17), and offering the pointer from the source's own withdraw sheet later, which needs a reverse lookup the API does not have yet.
+- [x] **Merge-in** — **built 0.87.0 (session 109)**; see Status. The gate passed live on 2026-12-29 (session 109). Still open: offering the pointer from the source's own withdraw sheet later, which needs a reverse lookup the API does not have yet.
 - [ ] **Reset the owner password in settings.** **Design is fixed (decision #31), build with
   or after tokens:** a reset rotates the root secret and invalidates sessions; tokens are
   independent and survive, and the reset flow MUST list them and offer revoke-all, because
