@@ -2,7 +2,7 @@
 // small card, and the owner's switch that drops the avatar from item previews.
 import { SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { apiJson, BASE, createAndPublish, getPublic, login } from "./helpers.ts";
+import { apiJson, BASE, createAndPublish, getPublic, login, testItemRevision } from "./helpers.ts";
 
 const meta = (html: string, attr: string, name: string) => new RegExp(`<meta ${attr}="${name}" content="([^"]*)">`).exec(html)?.[1];
 
@@ -89,5 +89,67 @@ describe("the public favicon", () => {
     await apiJson(cookie, "PATCH", "/blyg/api/settings", { avatarMediaId: "" });
     const html = await (await getPublic(`/blyg/f/${id}/`)).text();
     expect(html).not.toContain('<link rel="icon"');
+  });
+});
+
+// Session 110: a video post unfurled with the avatar. Its picture is the video's.
+describe("the picture of a video post", () => {
+  const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0, 1, 2, 3]);
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 2, 3]);
+  async function clip(cookie: string, id: string, poster: boolean) {
+    const form = new FormData();
+    form.set("file", new File([MP4], "clip.mp4", { type: "video/mp4" }));
+    if (poster) form.set("poster", new File([JPEG], "poster.jpg", { type: "image/jpeg" }));
+    form.set("itemId", id);
+    form.set("expectedRevision", String(await testItemRevision(id)));
+    form.set("inline", "true");
+    return ((await (await SELF.fetch(`${BASE}/blyg/api/media`, { method: "POST", headers: { cookie }, body: form })).json()) as { url: string }).url;
+  }
+  async function publishWith(cookie: string, body: (id: string) => Promise<string>) {
+    const id = (await apiJson(cookie, "POST", "/blyg/api/items", { contentMd: "draft" })).json.id as string;
+    await apiJson(cookie, "PATCH", `/blyg/api/items/${id}`, { contentMd: await body(id) });
+    expect((await apiJson(cookie, "POST", `/blyg/api/items/${id}/publish`, {})).status).toBe(200);
+    return (await getPublic(`/blyg/f/${id}/`)).text();
+  }
+
+  it("is a clip's poster frame, as a large card, not the avatar", async () => {
+    const cookie = await login();
+    await uploadAvatar(cookie);
+    let url = "";
+    const html = await publishWith(cookie, async (id) => `a clip\n\n![](${(url = await clip(cookie, id, true))})`);
+    expect(new URL(meta(html, "property", "og:image")!).pathname).toBe(new URL(url.replace(/\.p\.mp4$/, ".p.jpg")).pathname);
+    expect(meta(html, "name", "twitter:card")).toBe("summary_large_image");
+  });
+
+  it("is the avatar for a clip stored without a poster", async () => {
+    const cookie = await login();
+    const avatar = await uploadAvatar(cookie);
+    const html = await publishWith(cookie, async (id) => `a clip\n\n![](${await clip(cookie, id, false)})`);
+    expect(new URL(meta(html, "property", "og:image")!).pathname).toBe(avatar);
+  });
+
+  it("is a YouTube video's thumbnail when the link stands alone, as the page shows it", async () => {
+    const cookie = await login();
+    await uploadAvatar(cookie);
+    const html = await publishWith(cookie, async () => "watch this\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42");
+    expect(meta(html, "property", "og:image")).toBe("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+    expect(meta(html, "name", "twitter:card")).toBe("summary_large_image");
+    // A titled link in prose is a link, not a player, so not the picture.
+    const prose = await publishWith(cookie, async () => "see [this talk](https://youtu.be/dQw4w9WgXcQ) for more");
+    expect(meta(prose, "property", "og:image")).not.toContain("ytimg");
+  });
+
+  it("gives way to an image in the post", async () => {
+    const cookie = await login();
+    let pic = "";
+    const html = await publishWith(cookie, async (id) => {
+      const form = new FormData();
+      form.set("file", new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], "pic.png", { type: "image/png" }));
+      form.set("itemId", id);
+      form.set("expectedRevision", String(await testItemRevision(id)));
+      pic = ((await (await SELF.fetch(`${BASE}/blyg/api/media`, { method: "POST", headers: { cookie }, body: form })).json()) as { url: string }).url;
+      return `![a picture](${pic})\n\n![](${await clip(cookie, id, true)})\n\nhttps://youtu.be/dQw4w9WgXcQ`;
+    });
+    expect(new URL(meta(html, "property", "og:image")!).pathname).toBe(new URL(pic).pathname);
   });
 });

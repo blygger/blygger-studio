@@ -137,6 +137,7 @@
 /* The full view leads with its actions (session 87): byline, then the bar on a rule, then the body. */
 .reading-article .article-byline { padding-bottom: 0; }
 .reading-article > .entry-bar { margin: 0 12px; padding-top: 2px; border-bottom: 1px solid var(--rule); }
+.reading-article > .entry-bar.end { border-bottom: 0; border-top: 1px solid var(--rule); padding-bottom: var(--s2); }
 .reading-article .article-main { padding-top: var(--s3); }
 @media (min-width: 900px) { .reading-article > .entry-bar { margin: 0 22px; } .reading-article .article-byline { padding-bottom: 0; } .reading-article .article-main { padding-top: var(--s3); } }
 .tomb { font-size: .78rem; color: var(--alert); margin: 0 0 8px; }

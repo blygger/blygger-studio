@@ -18,6 +18,25 @@ not have its own repo until session 26.
 
 ---
 
+## 0.88.0 — Video posts unfurl with their video; the reader's actions end the full view too
+
+- **A video post's link preview shows the video** (session 110). An item with
+  no image of its own used the blyg's avatar as its `og:image`, so a post
+  carrying a clip unfurled with the author's face. Its preview image is now,
+  in order: the item's first image; else a clip's poster frame (the still
+  picked at upload, served beside the clip with its visibility); else the
+  thumbnail of a YouTube link the page shows as a player (a paragraph that is
+  only the link, the same rule the page script uses); else the avatar, as
+  before. A poster or thumbnail is a large card. The reader's browser still
+  loads nothing from YouTube until play: only an unfurler fetches the
+  thumbnail named in the preview tag.
+- **The full view's action row is at the bottom as well as the top.** Session
+  87 moved it to the top, where a long body no longer pushed it a scroll
+  away; now it also ends the item, for the reader who has just finished it.
+  Both rows act on the same entry.
+
+**Migrations:** none.
+
 ## 0.87.0 — Merge-in
 
 **Merge one item into another** (spec 0.4 §16.17, decision #127). A pinned

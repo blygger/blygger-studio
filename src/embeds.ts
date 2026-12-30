@@ -25,6 +25,7 @@
 // test/inline-scripts.test.ts compiles it.
 
 import { DATA_CARD_JS, DATA_CARD_MODEL_JS } from "./data-cards.ts";
+import { decodeEntities } from "./markdown.ts";
 
 /**
  * `ytParse(href)` → `{ id, start }` or null. Kept as its own string so the
@@ -59,6 +60,50 @@ function ytParse(href) {
   return { id: id, start: ytStart(u.searchParams.get("t") || u.searchParams.get("start")) };
 }
 `;
+
+/**
+ * `ytParse`'s id, for the Worker, which cannot compile the page's string
+ * (session 110: an item's link-preview image). The same rule, line for line;
+ * test/embeds.test.ts checks the two agree on every case it has.
+ */
+export function youtubeId(href: string): string | null {
+  let u: URL;
+  try { u = new URL(href); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  if (u.username || u.password || u.port) return null;
+  const host = u.hostname.toLowerCase();
+  const parts = u.pathname.split("/");
+  if (parts.length === 4 && parts[3] === "") parts.pop();
+  let id: string | null = null;
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    if (parts.length === 2) id = parts[1]!;
+  } else if (host === "youtube.com" || host === "www.youtube.com" || host === "m.youtube.com" || host === "music.youtube.com") {
+    if (parts.length === 2 && parts[1] === "watch") id = u.searchParams.get("v");
+    else if (parts.length === 3 && (parts[1] === "shorts" || parts[1] === "live" || parts[1] === "embed")) id = parts[2]!;
+  }
+  return id && /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+}
+
+/**
+ * The first video the page script will show as a player: a class-free
+ * paragraph holding only one link whose text is its own URL (the facade's
+ * rule below). Its thumbnail is the page's poster, from i.ytimg.com.
+ */
+export function firstYoutubeThumbnail(html: string): string | null {
+  const norm = (s: string) => {
+    s = s.trim().replace(/^https?:\/\//i, "").replace(/\/$/, "");
+    try { s = decodeURI(s); } catch { /* keep it as written */ }
+    return s;
+  };
+  for (const m of html.matchAll(/<p>\s*<a\b([^>]*)>([^<]*)<\/a>\s*<\/p>/g)) {
+    const href = decodeEntities(/\bhref="([^"]*)"/.exec(m[1]!)?.[1] ?? "");
+    const text = decodeEntities(m[2]!);
+    if (!text.trim() || norm(text) !== norm(href)) continue;
+    const id = youtubeId(href);
+    if (id) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  }
+  return null;
+}
 
 export const EMBED_SCRIPT = `
 (function () {

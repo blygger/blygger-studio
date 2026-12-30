@@ -953,11 +953,11 @@ const signalLabel = (thumb: 1 | -1) => (thumb === 1 ? 'more like this' : 'less l
  * more / less like this, then edit / stub ↗ / + add to hopper… as quiet text, then ⋯.
  * Small to look at; every control is still a 40px target (.act).
  */
-function EntryBar({ entry, a }: { entry: Reading; a: EntryActions }) {
+function EntryBar({ entry, a, end }: { entry: Reading; a: EntryActions; end?: boolean }) {
   const { imported, id, signal } = a;
   const passage = useRef<string | undefined>(undefined);
   return (
-    <div className="entry-bar">
+    <div className={end ? 'entry-bar end' : 'entry-bar'}>
       {imported
         ? ([1, -1] as const).map((thumb) => (
             <Tooltip key={thumb} label={`${signalLabel(thumb)}: a private signal for your own reading, never sent to the author`}>
@@ -1452,7 +1452,9 @@ function Article({ entry, actions, origin }: { entry: Reading; actions: Actions;
         <Byline entry={entry} a={a} />
       </div>
       {/* The actions lead a full view (Venkat, session 87): below a long body
-          they were a scroll away. The history they open sits with them. */}
+          they were a scroll away. The history they open sits with them. They
+          end it too (Venkat, session 110), for the reader who has just
+          finished reading; both rows drive the same entry state. */}
       <EntryBar entry={entry} a={a} />
       {a.imported && !entry.l0 && a.historyOpen ? (
         <History sub={a.imported.subscriptionId} id={a.id} />
@@ -1468,6 +1470,7 @@ function Article({ entry, actions, origin }: { entry: Reading; actions: Actions;
         <CopiesElsewhere entries={entry.imported?.syndication} />
         <BurstParts entry={entry} open />
       </div>
+      <EntryBar entry={entry} a={a} end />
       <EntrySheetSlot sheet={a.extensionSheet} close={a.closeExtensionSheet} />
     </article>
   );

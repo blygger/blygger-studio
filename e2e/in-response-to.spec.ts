@@ -71,7 +71,7 @@ test('a stub says what it answers, with the opening when it quotes nothing', asy
   await expect(page.locator('.reading-article [data-in-response-to]')).toContainText('in response to Team editorial life');
   await expect(page.locator('.reading-article [data-irt-excerpt]')).toHaveText('The long post, opening.');
   // The full view does not offer itself again.
-  await page.locator('.reading-article').getByRole('button', { name: 'more actions' }).click();
+  await page.locator('.reading-article .entry-bar:not(.end)').getByRole('button', { name: 'more actions' }).click();
   const sheet = page.getByRole('dialog', { name: 'actions' });
   await expect(sheet.getByRole('button', { name: /^copy \[\[id\]\]/ })).toBeVisible();
   await expect(sheet.getByRole('button', { name: /^⤢?\s*open\b/ })).toHaveCount(0);

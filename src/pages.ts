@@ -28,7 +28,8 @@ import { meaningful, ownChangelog, ownSubject, storedSummary, type ChangelogEntr
 import { httpsUrl, listSyndication, type SyndicationEntry } from "./syndication.ts";
 import { attachmentHtml, escapeHtml, escapeHref, formatDateIn, unplacedMedia, visibleMedia } from "./util.ts";
 import { graphemePrefix } from "./text.ts";
-import { EMBED_CSS, EMBED_SCRIPT } from "./embeds.ts";
+import { EMBED_CSS, EMBED_SCRIPT, firstYoutubeThumbnail } from "./embeds.ts";
+import { posterKey } from "./media-poster.ts";
 import { DATA_CARD_CSS } from "./data-cards.ts";
 
 
@@ -1767,15 +1768,22 @@ async function mergedIntoLine(db: D1Database, item: ItemRow, origin: string): Pr
 }
 
 /**
- * og:image for an item page: its first image. With none, the avatar, so a
+ * og:image for an item page: its first image; with none, a clip's poster
+ * frame, then the thumbnail of a YouTube link the page shows as a player
+ * (session 110: a video post unfurled with the avatar). With none of those, the avatar, so a
  * text-only item still unfurls with the blyg's face on it, unless the owner
  * turned that off (`social_avatar`, session 96); then it is a text card. The
  * avatar is marked as such, so the card stays small (metaTags). Site-wide
  * pages (home, archive) always use the avatar: there it is the subject.
  */
-async function socialImage(db: D1Database, settings: Settings, media: MediaRow[], origin: string, post = true): Promise<Pick<PageMeta, "image" | "imageIsAvatar">> {
-  const first = media.find((m) => m.mime.startsWith("image/")); // a clip is never a card image (row 190)
+async function socialImage(db: D1Database, settings: Settings, media: MediaRow[], origin: string, post = true, html = ""): Promise<Pick<PageMeta, "image" | "imageIsAvatar">> {
+  const first = media.find((m) => m.mime.startsWith("image/")); // a clip itself is never a card image (row 190)
   if (first) return { image: origin + first.r2_key };
+  // Its poster is: a JPEG served beside the clip with the clip's visibility.
+  const still = media.map((m) => (m.mime.startsWith("video/") ? posterKey(m.r2_key) : null)).find((key) => key);
+  if (still) return { image: origin + still };
+  const youtube = firstYoutubeThumbnail(html);
+  if (youtube) return { image: youtube };
   if (post && !settings.social_avatar) return {};
   const avatar = settings.avatar_media_id ? await getMedia(db, settings.avatar_media_id) : null;
   return avatar ? { image: origin + avatar.r2_key, imageIsAvatar: true } : {};
@@ -2154,7 +2162,7 @@ ${await responsesSection(db, item, settings, mount)}`);
     alternateJson,
     webmention,
     type: "article",
-    ...(await socialImage(db, settings, visibleMedia(media, latest?.content_html ?? ""), origin)),
+    ...(await socialImage(db, settings, visibleMedia(media, latest?.content_html ?? ""), origin, true, latest?.content_html ?? "")),
     siteName: settings.site_title,
     feedUrl: `${origin}feed.xml`,
     feedTitle: settings.site_title,
@@ -2193,7 +2201,7 @@ ${await responsesSection(db, item, settings, mount)}`);
     alternateJson,
     webmention,
     type: "article",
-    ...(await socialImage(db, settings, visibleMedia(media, latest?.content_html ?? ""), origin)),
+    ...(await socialImage(db, settings, visibleMedia(media, latest?.content_html ?? ""), origin, true, latest?.content_html ?? "")),
     siteName: settings.site_title,
     feedUrl: `${origin}feed.xml`,
     feedTitle: settings.site_title,
