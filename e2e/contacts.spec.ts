@@ -108,7 +108,7 @@ test("the reading menu offers an entry's author, prefilled", async ({ page }) =>
   await page.goto('/studio/reading/parity-native/00000000000000000000000001');
   const article = page.locator('.reading-article');
   const open = async () => {
-    await article.getByRole('button', { name: 'more actions', exact: true }).click();
+    await article.locator('.entry-bar:not(.end)').getByRole('button', { name: 'more actions', exact: true }).click();
     await page.getByRole('button', { name: 'add author to address book' }).click();
   };
   await open();

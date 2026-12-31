@@ -56,8 +56,8 @@ test('"more" opens the full view; reload stays; back returns to the same entry',
     await expect(article.getByText(`${tags[0]} paragraph 14`)).toBeVisible();
     await expect(article.locator('.entry-body')).not.toHaveClass(/clamped/);
     // The card's action row and citation line come along.
-    await expect(article.getByRole('link', { name: 'edit', exact: true })).toHaveAttribute('href', `/studio/edit/${ids[0]}`);
-    await expect(article.getByRole('button', { name: 'more actions', exact: true })).toBeVisible();
+    await expect(article.locator('.entry-bar:not(.end)').getByRole('link', { name: 'edit', exact: true })).toHaveAttribute('href', `/studio/edit/${ids[0]}`);
+    await expect(article.locator('.entry-bar:not(.end)').getByRole('button', { name: 'more actions', exact: true })).toBeVisible();
     await expect(article.locator('.entry-src')).toHaveAttribute('href', new RegExp(`/t/${ids[0]}/$`));
     // The reading tab stays current.
     await expect(page.getByRole('navigation', { name: 'studio' }).locator('a[aria-current=page]')).toHaveAccessibleName('reading');
@@ -104,11 +104,13 @@ test('an imported blyg entry opens by its address with the action row, and openi
     await expect(article).toContainText('Frozen quote from a prior version.');
     await expect(article.locator('.byline')).toContainText('Native source');
     await expect(article.locator('.entry-src')).toHaveAttribute('href', 'https://source.example/native');
-    for (const name of ['more like this', 'less like this', 'stub ↗', 'add to hopper', 'more actions'])
-      await expect(article.getByRole('button', { name, exact: true })).toBeVisible();
+    // The same row leads and ends the full view (session 110).
+    for (const bar of ['.entry-bar:not(.end)', '.entry-bar.end'])
+      for (const name of ['more like this', 'less like this', 'stub ↗', 'add to hopper', 'more actions'])
+        await expect(article.locator(bar).getByRole('button', { name, exact: true })).toBeVisible();
     expect((await put).postDataJSON()).toEqual({ version: 1 });
     // The ⋯ sheet carries the card's rows, history among them.
-    await article.getByRole('button', { name: 'more actions', exact: true }).click();
+    await article.locator('.entry-bar:not(.end)').getByRole('button', { name: 'more actions', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'actions' }).getByRole('button', { name: 'history', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     // Back with no feed behind it goes to the feed.
@@ -146,7 +148,7 @@ test('a legacy RSS entry opens in the full view from its timeline', async ({ pag
   await expect(article.getByRole('heading', { name: 'Legacy title' })).toBeVisible();
   await expect(article).toContainText('Legacy body.');
   await expect(article.locator('.byline')).toContainText('legacy rss');
-  await article.getByRole('button', { name: 'more actions', exact: true }).click();
+  await article.locator('.entry-bar:not(.end)').getByRole('button', { name: 'more actions', exact: true }).click();
   const menu = page.getByRole('dialog', { name: 'actions' });
   await expect(menu).toContainText('https://legacy.example/post');
   await expect(menu.getByRole('button', { name: 'history' })).toHaveCount(0);

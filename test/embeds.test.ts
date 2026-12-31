@@ -4,7 +4,7 @@
 // and the URL rule the page runs, compiled from the same string.
 import { describe, expect, it } from "vitest";
 import { apiJson, createAndPublish, getPublic, login } from "./helpers.ts";
-import { EMBED_SCRIPT, YT_PARSE_JS } from "../src/embeds.ts";
+import { EMBED_SCRIPT, firstYoutubeThumbnail, YT_PARSE_JS, youtubeId } from "../src/embeds.ts";
 import { layout } from "../src/pages.ts";
 
 const ytParse = new Function(`${YT_PARSE_JS}; return ytParse;`)() as (href: string) => { id: string; start: number } | null;
@@ -23,6 +23,8 @@ describe("ytParse, the rule the page runs", () => {
     [`https://www.youtube.com/embed/${ID}?start=12`, 12],
   ])("%s", (href, start) => {
     expect(ytParse(href)).toEqual({ id: ID, start });
+    // The Worker's copy of the rule (link-preview images, session 110) agrees.
+    expect(youtubeId(href)).toBe(ID);
   });
 
   it.each([
@@ -42,6 +44,18 @@ describe("ytParse, the rule the page runs", () => {
     `not a url`,
   ])("refuses %s", (href) => {
     expect(ytParse(href)).toBeNull();
+    expect(youtubeId(href)).toBeNull();
+  });
+});
+
+describe("firstYoutubeThumbnail, the facade's paragraph rule on the Worker", () => {
+  it("takes a class-free paragraph holding only its own URL, entities decoded", () => {
+    expect(firstYoutubeThumbnail(`<p>intro</p><p><a href="https://www.youtube.com/watch?v=${ID}&amp;t=5">https://www.youtube.com/watch?v=${ID}&amp;t=5</a></p>`)).toBe(`https://i.ytimg.com/vi/${ID}/hqdefault.jpg`);
+    expect(firstYoutubeThumbnail(`<p><a href="https://youtu.be/${ID}">youtu.be/${ID}</a></p>`)).toBe(`https://i.ytimg.com/vi/${ID}/hqdefault.jpg`);
+  });
+  it("skips titled links, links in prose and classed paragraphs", () => {
+    for (const html of [`<p><a href="https://youtu.be/${ID}">a talk</a></p>`, `<p>see <a href="https://youtu.be/${ID}">https://youtu.be/${ID}</a></p>`, `<p class="x"><a href="https://youtu.be/${ID}">https://youtu.be/${ID}</a></p>`, `<p><a href="https://evil.example/${ID}">https://evil.example/${ID}</a></p>`])
+      expect(firstYoutubeThumbnail(html)).toBeNull();
   });
 });
 
@@ -59,7 +73,10 @@ describe("the embed script ships where item HTML renders publicly", () => {
       expect(html, path).toContain(EMBED_SCRIPT);
       // The served item bytes are the published ones: a plain link, no facade.
       expect(html, path).toContain(`<a href="${href.replace("&", "&amp;")}">`);
-      expect(html.replace(EMBED_SCRIPT, ""), path).not.toMatch(/yt-facade|youtube-nocookie|ytimg/);
+      // The link-preview image may name the thumbnail (session 110): only an
+      // unfurler fetches it, never the reader's browser. Nothing else may.
+      const shareTags = /<meta (?:property="og:image"|name="twitter:image") content="https:\/\/i\.ytimg\.com\/[^"]*">/g;
+      expect(html.replace(EMBED_SCRIPT, "").replace(shareTags, ""), path).not.toMatch(/yt-facade|youtube-nocookie|ytimg/);
     }
 
     const doc = await (await getPublic(`/blyg/items/${fragment}.json`)).json() as { content_html: string };
