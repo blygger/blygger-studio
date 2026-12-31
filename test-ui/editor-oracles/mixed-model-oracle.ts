@@ -226,6 +226,7 @@ export function materialize(rule: StateRule, receiving: unknown, selection = tru
       const wanted = peerRangeState(rule, indents); if (!wanted) return;
       const group = rule.tree ?? rule.peers!, ancestry = itemAncestors(wanted.value);
       if (movedItems(group).some(item => !same(ancestry.get(item.line), item.ancestors))) return;
+      if (!bodiesKept(p.text, wanted.value, movedItems(group).map(item => item.line))) return;
       if (state.value !== wanted.value || selection && !same(state.selection, wanted.selection)) return;
       return wanted;
     }
@@ -260,6 +261,30 @@ function itemAncestors(text: string) {
   }
   return ancestors;
 }
+// What each item says: its first paragraph's text, or a mark when its body
+// is code. Indentation moves markers, and a tab in a marker gap then spans a
+// different width, so ancestry alone can hold while a body turns into code.
+function itemBodies(text: string) {
+  const stack: { line: number; level: number }[] = [], bodies = new Map<number, string>();
+  const tokens = parser.parse(text, {});
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === 'list_item_open') {
+      const line = token.map?.[0] ?? -1;
+      if (!bodies.has(line)) bodies.set(line, '');
+      stack.push({ line, level: token.level });
+    } else if (token.type === 'list_item_close') stack.pop();
+    else if (stack.length && token.level === stack.at(-1)!.level + 1 && !bodies.get(stack.at(-1)!.line)) {
+      const top = stack.at(-1)!;
+      if (token.type === 'code_block' || token.type === 'fence') bodies.set(top.line, '\u0000code');
+      else if (token.type === 'paragraph_open' && token.map?.[0] === top.line) bodies.set(top.line, tokens[index + 1]?.content ?? '');
+    }
+  }
+  return bodies;
+}
+const bodiesKept = (before: string, after: string, lines: number[]) => {
+  const was = itemBodies(before), now = itemBodies(after);
+  return lines.every(line => was.get(line) === now.get(line));
+};
 function siblingGroup(p: ListGeometry): PeerGroup | undefined {
   const row = p.rows.findIndex(row => row.kind !== 'blank'); if (row < 0) return;
   const lineAt = (index: number) => p.text.slice(0, p.offsets[index]!).split('\n').length - 1;
@@ -296,14 +321,14 @@ function indentRule(s: State, action: MixedAction): StateRule | undefined {
   // CommonMark's effective item padding; an empty/over-four gap uses one cell.
   const contentColumn = markerEnd + (gap >= 1 && gap <= 4 ? gap : 1);
   if (group?.selected) {
-    const ordinary = itemAncestors(moveRows(p, '    ').output);
-    if (movedItems(group).every(item => same(ordinary.get(item.line), item.ancestors))) return;
+    const output = moveRows(p, '    ').output, ordinary = itemAncestors(output), moved = movedItems(group);
+    if (moved.every(item => same(ordinary.get(item.line), item.ancestors)) && bodiesKept(p.text, output, moved.map(item => item.line))) return;
     return { kind: 'indent', geometry: p, contentColumn, level: first.indent, tree: group };
   }
   const peers = group && group.lines.length > 1 && group.lines.length === p.rows.filter(row => row.kind !== 'blank').length ? group : undefined;
   if (peers) {
-    const ordinary = itemAncestors(moveRows(p, '    ').output), expected = [...peers.ancestors, peers.parentLine];
-    if (peers.lines.every(line => same(ordinary.get(line), expected))) return;
+    const output = moveRows(p, '    ').output, ordinary = itemAncestors(output), expected = [...peers.ancestors, peers.parentLine];
+    if (peers.lines.every(line => same(ordinary.get(line), expected)) && bodiesKept(p.text, output, peers.lines)) return;
     return { kind: 'indent', geometry: p, contentColumn, level: first.indent, peers };
   }
   if (columns('    ' + first.indent) >= contentColumn) return;
@@ -555,11 +580,14 @@ for (const mobile of [false, true]) for (const native of [false, true]) {
   for (const [name, source] of [
     ['tabs', '-\n    100. a\n    - b\n\t  - c'],
     ['restart', '-\n    100. a\n    100.\tb\n\t\t\t- c'],
+    // studio#271: the restart shortens `10.` to `1.`, so a plain four-space
+    // move widens its tab gap to five columns and its body becomes code.
+    ['restart-gap', '-\n    0. a\n     10.   \ta\n    - a\n      - a'],
   ]) {
     const chunks = source!.match(/[\s\S]{1,24}/g)!;
     const typing = chunks.map((chunk, index) => act('type', { at: index ? 'end' : 'all', text: chunk }));
     mixedCases[`selected-ancestry-${name}-${mobile}-${native}`] = { ...base, mobile, native,
-      actions: [...typing, act('indent', { at: 'range', a: 13, b: source!.length,
+      actions: [...typing, act('indent', { at: 'range', a: source!.indexOf('\n', 2) + 1, b: source!.length,
         activation: mobile ? 'Space' : native ? 'Enter' : 'click' }), act('undo'), act('redo'), act('type', { at: 'end', text: 'x' }), act('outdent', { at: 'end' })],
     };
   }
