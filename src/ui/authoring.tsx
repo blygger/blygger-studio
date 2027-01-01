@@ -1535,21 +1535,22 @@ function ItemRow({
   // Bare [[id]] tokens are not prose: without them, is anything left?
   const prose = links ? previewFromHtml(renderMarkdown(stripped.text.replace(LINK, ''))) : own;
   const ownEmpty = !prose.title && !prose.body;
-  const [resolved, setResolved] = useState<{ preview: ReturnType<typeof previewFromHtml>; html: string } | null>(null);
+  const [resolved, setResolved] = useState<{ md: string; preview: ReturnType<typeof previewFromHtml>; html: string } | null>(null);
   useEffect(() => {
-    if (!ownEmpty || !(count || links)) return;
+    if (!(ownEmpty || expanded) || !(count || links)) return;
     let live = true;
     unwrap(BlyggerApi.preview({ client, body: { contentMd: item.contentMd, itemId: item.id, kind: item.kind === 'thread' ? 'thread' : 'fragment' } }))
-      .then((r) => live && setResolved({ preview: previewFromHtml(r.html), html: r.html }))
+      .then((r) => live && setResolved({ md: item.contentMd, preview: previewFromHtml(r.html), html: r.html }))
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [ownEmpty, item.contentMd]);
-  const useResolved = ownEmpty && resolved && (resolved.preview.title || resolved.preview.body);
-  const preview = useResolved ? resolved.preview : own;
+  }, [ownEmpty, expanded, count, links, item.id, item.kind, item.contentMd]);
+  const freshResolved = resolved?.md === item.contentMd ? resolved : null;
+  const useResolved = ownEmpty && freshResolved && (freshResolved.preview.title || freshResolved.preview.body);
+  const preview = useResolved ? freshResolved.preview : own;
   // The same, as written (0.80.0): formatting kept, flowed inline for the row.
-  const shownHtml = useResolved ? resolved.html : html;
+  const shownHtml = useResolved ? freshResolved.html : html;
   const titleHtml = inlineHtml(headingHtml(shownHtml));
   const bodyHtml = inlineHtml(excerptHtml(shownHtml, 160, { dropHeading: true }));
   const doesOnly = count ? `Only quotes ${count} item${count === 1 ? '' : 's'}` : links ? `Only links ${links} item${links === 1 ? '' : 's'}` : null;
@@ -1648,7 +1649,7 @@ function ItemRow({
               <Help className="hint" />
             </div>
           ) : (
-            <Html html={html} />
+            <Html html={freshResolved?.html ?? html} />
           )}
           <div className="facts">
             <span>
