@@ -18,6 +18,18 @@ not have its own repo until session 26.
 
 ---
 
+## 0.88.2 — Expanded Compose cards resolve their links
+
+- **An expanded card on Compose shows links and quotes resolved** (PR 277,
+  Nathan Grouns; studio#275, ROADMAP row 212). The expanded card rendered its
+  Markdown in the browser, so `[[id]]` links and `![[id]]` quotes showed as
+  raw brackets (every Agentic feed draft does this) until the full editor's
+  preview. Expanding a card that has references now asks the server's
+  preview, as the collapsed row already did for a draft that is only
+  references; a preview is dropped as soon as the text changes.
+
+**Migrations:** none.
+
 ## 0.88.1 — The app-access page fits a phone
 
 - **The "Allow …?" page an app sends you to has margins** (PR 276, Jenna
