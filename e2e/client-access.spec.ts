@@ -115,7 +115,9 @@ test('browser completes OAuth consent without leaking a referrer to its callback
   });
   expect(gaps.left).toBeGreaterThanOrEqual(16);
   expect(gaps.right).toBeGreaterThanOrEqual(16);
-  expect(gaps.overflow).toBe(0);
+  // No sideways scroll. Negative is fine: with a classic scrollbar (CI's desktop
+  // Chromium) the document's scrollWidth comes out narrower than clientWidth.
+  expect(gaps.overflow).toBeLessThanOrEqual(0);
   const callback = page.waitForRequest(request => request.url().startsWith(redirect));
   await page.getByRole('button', { name: 'allow access', exact: true }).click();
   const request = await callback;

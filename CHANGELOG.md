@@ -18,6 +18,20 @@ not have its own repo until session 26.
 
 ---
 
+## 0.88.1 — The app-access page fits a phone
+
+- **The "Allow …?" page an app sends you to has margins** (PR 276, Jenna
+  Dixon, found signing in from Blyglet on an iPhone). Its text ran to both
+  edges of a phone; it now sits in the login page's card, a little wider for
+  its list of permissions, and long addresses wrap instead of widening the
+  page.
+- **Plainer words about the app's name.** "This client name is
+  self-asserted." now reads "Studio can't verify this app's name. Allow it
+  only if you just started signing in from that app." The return address
+  still follows, unchanged. No change to the OAuth flow.
+
+**Migrations:** none.
+
 ## 0.88.0 — Video posts unfurl with their video; the reader's actions end the full view too
 
 - **A video post's link preview shows the video** (session 110). An item with
