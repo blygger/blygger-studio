@@ -520,6 +520,10 @@ main.login { max-width: 360px; margin: 12vh auto 0; padding: 24px 20px; backgrou
 main.login h1 { margin: 0 0 12px; font-size: 1.3rem; }
 main.login input { width: 100%; }
 main.login .btn { width: 100%; }
+/* An app asking for access. The same card, wider for its list of permissions,
+   and it breaks long addresses so a phone never scrolls sideways. */
+main.consent { width: min(480px, 100% - 32px); margin: 24px auto; padding: 24px 20px; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); }
+main.consent h1 { margin: 0 0 12px; font-size: 1.3rem; }
 
 /* ---------- WIDE SCREENS: the tab bar becomes a left rail ---------- */
 @media (min-width: 900px) {

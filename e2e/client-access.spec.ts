@@ -107,6 +107,15 @@ test('browser completes OAuth consent without leaking a referrer to its callback
   await page.route(redirect + '*', route => route.fulfill({ body: 'Client callback' }));
   await page.goto('/studio/auth/oauth2/authorize?' + new URLSearchParams({ client_id, redirect_uri: redirect, response_type: 'code', scope: 'owner:read', resource: 'http://127.0.0.1:8787/api', code_challenge: challenge, code_challenge_method: 'S256', state: 'browser-state' }));
   await expect(page.getByRole('heading', { name: 'Allow Browser consent?' })).toBeVisible();
+  await expect(page.getByText("Studio can't verify this app's name.")).toBeVisible();
+  // The page keeps clear of both screen edges, on a phone as on a desktop.
+  const gaps = await page.locator('main').evaluate(main => {
+    const { left, right } = main.getBoundingClientRect(), { clientWidth, scrollWidth } = document.documentElement;
+    return { left, right: clientWidth - right, overflow: scrollWidth - clientWidth };
+  });
+  expect(gaps.left).toBeGreaterThanOrEqual(16);
+  expect(gaps.right).toBeGreaterThanOrEqual(16);
+  expect(gaps.overflow).toBe(0);
   const callback = page.waitForRequest(request => request.url().startsWith(redirect));
   await page.getByRole('button', { name: 'allow access', exact: true }).click();
   const request = await callback;
